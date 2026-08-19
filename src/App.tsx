@@ -370,7 +370,9 @@ export default function App() {
     </div>
   )}
 </div>
-
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col gap-3">
               <div className="flex flex-wrap gap-1.5">
                 {PRESET_COMMANDS.map(({ label, cmd }) => (
                   <button key={cmd} onClick={() => setCliCommand(cmd)}
