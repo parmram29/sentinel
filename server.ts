@@ -371,7 +371,12 @@ const PUBLIC_DAILY_BUDGET_USD = Number(
 const PUBLIC_MAX_PAYLOAD = Number(process.env.PUBLIC_MAX_PAYLOAD ?? 50_000);
 const PUBLIC_MAX_TOKENS = Number(process.env.PUBLIC_MAX_TOKENS ?? 4_000);
 const MAX_PAYLOAD = 500_000;
-const MAX_TOKENS = 16_000;
+// Output ceiling for an operator's audit. A large payload with many findings
+// can genuinely need a long report, and the providers differ a lot in what
+// they allow — Qwen's models accept roughly 64k output tokens against a ~1M
+// context, well above this default. Configurable so a big audit can be given
+// the room it needs without editing code.
+const MAX_TOKENS = Number(process.env.AUDIT_MAX_TOKENS ?? 16_000);
 
 // Public visitors get a cheaper model — a demo needs to show the report
 // format and the UI, not the deepest possible analysis. The operator's own
@@ -506,11 +511,28 @@ async function runAudit(
         function: { name: "audit_report" },
       },
     });
+    // A report cut off at the token ceiling leaves truncated JSON, so parsing
+    // it fails with a SyntaxError that says nothing about the real cause.
+    // Name the actual problem instead — it is a settings issue, not a bug.
+    if (resp.choices[0]?.finish_reason === "length")
+      throw new Error(
+        `Report exceeded the ${maxTokens.toLocaleString()} output token limit and was truncated. ` +
+          `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
+      );
+
     const call = resp.choices[0]?.message?.tool_calls?.[0];
     if (!call || call.type !== "function")
       throw new Error("Model did not return a structured report.");
+
+    let report;
+    try {
+      report = JSON.parse(call.function.arguments);
+    } catch {
+      throw new Error("Model returned a malformed report.");
+    }
+
     return {
-      report: JSON.parse(call.function.arguments),
+      report,
       usage: {
         input_tokens: resp.usage?.prompt_tokens,
         output_tokens: resp.usage?.completion_tokens,
@@ -532,6 +554,12 @@ async function runAudit(
     ],
     tool_choice: { type: "tool", name: "audit_report" },
   });
+  if (resp.stop_reason === "max_tokens")
+    throw new Error(
+      `Report exceeded the ${maxTokens.toLocaleString()} output token limit and was truncated. ` +
+        `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
+    );
+
   const block = resp.content.find((b) => b.type === "tool_use");
   if (!block || block.type !== "tool_use")
     throw new Error("Model did not return a structured report.");
@@ -972,9 +1000,16 @@ async function startServer() {
         res.json(outcome.report);
       } catch (error: any) {
         console.error("[Sentinel] Audit Error:", error?.message ?? error);
-        res
-          .status(500)
-          .json({ error: "An internal error occurred during the audit." });
+        // Truncation is a configuration problem the operator can act on, so
+        // say so plainly. Anonymous callers still get the generic message —
+        // they cannot change the setting, and internals stay unexposed.
+        const truncated = /output token limit/.test(error?.message ?? "");
+        res.status(500).json({
+          error:
+            truncated && (req as any).isPublic !== true
+              ? error.message
+              : "An internal error occurred during the audit.",
+        });
       }
     },
   );
