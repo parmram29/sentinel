@@ -37,9 +37,63 @@ Fill in `.env` — every variable is documented in `.env.example`. The five requ
 | `VITE_SUPABASE_ANON_KEY` | Same page → Publishable key |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
 
-Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant access — an account must also be on this allowlist. **If you leave it empty, every account is denied.**
+Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant privileged access — an account must also be on this allowlist.
 
 The server refuses to start if a required variable is missing, and tells you which.
+
+## Choosing the AI backend
+
+Sentinel can run audits through **Claude** (Anthropic) or **Qwen** (Alibaba Model Studio), selected with one variable:
+
+```
+AI_PROVIDER=anthropic   # needs ANTHROPIC_API_KEY
+AI_PROVIDER=qwen        # needs QWEN_API_KEY (+ QWEN_BASE_URL for a Beijing account)
+```
+
+Only the chosen provider's key is required. The audit is a single structured-output call, so switching providers changes no application behaviour — the report format, the security middleware, and the demo budget all work the same either way.
+
+**Why Qwen:** it's roughly 5–10× cheaper per audit than Claude and new Model Studio accounts get a one-time free token allowance, so it's the cheaper way to keep a public demo running. Qwen is reached through its OpenAI-compatible endpoint, which supports the forced function call the audit depends on.
+
+**Pick the region deliberately.** `QWEN_BASE_URL` must match the region your API key belongs to, or a valid key still fails to authenticate. Model names follow from it automatically — the US region requires `-us` suffixed models, and that is derived from the URL rather than being another thing to configure.
+
+| Region | `QWEN_BASE_URL` | Notes |
+| --- | --- | --- |
+| Singapore / International | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | Default. The only region with the new-account free token quota |
+| US (Virginia) | `https://dashscope-us.aliyuncs.com/compatible-mode/v1` | Keeps inference in the US; uses `-us` models |
+| Beijing / China | `https://dashscope.aliyuncs.com/compatible-mode/v1` | |
+
+| | Claude (default) | Qwen |
+| --- | --- | --- |
+| Public model | `claude-haiku-4-5` | `qwen-flash` |
+| Operator model | `claude-opus-4-6` | `qwen-plus` |
+| ~Cost per 50k-char audit | ~$0.02 | ~$0.002 |
+
+Override the model choices with `PUBLIC_MODEL` / `AUDIT_MODEL` if you want something other than the per-provider defaults.
+
+## Public demo mode
+
+To let people try Sentinel without creating an account — a portfolio link, or sending it to someone before an interview — set:
+
+```
+PUBLIC_DEMO=true
+```
+
+Anonymous visitors can then run audits and URL scans. **Command execution is never public**, in any mode: it runs programs on the host, so it always requires a signed-in operator from `ALLOWED_OPERATORS`. The CLI tab is hidden from visitors entirely.
+
+### Controlling what it costs you
+
+Public traffic spends real money on every request, so it is bounded by a daily dollar budget rather than a request count. Spend is measured from the token usage the API actually reports, and a request is refused up front if its worst case would exceed what remains. The budget resets daily.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PUBLIC_DAILY_BUDGET_USD` | `1.00` | Hard ceiling on anonymous spend per day |
+| `PUBLIC_MAX_PAYLOAD` | `50000` | Characters accepted per audit (~4 chars per token) |
+| `PUBLIC_MAX_TOKENS` | `4000` | Cap on response length |
+| `PUBLIC_MODEL` | `claude-haiku-4-5` | Model for public traffic — far cheaper than Opus |
+
+At the defaults a single audit costs roughly $0.01–$0.03, so $1.00 covers somewhere around 30–100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and `AUDIT_MODEL` (Opus by default).
+
+When the budget runs out, visitors get a clear "try again tomorrow" message rather than an error, and the exhaustion is recorded in the SIEM feed.
 
 ## Running
 
