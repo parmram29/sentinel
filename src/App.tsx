@@ -140,11 +140,10 @@ export default function App() {
 
   const [isDevMode, setIsDevMode] = useState(false);
 
+  // Cosmetic UI toggle only. Anything checked in the browser is public, so this
+  // must never gate data or privileged actions — those are enforced server-side.
   const handleShieldClick = () => {
-    const passphrase = window.prompt("Authorization required:");
-    if (!passphrase) return;
-    const expected = import.meta.env.VITE_DEV_PASSPHRASE;
-    if (expected && passphrase === expected) setIsDevMode(true);
+    setIsDevMode((d) => !d);
   };
 
   const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.next', 'build', '.cache', '__pycache__', '.venv', 'venv', '.idea', '.vscode']);

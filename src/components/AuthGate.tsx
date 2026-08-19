@@ -35,7 +35,9 @@ export default function AuthGate({ onAuth }: AuthGateProps) {
       if (error) {
         setError(error.message);
       } else {
-        setMessage("Check your email to confirm your account, then log in.");
+        setMessage(
+          "Account created. Access also requires your email to be on the operator allowlist — contact the instance owner.",
+        );
         setMode("login");
       }
     }
