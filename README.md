@@ -12,13 +12,6 @@ npm install
 
 Create a `.env` file in the project root:
 
-```
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-VITE_SUPABASE_URL=
-VITE_SUPABASE_ANON_KEY=
-ANTHROPIC_API_KEY=
-```
 
 Then build and start:
 
