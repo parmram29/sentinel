@@ -6,9 +6,27 @@ import { exportReport } from './utils/exportUtils';
 import { supabase } from './lib/supabase';
 import AuthGate from './components/AuthGate';
 
+interface RuntimeConfig {
+  publicDemo: boolean;
+  cliEnabled: boolean;
+  maxPayload: number;
+  demoAvailable: boolean | null;
+}
+
 export default function App() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [config, setConfig] = useState<RuntimeConfig | null>(null);
+  const [showLogin, setShowLogin] = useState(false);
+
+  // The server decides whether login is required and which features exist;
+  // asking it avoids the UI and the API disagreeing about what is allowed.
+  useEffect(() => {
+    fetch('/api/runtime')
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setConfig)
+      .catch(() => setConfig(null));
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -203,7 +221,7 @@ export default function App() {
     }
   };
 
-  if (authLoading) {
+  if (authLoading || !config) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-emerald-500 animate-spin" />
@@ -211,9 +229,27 @@ export default function App() {
     );
   }
 
-  if (!session) {
-    return <AuthGate onAuth={() => supabase.auth.getSession().then(({ data: { session } }) => setSession(session))} />;
+  // In demo mode anyone can run an audit, so login is offered rather than
+  // required — a visitor should reach the tool without creating an account.
+  const needsLogin = !session && (!config.publicDemo || showLogin);
+  if (needsLogin) {
+    return (
+      <AuthGate
+        onAuth={() => {
+          setShowLogin(false);
+          supabase.auth.getSession().then(({ data: { session } }) => setSession(session));
+        }}
+        onCancel={config.publicDemo ? () => setShowLogin(false) : undefined}
+      />
+    );
   }
+
+  const isDemoVisitor = !session;
+  const cliAvailable = config.cliEnabled && !!session;
+  // The CLI tab can disappear underneath a selection (on logout, or when the
+  // server has execution disabled), so fall back rather than render a panel
+  // whose tab is gone.
+  const tab = activeTab === 'cli' && !cliAvailable ? 'payload' : activeTab;
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-300 font-sans selection:bg-emerald-500/30 flex flex-col">
@@ -235,7 +271,9 @@ export default function App() {
             <div className="hidden md:flex items-center gap-1.5 text-emerald-500/80 border-l border-zinc-700 pl-3">
               <ShieldAlert className="w-3.5 h-3.5" /><span>Anomaly Detection Active</span>
             </div>
-            <span className="hidden md:inline text-zinc-600 font-mono text-[10px] border-l border-zinc-700 pl-3">{session.user.email}</span>
+            <span className="hidden md:inline text-zinc-600 font-mono text-[10px] border-l border-zinc-700 pl-3">
+              {isDemoVisitor ? 'Public demo' : session.user.email}
+            </span>
             <button
               onClick={() => setRightView(v => v === 'history' ? 'report' : 'history')}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-mono text-[10px] uppercase tracking-wider transition-colors ${rightView === 'history' ? 'bg-zinc-700 border-zinc-600 text-zinc-200' : 'bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}
@@ -244,16 +282,38 @@ export default function App() {
               <span className="hidden sm:inline">History</span>
               {history.length > 0 && <span className="bg-emerald-500/20 text-emerald-400 px-1 rounded text-[9px]">{history.length}</span>}
             </button>
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-mono text-[10px] uppercase tracking-wider transition-colors bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-red-400 hover:border-red-500/30"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Logout</span>
-            </button>
+            {isDemoVisitor ? (
+              <button
+                onClick={() => setShowLogin(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-mono text-[10px] uppercase tracking-wider transition-colors bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-emerald-400 hover:border-emerald-500/30"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign in</span>
+              </button>
+            ) : (
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-mono text-[10px] uppercase tracking-wider transition-colors bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-red-400 hover:border-red-500/30"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
+
+      {isDemoVisitor && (
+        <div className="border-b border-emerald-500/20 bg-emerald-500/5 shrink-0">
+          <div className="max-w-7xl mx-auto px-4 py-2 flex items-center gap-2 text-[11px] font-mono text-emerald-500/90">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              Public demo — run an audit with no account. Payloads up to{' '}
+              {config.maxPayload.toLocaleString()} characters, subject to a daily limit.
+            </span>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-2 gap-6 flex-1 h-full min-h-0">
         <div className="flex flex-col gap-4 h-full min-h-[400px]">
@@ -282,19 +342,21 @@ export default function App() {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-1 bg-zinc-900/50 p-1 rounded-lg border border-zinc-800">
               <button onClick={() => setActiveTab('payload')}
-                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors ${activeTab === 'payload' ? 'bg-zinc-800 text-zinc-200 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>
+                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors ${tab === 'payload' ? 'bg-zinc-800 text-zinc-200 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>
                 <Code className="w-4 h-4" />Target Payload
               </button>
-              <button onClick={() => setActiveTab('cli')}
-                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors ${activeTab === 'cli' ? 'bg-zinc-800 text-zinc-200 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>
-                <Terminal className="w-4 h-4" />CLI / Scripts
-              </button>
+              {cliAvailable && (
+                <button onClick={() => setActiveTab('cli')}
+                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors ${tab === 'cli' ? 'bg-zinc-800 text-zinc-200 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>
+                  <Terminal className="w-4 h-4" />CLI / Scripts
+                </button>
+              )}
               <button onClick={() => setActiveTab('url')}
-                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors ${activeTab === 'url' ? 'bg-zinc-800 text-zinc-200 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>
+                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors ${tab === 'url' ? 'bg-zinc-800 text-zinc-200 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}>
                 <Globe className="w-4 h-4" />URL Scan
               </button>
             </div>
-            {activeTab === 'payload' && (
+            {tab === 'payload' && (
               <div className="flex items-center gap-2">
                 <input type="file" multiple className="hidden" ref={fileInputRef} onChange={handleFileUpload} />
                 <input type="file" multiple className="hidden" ref={folderInputRef} onChange={handleFileUpload} {...{ webkitdirectory: "" }} />
@@ -314,7 +376,7 @@ export default function App() {
             )}
           </div>
 
-          {activeTab === 'url' ? (
+          {tab === 'url' ? (
             <div className="flex-1 flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <div className="flex-1 relative rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden focus-within:border-emerald-500/50 transition-colors flex items-center px-3">
@@ -356,16 +418,16 @@ export default function App() {
                 </div>
               )}
             </div>
-          ) : activeTab === 'payload' ? (
+          ) : tab === 'payload' ? (
             <div className="flex-1 relative rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden focus-within:border-emerald-500/50 transition-colors">
               <div className="relative w-full h-full">
   <textarea value={inputCode} onChange={(e) => setInputCode(e.target.value)}
     placeholder="Paste source code, IaC (Terraform/Bicep), configuration files, or logs here..."
     className="w-full h-full p-4 bg-transparent text-zinc-300 font-mono text-sm resize-none focus:outline-none" spellCheck={false} />
   {inputCode && (
-    <div className={`text-right font-mono text-[10px] absolute bottom-2 right-2 ${inputCode.length > 400_000 ? 'text-red-400' : inputCode.length > 250_000 ? 'text-amber-400' : 'text-zinc-600'}`}>
-      {inputCode.length.toLocaleString()} / 500,000 chars
-      {inputCode.length > 400_000 && <span className="ml-2 text-red-400">⚠ Near limit — consider removing large files</span>}
+    <div className={`text-right font-mono text-[10px] absolute bottom-2 right-2 ${inputCode.length > config.maxPayload * 0.8 ? 'text-red-400' : inputCode.length > config.maxPayload * 0.5 ? 'text-amber-400' : 'text-zinc-600'}`}>
+      {inputCode.length.toLocaleString()} / {config.maxPayload.toLocaleString()} chars
+      {inputCode.length > config.maxPayload * 0.8 && <span className="ml-2 text-red-400">⚠ Near limit — consider removing large files</span>}
     </div>
   )}
 </div>

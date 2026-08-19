@@ -4,9 +4,11 @@ import { supabase } from "../lib/supabase";
 
 interface AuthGateProps {
   onAuth: () => void;
+  /** Provided only when the app is usable without signing in. */
+  onCancel?: () => void;
 }
 
-export default function AuthGate({ onAuth }: AuthGateProps) {
+export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -128,6 +130,15 @@ export default function AuthGate({ onAuth }: AuthGateProps) {
             </button>
           </div>
         </div>
+
+        {onCancel && (
+          <button
+            onClick={onCancel}
+            className="w-full mt-4 text-[11px] font-mono text-zinc-500 hover:text-zinc-300 transition-colors"
+          >
+            ← Back to the demo
+          </button>
+        )}
 
         <p className="text-center text-[10px] font-mono text-zinc-600 mt-4">
           Secured by Supabase Auth · Sentinel Lite

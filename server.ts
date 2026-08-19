@@ -329,8 +329,8 @@ function rateLimit(maxRequests: number, windowMs: number) {
 // ============================================================
 // Supabase signup is open by default, so a valid token only proves "someone
 // registered" — not that they are permitted here. ALLOWED_OPERATORS is the
-// authorization boundary; leaving it unset denies everyone rather than
-// silently granting access to any self-registered account.
+// authorization boundary for privileged routes; leaving it unset denies
+// everyone rather than silently granting access to any registered account.
 const ALLOWED_OPERATORS = new Set(
   (process.env.ALLOWED_OPERATORS ?? "")
     .split(",")
@@ -338,24 +338,108 @@ const ALLOWED_OPERATORS = new Set(
     .filter(Boolean),
 );
 
-async function verifySupabaseToken(
+// ============================================================
+// PUBLIC DEMO MODE
+// ============================================================
+// Reading a payload and returning findings is safe to expose; running commands
+// on the host is not. Those are separate capabilities and get separate gates:
+// analysis routes open up under PUBLIC_DEMO, /api/execute never does.
+//
+// Anonymous analysis spends real money on every request, so public traffic is
+// bounded by an actual dollar budget rather than a request count: cost per
+// audit varies with payload size, so "N requests" is not a spend limit.
+// Spend is measured from the token usage the API reports, not estimated.
+const PUBLIC_DEMO = process.env.PUBLIC_DEMO === "true";
+const PUBLIC_DAILY_BUDGET_USD = Number(
+  process.env.PUBLIC_DAILY_BUDGET_USD ?? 1.0,
+);
+const PUBLIC_MAX_PAYLOAD = Number(process.env.PUBLIC_MAX_PAYLOAD ?? 50_000);
+const PUBLIC_MAX_TOKENS = Number(process.env.PUBLIC_MAX_TOKENS ?? 4_000);
+const MAX_PAYLOAD = 500_000;
+const MAX_TOKENS = 16_000;
+
+// Public visitors get a cheaper model — a demo needs to show the report
+// format and the UI, not the deepest possible analysis. The operator's own
+// requests use the stronger model.
+const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? "claude-haiku-4-5";
+const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? "claude-opus-4-6";
+
+// USD per million tokens, from Anthropic's published rates. Used only to keep
+// the demo inside its budget, so it tracks spend closely but is not billing.
+const PRICING: Record<string, { input: number; output: number }> = {
+  "claude-haiku-4-5": { input: 1, output: 5 },
+  "claude-opus-4-6": { input: 5, output: 25 },
+  "claude-sonnet-4-6": { input: 3, output: 15 },
+};
+
+const publicSpend = { day: "", usd: 0 };
+
+function budgetRemaining(): number {
+  const today = new Date().toISOString().slice(0, 10);
+  if (publicSpend.day !== today) {
+    publicSpend.day = today;
+    publicSpend.usd = 0;
+  }
+  return Math.max(0, PUBLIC_DAILY_BUDGET_USD - publicSpend.usd);
+}
+
+// Worst case for one request: the whole payload as input plus a full-length
+// response. Checked before calling out, so the budget cannot be overshot by
+// admitting a request it cannot afford.
+function worstCaseCost(payloadChars: number, model: string): number {
+  const rate = PRICING[model] ?? PRICING["claude-opus-4-6"];
+  const inputTokens = payloadChars / 4; // ~4 chars per token
+  return (
+    (inputTokens / 1_000_000) * rate.input +
+    (PUBLIC_MAX_TOKENS / 1_000_000) * rate.output
+  );
+}
+
+function recordSpend(
+  model: string,
+  usage: { input_tokens?: number; output_tokens?: number } | undefined,
+) {
+  const rate = PRICING[model] ?? PRICING["claude-opus-4-6"];
+  const cost =
+    ((usage?.input_tokens ?? 0) / 1_000_000) * rate.input +
+    ((usage?.output_tokens ?? 0) / 1_000_000) * rate.output;
+  budgetRemaining(); // roll the day over before adding
+  publicSpend.usd += cost;
+  return cost;
+}
+
+// Resolves a bearer token to a Supabase user, or null when none was supplied.
+// Throws only for a token that was presented and turned out to be invalid.
+async function resolveUser(req: Request) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) return null;
+
+  const {
+    data: { user },
+    error,
+  } = await supabaseAdmin.auth.getUser(authHeader.slice(7));
+  if (error || !user) {
+    strike(getIP(req), "Invalid auth token", getRid(req));
+    throw new Error("Invalid or expired session.");
+  }
+  return user;
+}
+
+// Privileged routes: command execution and anything else that acts on the
+// host. Always requires a signed-in account on the operator allowlist, in
+// every mode — public demo does not widen this.
+async function requireOperator(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Authentication required." });
+  let user;
+  try {
+    user = await resolveUser(req);
+  } catch (e: any) {
+    return res.status(401).json({ error: e.message });
   }
-  const token = authHeader.slice(7);
-  const {
-    data: { user },
-    error,
-  } = await supabaseAdmin.auth.getUser(token);
-  if (error || !user) {
-    strike(getIP(req), "Invalid auth token", getRid(req));
-    return res.status(401).json({ error: "Invalid or expired session." });
-  }
+  if (!user) return res.status(401).json({ error: "Authentication required." });
 
   const email = user.email?.toLowerCase();
   if (!email || !ALLOWED_OPERATORS.has(email)) {
@@ -369,6 +453,57 @@ async function verifySupabaseToken(
   }
 
   (req as any).user = user;
+  next();
+}
+
+// Analysis routes: audit and URL scan. Operators always pass. When
+// PUBLIC_DEMO is on, anonymous callers pass too but are marked so the route
+// can apply the smaller payload ceiling and the shared daily quota.
+async function allowAnalysis(req: Request, res: Response, next: NextFunction) {
+  let user;
+  try {
+    user = await resolveUser(req);
+  } catch (e: any) {
+    return res.status(401).json({ error: e.message });
+  }
+
+  const email = user?.email?.toLowerCase();
+  if (email && ALLOWED_OPERATORS.has(email)) {
+    (req as any).user = user;
+    (req as any).isPublic = false;
+    return next();
+  }
+
+  if (!PUBLIC_DEMO) {
+    if (user) {
+      siem("HIGH", "UNAUTHORIZED_OPERATOR", getIP(req), getRid(req), {
+        user: email ?? "unknown",
+        path: req.path,
+      });
+      return res
+        .status(403)
+        .json({ error: "This account is not authorized for Sentinel." });
+    }
+    return res.status(401).json({ error: "Authentication required." });
+  }
+
+  // Admit only if the worst case for this request still fits the budget, so
+  // the cap holds even when a request turns out to be expensive.
+  const payloadChars =
+    typeof req.body?.inputCode === "string" ? req.body.inputCode.length : 0;
+  if (worstCaseCost(payloadChars, PUBLIC_MODEL) > budgetRemaining()) {
+    siem("WARN", "PUBLIC_BUDGET_EXHAUSTED", getIP(req), getRid(req), {
+      budget: PUBLIC_DAILY_BUDGET_USD,
+      spent: Number(publicSpend.usd.toFixed(4)),
+    });
+    return res.status(429).json({
+      error:
+        "The public demo has reached its daily limit. Please try again tomorrow.",
+    });
+  }
+
+  (req as any).user = user ?? null;
+  (req as any).isPublic = true;
   next();
 }
 
@@ -633,7 +768,7 @@ async function startServer() {
   app.post(
     "/api/audit",
     rateLimit(10, 60_000),
-    verifySupabaseToken,
+    allowAnalysis,
     async (req: Request, res: Response) => {
       const ip = getIP(req);
       const rid = getRid(req);
@@ -642,10 +777,16 @@ async function startServer() {
 
         if (!inputCode || typeof inputCode !== "string")
           return res.status(400).json({ error: "Input code is required." });
-        if (inputCode.length > 500_000)
-          return res
-            .status(413)
-            .json({ error: "Payload exceeds 500,000 character limit." });
+
+        // Input size drives token cost directly, so anonymous callers get a
+        // much lower ceiling than the operator running their own key.
+        const limit = (req as any).isPublic ? PUBLIC_MAX_PAYLOAD : MAX_PAYLOAD;
+        if (inputCode.length > limit)
+          return res.status(413).json({
+            error: `Payload exceeds the ${limit.toLocaleString()} character limit${
+              (req as any).isPublic ? " for the public demo" : ""
+            }.`,
+          });
 
         const threats = scanForThreats(inputCode);
         if (threats.length > 0)
@@ -668,12 +809,15 @@ async function startServer() {
         if (!apiKey)
           return res.status(503).json({ error: "Audit service unavailable." });
 
+        const isPublic = (req as any).isPublic === true;
+        const model = isPublic ? PUBLIC_MODEL : OPERATOR_MODEL;
+
         const client = new Anthropic({ apiKey });
         let response;
         try {
           response = await client.messages.create({
-            model: "claude-opus-4-6",
-            max_tokens: 16000,
+            model,
+            max_tokens: isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS,
             system: SYSTEM_INSTRUCTION,
             messages: [
               {
@@ -697,6 +841,9 @@ async function startServer() {
           throw apiErr;
         }
 
+        // Charge the demo budget with what the request actually cost.
+        if (isPublic) recordSpend(model, response.usage);
+
         const toolUseBlock = response.content.find(
           (b) => b.type === "tool_use",
         );
@@ -708,7 +855,11 @@ async function startServer() {
         siem("INFO", "AUDIT_COMPLETE", ip, rid, {
           payloadLength: inputCode.length,
           threats,
-          user: (req as any).user?.email,
+          model,
+          user: (req as any).user?.email ?? "anonymous",
+          ...(isPublic
+            ? { budgetRemainingUsd: Number(budgetRemaining().toFixed(4)) }
+            : {}),
         });
         res.json(toolUseBlock.input);
       } catch (error: any) {
@@ -724,7 +875,7 @@ async function startServer() {
   app.post(
     "/api/url-scan",
     rateLimit(10, 60_000),
-    verifySupabaseToken,
+    allowAnalysis,
     async (req: Request, res: Response) => {
       const ip = getIP(req);
       const rid = getRid(req);
@@ -826,7 +977,7 @@ async function startServer() {
   app.post(
     "/api/execute",
     rateLimit(20, 60_000),
-    verifySupabaseToken,
+    requireOperator,
     async (req: Request, res: Response) => {
       const ip = getIP(req);
       const rid = getRid(req);
@@ -1021,6 +1172,19 @@ async function startServer() {
     },
   );
 
+  // GET /api/runtime — non-sensitive runtime config so the UI can match the
+  // server instead of guessing (whether to force login, whether to show CLI).
+  // Deliberately not /api/config: that path is a honeypot trap, and serving a
+  // real endpoint there would both disarm the trap and block real visitors.
+  app.get("/api/runtime", (_req: Request, res: Response) => {
+    res.json({
+      publicDemo: PUBLIC_DEMO,
+      cliEnabled: process.env.ENABLE_CLI_EXECUTION === "true",
+      maxPayload: PUBLIC_DEMO ? PUBLIC_MAX_PAYLOAD : MAX_PAYLOAD,
+      demoAvailable: PUBLIC_DEMO ? budgetRemaining() > 0 : null,
+    });
+  });
+
   // GET /api/security/events — SIEM dashboard (passphrase-gated)
   app.get("/api/security/events", (req: Request, res: Response) => {
     const passphrase = req.headers["x-sentinel-passphrase"] as
@@ -1083,7 +1247,14 @@ async function startServer() {
         `[Sentinel] ⚠ ALLOWED_OPERATORS is empty — every account will be denied. Set it in .env.`,
       );
     console.log(
-      `[Sentinel] CLI execution   : ${process.env.ENABLE_CLI_EXECUTION === "true" ? "ENABLED" : "disabled"}`,
+      `[Sentinel] Public demo     : ${
+        PUBLIC_DEMO
+          ? `ON — ${PUBLIC_MODEL}, $${PUBLIC_DAILY_BUDGET_USD.toFixed(2)}/day, ${PUBLIC_MAX_PAYLOAD.toLocaleString()} char cap`
+          : "off (login required)"
+      }`,
+    );
+    console.log(
+      `[Sentinel] CLI execution   : ${process.env.ENABLE_CLI_EXECUTION === "true" ? "ENABLED (operators only)" : "disabled"}`,
     );
     console.log(
       `[Sentinel] CrowdSec        : ${process.env.CROWDSEC_API_KEY ? "active" : "disabled (no API key)"}`,

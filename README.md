@@ -37,9 +37,34 @@ Fill in `.env` — every variable is documented in `.env.example`. The five requ
 | `VITE_SUPABASE_ANON_KEY` | Same page → Publishable key |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
 
-Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant access — an account must also be on this allowlist. **If you leave it empty, every account is denied.**
+Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant privileged access — an account must also be on this allowlist.
 
 The server refuses to start if a required variable is missing, and tells you which.
+
+## Public demo mode
+
+To let people try Sentinel without creating an account — a portfolio link, or sending it to someone before an interview — set:
+
+```
+PUBLIC_DEMO=true
+```
+
+Anonymous visitors can then run audits and URL scans. **Command execution is never public**, in any mode: it runs programs on the host, so it always requires a signed-in operator from `ALLOWED_OPERATORS`. The CLI tab is hidden from visitors entirely.
+
+### Controlling what it costs you
+
+Public traffic spends real money on every request, so it is bounded by a daily dollar budget rather than a request count. Spend is measured from the token usage the API actually reports, and a request is refused up front if its worst case would exceed what remains. The budget resets daily.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PUBLIC_DAILY_BUDGET_USD` | `1.00` | Hard ceiling on anonymous spend per day |
+| `PUBLIC_MAX_PAYLOAD` | `50000` | Characters accepted per audit (~4 chars per token) |
+| `PUBLIC_MAX_TOKENS` | `4000` | Cap on response length |
+| `PUBLIC_MODEL` | `claude-haiku-4-5` | Model for public traffic — far cheaper than Opus |
+
+At the defaults a single audit costs roughly $0.01–$0.03, so $1.00 covers somewhere around 30–100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and `AUDIT_MODEL` (Opus by default).
+
+When the budget runs out, visitors get a clear "try again tomorrow" message rather than an error, and the exhaustion is recorded in the SIEM feed.
 
 ## Running
 
