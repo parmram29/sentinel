@@ -54,6 +54,14 @@ Only the chosen provider's key is required. The audit is a single structured-out
 
 **Why Qwen:** it's roughly 5–10× cheaper per audit than Claude and new Model Studio accounts get a one-time free token allowance, so it's the cheaper way to keep a public demo running. Qwen is reached through its OpenAI-compatible endpoint, which supports the forced function call the audit depends on.
 
+**Pick the region deliberately.** `QWEN_BASE_URL` must match the region your API key belongs to, or a valid key still fails to authenticate. Model names follow from it automatically — the US region requires `-us` suffixed models, and that is derived from the URL rather than being another thing to configure.
+
+| Region | `QWEN_BASE_URL` | Notes |
+| --- | --- | --- |
+| Singapore / International | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | Default. The only region with the new-account free token quota |
+| US (Virginia) | `https://dashscope-us.aliyuncs.com/compatible-mode/v1` | Keeps inference in the US; uses `-us` models |
+| Beijing / China | `https://dashscope.aliyuncs.com/compatible-mode/v1` | |
+
 | | Claude (default) | Qwen |
 | --- | --- | --- |
 | Public model | `claude-haiku-4-5` | `qwen-flash` |

@@ -376,9 +376,22 @@ const MAX_TOKENS = 16_000;
 // Public visitors get a cheaper model — a demo needs to show the report
 // format and the UI, not the deepest possible analysis. The operator's own
 // requests use the stronger model. Defaults follow the active provider.
+//
+// Model Studio's US (Virginia) region requires "-us" suffixed model names to
+// keep inference in the US; the unsuffixed names only resolve on the other
+// endpoints. Deriving the suffix from the base URL means picking a region is
+// one setting, not three, and avoids a confusing "model not found".
+const QWEN_BASE_URL =
+  process.env.QWEN_BASE_URL ??
+  "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
+const qwenSuffix = /dashscope-us\./.test(QWEN_BASE_URL) ? "-us" : "";
+
 const MODEL_DEFAULTS: Record<string, { public: string; operator: string }> = {
   anthropic: { public: "claude-haiku-4-5", operator: "claude-opus-4-6" },
-  qwen: { public: "qwen-flash", operator: "qwen-plus" },
+  qwen: {
+    public: `qwen-flash${qwenSuffix}`,
+    operator: `qwen-plus${qwenSuffix}`,
+  },
 };
 const modelDefaults = MODEL_DEFAULTS[AI_PROVIDER];
 const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? modelDefaults.public;
@@ -393,10 +406,14 @@ const PRICING: Record<string, { input: number; output: number }> = {
   "claude-haiku-4-5": { input: 1, output: 5 },
   "claude-opus-4-6": { input: 5, output: 25 },
   "claude-sonnet-4-6": { input: 3, output: 15 },
-  // Qwen (Alibaba Model Studio) — approximate, adjust if your rates differ
+  // Qwen (Alibaba Model Studio) — approximate, adjust if your rates differ.
+  // The "-us" names are the US (Virginia) region's equivalents.
   "qwen-flash": { input: 0.1, output: 0.4 },
   "qwen-plus": { input: 0.4, output: 2.4 },
   "qwen-max": { input: 2.0, output: 6.0 },
+  "qwen-flash-us": { input: 0.1, output: 0.4 },
+  "qwen-plus-us": { input: 0.4, output: 2.4 },
+  "qwen-max-us": { input: 2.0, output: 6.0 },
 };
 const FALLBACK_RATE = { input: 5, output: 25 };
 
@@ -456,12 +473,7 @@ const anthropicClient =
 // mainland URL, so it stays configurable.
 const qwenClient =
   AI_PROVIDER === "qwen"
-    ? new OpenAI({
-        apiKey: process.env.QWEN_API_KEY!,
-        baseURL:
-          process.env.QWEN_BASE_URL ??
-          "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-      })
+    ? new OpenAI({ apiKey: process.env.QWEN_API_KEY!, baseURL: QWEN_BASE_URL })
     : null;
 
 async function runAudit(
