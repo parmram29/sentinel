@@ -594,8 +594,10 @@ async function startServer() {
 
   // Every IP-based control (rate limit, block list, honeypot) trusts req.ip,
   // which is only correct when this matches the real number of proxy hops in
-  // front of the app. Too high and a client can spoof X-Forwarded-For.
-  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1));
+  // front of the app. Trusting a hop that isn't there lets a client set
+  // X-Forwarded-For and choose its own identity, so default to 0 (direct
+  // connection) and require deployments behind a proxy to opt in.
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 0));
   app.use(attachRequestId);
   app.use(securityHeaders);
   app.use(corsMiddleware);

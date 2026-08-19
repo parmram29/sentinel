@@ -75,6 +75,8 @@ To share a local instance without deploying, a tunnel works well:
 cloudflared tunnel --url http://localhost:3000
 ```
 
+The tunnel counts as a proxy hop, so set `TRUST_PROXY_HOPS=1` while using one, and back to `0` when serving localhost directly. Add the printed `https://….trycloudflare.com` origin to `ALLOWED_ORIGIN` so CORS accepts it.
+
 ## Security notes
 
 - **Access is allowlist-based.** A Supabase session proves someone registered, not that they are permitted. `ALLOWED_OPERATORS` is the actual authorization boundary.
