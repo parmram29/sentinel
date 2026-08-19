@@ -7,10 +7,25 @@ import { promisify } from "util";
 import crypto from "crypto";
 import dns from "dns/promises";
 import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "./src/constants.js";
 
 const execFileAsync = promisify(execFile);
+
+// ============================================================
+// AI PROVIDER — Anthropic (Claude) or Qwen (Alibaba Model Studio)
+// ============================================================
+// The audit is one structured-output call, so the provider is swappable. Qwen
+// is reached through its OpenAI-compatible endpoint, which supports the forced
+// function call the audit relies on. Which key is required depends on this.
+const AI_PROVIDER = (process.env.AI_PROVIDER ?? "anthropic").toLowerCase();
+if (!["anthropic", "qwen"].includes(AI_PROVIDER)) {
+  console.error(
+    `[Sentinel] FATAL: AI_PROVIDER must be "anthropic" or "qwen", got "${AI_PROVIDER}".`,
+  );
+  process.exit(1);
+}
 
 // ============================================================
 // ENVIRONMENT VALIDATION — fail fast with a clear message
@@ -18,8 +33,8 @@ const execFileAsync = promisify(execFile);
 const REQUIRED_ENV = [
   "SUPABASE_URL",
   "SUPABASE_SERVICE_ROLE_KEY",
-  "ANTHROPIC_API_KEY",
-] as const;
+  AI_PROVIDER === "qwen" ? "QWEN_API_KEY" : "ANTHROPIC_API_KEY",
+];
 
 const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]);
 if (missingEnv.length > 0) {
@@ -360,17 +375,30 @@ const MAX_TOKENS = 16_000;
 
 // Public visitors get a cheaper model — a demo needs to show the report
 // format and the UI, not the deepest possible analysis. The operator's own
-// requests use the stronger model.
-const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? "claude-haiku-4-5";
-const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? "claude-opus-4-6";
+// requests use the stronger model. Defaults follow the active provider.
+const MODEL_DEFAULTS: Record<string, { public: string; operator: string }> = {
+  anthropic: { public: "claude-haiku-4-5", operator: "claude-opus-4-6" },
+  qwen: { public: "qwen-flash", operator: "qwen-plus" },
+};
+const modelDefaults = MODEL_DEFAULTS[AI_PROVIDER];
+const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? modelDefaults.public;
+const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? modelDefaults.operator;
 
-// USD per million tokens, from Anthropic's published rates. Used only to keep
-// the demo inside its budget, so it tracks spend closely but is not billing.
+// USD per million tokens, from each provider's published rates. Used only to
+// keep the public demo inside its budget — it tracks spend closely enough to
+// cap it, but it is not billing. Unknown models fall back to a safe-high rate
+// so an untabulated model can never under-charge the budget.
 const PRICING: Record<string, { input: number; output: number }> = {
+  // Anthropic
   "claude-haiku-4-5": { input: 1, output: 5 },
   "claude-opus-4-6": { input: 5, output: 25 },
   "claude-sonnet-4-6": { input: 3, output: 15 },
+  // Qwen (Alibaba Model Studio) — approximate, adjust if your rates differ
+  "qwen-flash": { input: 0.1, output: 0.4 },
+  "qwen-plus": { input: 0.4, output: 2.4 },
+  "qwen-max": { input: 2.0, output: 6.0 },
 };
+const FALLBACK_RATE = { input: 5, output: 25 };
 
 const publicSpend = { day: "", usd: 0 };
 
@@ -387,7 +415,7 @@ function budgetRemaining(): number {
 // response. Checked before calling out, so the budget cannot be overshot by
 // admitting a request it cannot afford.
 function worstCaseCost(payloadChars: number, model: string): number {
-  const rate = PRICING[model] ?? PRICING["claude-opus-4-6"];
+  const rate = PRICING[model] ?? FALLBACK_RATE;
   const inputTokens = payloadChars / 4; // ~4 chars per token
   return (
     (inputTokens / 1_000_000) * rate.input +
@@ -399,13 +427,103 @@ function recordSpend(
   model: string,
   usage: { input_tokens?: number; output_tokens?: number } | undefined,
 ) {
-  const rate = PRICING[model] ?? PRICING["claude-opus-4-6"];
+  const rate = PRICING[model] ?? FALLBACK_RATE;
   const cost =
     ((usage?.input_tokens ?? 0) / 1_000_000) * rate.input +
     ((usage?.output_tokens ?? 0) / 1_000_000) * rate.output;
   budgetRemaining(); // roll the day over before adding
   publicSpend.usd += cost;
   return cost;
+}
+
+// ============================================================
+// AUDIT CALL — one structured-output request, provider-agnostic
+// ============================================================
+// Both providers return the same shape: the parsed audit_report arguments and
+// a normalized token count. Callers never branch on the provider.
+interface AuditOutcome {
+  report: unknown;
+  usage: { input_tokens?: number; output_tokens?: number };
+}
+
+const anthropicClient =
+  AI_PROVIDER === "anthropic"
+    ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+    : null;
+
+// Qwen speaks the OpenAI wire format; the base URL is the only Alibaba-specific
+// piece. Default is the international endpoint; Beijing-region keys need the
+// mainland URL, so it stays configurable.
+const qwenClient =
+  AI_PROVIDER === "qwen"
+    ? new OpenAI({
+        apiKey: process.env.QWEN_API_KEY!,
+        baseURL:
+          process.env.QWEN_BASE_URL ??
+          "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      })
+    : null;
+
+async function runAudit(
+  payload: string,
+  model: string,
+  maxTokens: number,
+): Promise<AuditOutcome> {
+  const userMessage = `Audit the following payload:\n\n${payload}`;
+
+  if (AI_PROVIDER === "qwen") {
+    const resp = await qwenClient!.chat.completions.create({
+      model,
+      max_tokens: maxTokens,
+      messages: [
+        { role: "system", content: SYSTEM_INSTRUCTION },
+        { role: "user", content: userMessage },
+      ],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "audit_report",
+            description: "Return the structured security audit report.",
+            parameters: AUDIT_RESPONSE_SCHEMA as any,
+          },
+        },
+      ],
+      tool_choice: {
+        type: "function",
+        function: { name: "audit_report" },
+      },
+    });
+    const call = resp.choices[0]?.message?.tool_calls?.[0];
+    if (!call || call.type !== "function")
+      throw new Error("Model did not return a structured report.");
+    return {
+      report: JSON.parse(call.function.arguments),
+      usage: {
+        input_tokens: resp.usage?.prompt_tokens,
+        output_tokens: resp.usage?.completion_tokens,
+      },
+    };
+  }
+
+  const resp = await anthropicClient!.messages.create({
+    model,
+    max_tokens: maxTokens,
+    system: SYSTEM_INSTRUCTION,
+    messages: [{ role: "user", content: userMessage }],
+    tools: [
+      {
+        name: "audit_report",
+        description: "Return the structured security audit report.",
+        input_schema: AUDIT_RESPONSE_SCHEMA as any,
+      },
+    ],
+    tool_choice: { type: "tool", name: "audit_report" },
+  });
+  const block = resp.content.find((b) => b.type === "tool_use");
+  if (!block || block.type !== "tool_use")
+    throw new Error("Model did not return a structured report.");
+  return { report: block.input, usage: resp.usage };
 }
 
 // Resolves a bearer token to a Supabase user, or null when none was supplied.
@@ -805,63 +923,41 @@ async function startServer() {
             });
         }
 
-        const apiKey = process.env.ANTHROPIC_API_KEY;
-        if (!apiKey)
-          return res.status(503).json({ error: "Audit service unavailable." });
-
         const isPublic = (req as any).isPublic === true;
         const model = isPublic ? PUBLIC_MODEL : OPERATOR_MODEL;
 
-        const client = new Anthropic({ apiKey });
-        let response;
+        let outcome;
         try {
-          response = await client.messages.create({
+          outcome = await runAudit(
+            inputCode,
             model,
-            max_tokens: isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS,
-            system: SYSTEM_INSTRUCTION,
-            messages: [
-              {
-                role: "user",
-                content: `Audit the following payload:\n\n${inputCode}`,
-              },
-            ],
-            tools: [
-              {
-                name: "audit_report",
-                description: "Return the structured security audit report.",
-                input_schema: AUDIT_RESPONSE_SCHEMA as any,
-              },
-            ],
-            tool_choice: { type: "tool", name: "audit_report" },
-          });
+            isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS,
+          );
           circuitSuccess();
         } catch (apiErr: any) {
           circuitFailure();
-          siem("HIGH", "CLAUDE_API_ERROR", ip, rid, { error: apiErr?.message });
+          siem("HIGH", "AI_PROVIDER_ERROR", ip, rid, {
+            provider: AI_PROVIDER,
+            model,
+            error: apiErr?.message,
+          });
           throw apiErr;
         }
 
         // Charge the demo budget with what the request actually cost.
-        if (isPublic) recordSpend(model, response.usage);
-
-        const toolUseBlock = response.content.find(
-          (b) => b.type === "tool_use",
-        );
-        if (!toolUseBlock || toolUseBlock.type !== "tool_use")
-          return res
-            .status(502)
-            .json({ error: "Invalid response from audit model." });
+        if (isPublic) recordSpend(model, outcome.usage);
 
         siem("INFO", "AUDIT_COMPLETE", ip, rid, {
           payloadLength: inputCode.length,
           threats,
+          provider: AI_PROVIDER,
           model,
           user: (req as any).user?.email ?? "anonymous",
           ...(isPublic
             ? { budgetRemainingUsd: Number(budgetRemaining().toFixed(4)) }
             : {}),
         });
-        res.json(toolUseBlock.input);
+        res.json(outcome.report);
       } catch (error: any) {
         console.error("[Sentinel] Audit Error:", error?.message ?? error);
         res
@@ -1118,10 +1214,6 @@ async function startServer() {
       if (fileContents.length === 0)
         return res.json({ message: "Could not fetch file contents." });
 
-      const apiKey = process.env.ANTHROPIC_API_KEY;
-      if (!apiKey)
-        return res.status(503).json({ error: "Audit service unavailable." });
-
       res.json({
         message: "Audit started.",
         repo,
@@ -1132,40 +1224,20 @@ async function startServer() {
       });
 
       try {
-        const { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } =
-          await import("./src/constants.js");
-        const client = new Anthropic({ apiKey });
-        const response = await client.messages.create({
-          model: "claude-opus-4-6",
-          max_tokens: 16000,
-          system: SYSTEM_INSTRUCTION,
-          messages: [
-            {
-              role: "user",
-              content: `Audit push from ${pusher} on ${repo}:${branch}:\n\n${fileContents.join("\n\n")}`,
-            },
-          ],
-          tools: [
-            {
-              name: "audit_report",
-              description: "Return structured audit report.",
-              input_schema: AUDIT_RESPONSE_SCHEMA as any,
-            },
-          ],
-          tool_choice: { type: "tool", name: "audit_report" },
+        const { report } = await runAudit(
+          `Audit push from ${pusher} on ${repo}:${branch}:\n\n${fileContents.join("\n\n")}`,
+          OPERATOR_MODEL,
+          MAX_TOKENS,
+        );
+        const result = report as any;
+        const status = result.isSecure
+          ? "PASS"
+          : `FAIL (${result.findings?.length} findings)`;
+        siem("INFO", "WEBHOOK_AUDIT_COMPLETE", ip, rid, {
+          repo,
+          branch,
+          status,
         });
-        const toolBlock = response.content.find((b) => b.type === "tool_use");
-        if (toolBlock?.type === "tool_use") {
-          const result = toolBlock.input as any;
-          const status = result.isSecure
-            ? "PASS"
-            : `FAIL (${result.findings?.length} findings)`;
-          siem("INFO", "WEBHOOK_AUDIT_COMPLETE", ip, rid, {
-            repo,
-            branch,
-            status,
-          });
-        }
       } catch (err: any) {
         siem("HIGH", "WEBHOOK_AUDIT_ERROR", ip, rid, { error: err?.message });
       }
@@ -1238,6 +1310,9 @@ async function startServer() {
     console.log(`[Sentinel] Server          → http://localhost:${PORT}`);
     console.log(
       `[Sentinel] Mode            : ${IS_PRODUCTION ? "production" : "development"}`,
+    );
+    console.log(
+      `[Sentinel] AI provider     : ${AI_PROVIDER} (public: ${PUBLIC_MODEL}, operator: ${OPERATOR_MODEL})`,
     );
     console.log(
       `[Sentinel] Auth            : Supabase JWT + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`,

@@ -41,6 +41,27 @@ Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, 
 
 The server refuses to start if a required variable is missing, and tells you which.
 
+## Choosing the AI backend
+
+Sentinel can run audits through **Claude** (Anthropic) or **Qwen** (Alibaba Model Studio), selected with one variable:
+
+```
+AI_PROVIDER=anthropic   # needs ANTHROPIC_API_KEY
+AI_PROVIDER=qwen        # needs QWEN_API_KEY (+ QWEN_BASE_URL for a Beijing account)
+```
+
+Only the chosen provider's key is required. The audit is a single structured-output call, so switching providers changes no application behaviour — the report format, the security middleware, and the demo budget all work the same either way.
+
+**Why Qwen:** it's roughly 5–10× cheaper per audit than Claude and new Model Studio accounts get a one-time free token allowance, so it's the cheaper way to keep a public demo running. Qwen is reached through its OpenAI-compatible endpoint, which supports the forced function call the audit depends on.
+
+| | Claude (default) | Qwen |
+| --- | --- | --- |
+| Public model | `claude-haiku-4-5` | `qwen-flash` |
+| Operator model | `claude-opus-4-6` | `qwen-plus` |
+| ~Cost per 50k-char audit | ~$0.02 | ~$0.002 |
+
+Override the model choices with `PUBLIC_MODEL` / `AUDIT_MODEL` if you want something other than the per-provider defaults.
+
 ## Public demo mode
 
 To let people try Sentinel without creating an account — a portfolio link, or sending it to someone before an interview — set:
