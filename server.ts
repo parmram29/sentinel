@@ -2,14 +2,33 @@ import "dotenv/config";
 import express, { Request, Response, NextFunction } from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { promisify } from "util";
 import crypto from "crypto";
+import dns from "dns/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "./src/constants.js";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+// ============================================================
+// ENVIRONMENT VALIDATION — fail fast with a clear message
+// ============================================================
+const REQUIRED_ENV = [
+  "SUPABASE_URL",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "ANTHROPIC_API_KEY",
+] as const;
+
+const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]);
+if (missingEnv.length > 0) {
+  console.error(
+    `[Sentinel] FATAL: missing required environment variable(s): ${missingEnv.join(", ")}.\n` +
+      `Copy .env.example to .env and fill these in before starting.`,
+  );
+  process.exit(1);
+}
 
 // ============================================================
 // SUPABASE ADMIN CLIENT — JWT verification
@@ -118,7 +137,10 @@ async function crowdSecCheck(ip: string, rid: string): Promise<boolean> {
     const res = await fetch(`https://cti.api.crowdsec.net/v2/smoke/${ip}`, {
       headers: { "X-Api-Key": apiKey, "User-Agent": "Sentinel-Lite/2.0" },
     });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      siem("WARN", "CROWDSEC_UNAVAILABLE", ip, rid, { status: res.status });
+      return false;
+    }
     const data = await res.json();
     const blocked =
       data.reputation === "malicious" || data.reputation === "suspicious";
@@ -129,9 +151,91 @@ async function crowdSecCheck(ip: string, rid: string): Promise<boolean> {
         scores: data.scores,
       });
     return blocked;
-  } catch {
+  } catch (err: any) {
+    // Fails open by design (a threat-intel outage must not take the app down),
+    // but never silently — an unlogged disabled control is an invisible one.
+    siem("WARN", "CROWDSEC_UNAVAILABLE", ip, rid, { error: err?.message });
     return false;
   }
+}
+
+// ============================================================
+// SSRF GUARD
+// ============================================================
+// Matching the hostname string alone is not enough: an attacker can encode the
+// address (http://2130706433/ is 127.0.0.1) or simply point a public DNS name
+// at an internal one. The address has to be resolved and every answer checked.
+function isPrivateAddress(addr: string): boolean {
+  const ip = addr.replace(/^::ffff:/, "");
+
+  if (ip.includes(":")) {
+    const v6 = ip.toLowerCase();
+    return (
+      v6 === "::1" || // loopback
+      v6 === "::" || // unspecified
+      /^f[cd]/.test(v6) || // unique local fc00::/7
+      /^fe[89ab]/.test(v6) // link-local fe80::/10
+    );
+  }
+
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n > 255))
+    return true; // unparseable — refuse rather than guess
+  const [a, b] = parts;
+  return (
+    a === 0 ||
+    a === 127 || // loopback
+    a === 10 || // private
+    (a === 172 && b >= 16 && b <= 31) || // private
+    (a === 192 && b === 168) || // private
+    (a === 169 && b === 254) || // link-local, incl. cloud metadata 169.254.169.254
+    (a === 100 && b >= 64 && b <= 127) || // carrier-grade NAT
+    a >= 224 // multicast / reserved
+  );
+}
+
+async function assertPublicUrl(raw: string): Promise<URL> {
+  const parsed = new URL(raw);
+  if (!["http:", "https:"].includes(parsed.protocol))
+    throw new Error("Only http/https URLs allowed.");
+
+  const { address } = await dns.lookup(parsed.hostname);
+  if (isPrivateAddress(address))
+    throw new Error("Private/internal URLs are not allowed.");
+
+  return parsed;
+}
+
+// fetch follows redirects itself, so a public URL can still land on an internal
+// one. Each hop is followed manually and revalidated before it is requested.
+async function safeFetch(
+  rawUrl: string,
+  init: RequestInit,
+  maxHops = 3,
+): Promise<globalThis.Response> {
+  let current = rawUrl;
+  for (let hop = 0; hop <= maxHops; hop++) {
+    await assertPublicUrl(current);
+    const res = await fetch(current, { ...init, redirect: "manual" });
+    if (res.status < 300 || res.status >= 400) return res;
+
+    const location = res.headers.get("location");
+    if (!location) return res;
+    current = new URL(location, current).toString();
+  }
+  throw new Error("Too many redirects.");
+}
+
+// ============================================================
+// CONSTANT-TIME STRING COMPARE
+// ============================================================
+// crypto.timingSafeEqual throws when the two buffers differ in length, so a
+// bare try/catch around it leaks length via the fast path. Hashing both sides
+// first gives equal-length digests, keeping the comparison constant-time.
+function timingSafeCompare(a: string, b: string): boolean {
+  const ha = crypto.createHash("sha256").update(a).digest();
+  const hb = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(ha, hb);
 }
 
 // ============================================================
@@ -223,6 +327,17 @@ function rateLimit(maxRequests: number, windowMs: number) {
 // ============================================================
 // SUPABASE JWT VERIFICATION
 // ============================================================
+// Supabase signup is open by default, so a valid token only proves "someone
+// registered" — not that they are permitted here. ALLOWED_OPERATORS is the
+// authorization boundary; leaving it unset denies everyone rather than
+// silently granting access to any self-registered account.
+const ALLOWED_OPERATORS = new Set(
+  (process.env.ALLOWED_OPERATORS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+);
+
 async function verifySupabaseToken(
   req: Request,
   res: Response,
@@ -241,6 +356,18 @@ async function verifySupabaseToken(
     strike(getIP(req), "Invalid auth token", getRid(req));
     return res.status(401).json({ error: "Invalid or expired session." });
   }
+
+  const email = user.email?.toLowerCase();
+  if (!email || !ALLOWED_OPERATORS.has(email)) {
+    siem("HIGH", "UNAUTHORIZED_OPERATOR", getIP(req), getRid(req), {
+      user: email ?? "unknown",
+      path: req.path,
+    });
+    return res
+      .status(403)
+      .json({ error: "This account is not authorized for Sentinel." });
+  }
+
   (req as any).user = user;
   next();
 }
@@ -271,8 +398,14 @@ const ALLOWED_COMMANDS: readonly string[] = [
   "ls",
 ];
 
+// Anything that could change how a shell parses the string. Because commands
+// run via execFile (no shell), these can never be interpreted — but rejecting
+// them early keeps the allowlist prefix-check honest and the intent obvious.
+const SHELL_METACHARS = /[;&|`$(){}<>\\!#\n\r'"]/;
+
 function isCommandAllowed(command: string): boolean {
   const t = command.trim();
+  if (SHELL_METACHARS.test(t)) return false;
   return ALLOWED_COMMANDS.some((a) => t === a || t.startsWith(a + " "));
 }
 
@@ -343,6 +476,8 @@ function circuitFailure() {
 // ============================================================
 // SECURITY HEADERS
 // ============================================================
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+
 function securityHeaders(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -362,7 +497,10 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction) {
     "Content-Security-Policy",
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      // 'unsafe-inline' would negate most of the XSS protection this header
+      // buys. Vite's production bundle needs only external module scripts;
+      // the dev server injects inline HMR scripts, so it is dev-only.
+      IS_PRODUCTION ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data:",
       "connect-src 'self' https://*.supabase.co",
@@ -454,13 +592,22 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
-  app.set("trust proxy", 1);
+  // Every IP-based control (rate limit, block list, honeypot) trusts req.ip,
+  // which is only correct when this matches the real number of proxy hops in
+  // front of the app. Too high and a client can spoof X-Forwarded-For.
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1));
   app.use(attachRequestId);
   app.use(securityHeaders);
   app.use(corsMiddleware);
   app.use(ipGuard);
   app.use(uaGuard);
-  app.use(express.json({ limit: "5mb" }));
+  // The webhook route verifies an HMAC over the exact bytes GitHub signed, so
+  // it needs the raw body. A global json parser would consume it first and
+  // leave the route with a parsed object that cannot be hashed.
+  const jsonParser = express.json({ limit: "5mb" });
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    req.path === "/api/webhook" ? next() : jsonParser(req, res, next),
+  );
 
   // HONEYPOT TRAP
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -586,32 +733,14 @@ async function startServer() {
 
         let parsed: URL;
         try {
-          parsed = new URL(url);
-        } catch {
+          parsed = await assertPublicUrl(url);
+        } catch (e: any) {
+          const message = e?.message ?? "Invalid URL.";
+          if (message.includes("Private/internal")) {
+            strike(ip, `SSRF attempt: ${url.slice(0, 80)}`, rid);
+            return res.status(403).json({ error: message });
+          }
           return res.status(400).json({ error: "Invalid URL." });
-        }
-
-        if (!["http:", "https:"].includes(parsed.protocol))
-          return res
-            .status(400)
-            .json({ error: "Only http/https URLs allowed." });
-
-        const hostname = parsed.hostname.toLowerCase();
-        const BLOCKED = [
-          /^127\./,
-          /^10\./,
-          /^192\.168\./,
-          /^172\.(1[6-9]|2\d|3[01])\./,
-          /^169\.254\./,
-          /^::1$/,
-          /^localhost$/i,
-          /^0\.0\.0\.0$/,
-        ];
-        if (BLOCKED.some((r) => r.test(hostname))) {
-          strike(ip, `SSRF attempt: ${hostname}`, rid);
-          return res
-            .status(403)
-            .json({ error: "Private/internal URLs are not allowed." });
         }
 
         siem("INFO", "URL_SCAN_REQUEST", ip, rid, { url: url.slice(0, 200) });
@@ -620,7 +749,7 @@ async function startServer() {
         const timeout = setTimeout(() => controller.abort(), 10_000);
         let html: string;
         try {
-          const r = await fetch(url, {
+          const r = await safeFetch(url, {
             signal: controller.signal,
             headers: { "User-Agent": "Sentinel-Lite/2.0 Security-Auditor" },
           });
@@ -662,7 +791,7 @@ async function startServer() {
             const fullSrc = src.startsWith("http")
               ? src
               : `${origin}${src.startsWith("/") ? "" : "/"}${src}`;
-            const r = await fetch(fullSrc, {
+            const r = await safeFetch(fullSrc, {
               headers: { "User-Agent": "Sentinel-Lite/2.0" },
             });
             if (r.ok)
@@ -700,6 +829,14 @@ async function startServer() {
       const ip = getIP(req);
       const rid = getRid(req);
       try {
+        // Running commands on the host is the most dangerous capability here,
+        // and most deployments never need it. Off unless explicitly enabled.
+        if (process.env.ENABLE_CLI_EXECUTION !== "true") {
+          return res
+            .status(403)
+            .json({ error: "Command execution is disabled on this instance." });
+        }
+
         const { command } = req.body;
         if (!command || typeof command !== "string")
           return res.status(400).json({ error: "No command provided." });
@@ -721,9 +858,13 @@ async function startServer() {
           command,
           user: (req as any).user?.email,
         });
-        const { stdout, stderr } = await execAsync(command, {
+        // Split into program + args and run without a shell, so no part of the
+        // input can be interpreted as shell syntax even if the allowlist grows.
+        const [program, ...args] = command.trim().split(/\s+/);
+        const { stdout, stderr } = await execFileAsync(program, args, {
           timeout: 30_000,
           maxBuffer: 1024 * 1024 * 5,
+          shell: false,
         });
         res.json({ stdout, stderr, error: null });
       } catch (error: any) {
@@ -759,13 +900,7 @@ async function startServer() {
       const expected =
         "sha256=" +
         crypto.createHmac("sha256", secret).update(req.body).digest("hex");
-      let match = false;
-      try {
-        match = crypto.timingSafeEqual(
-          Buffer.from(expected),
-          Buffer.from(signature),
-        );
-      } catch {}
+      const match = timingSafeCompare(expected, signature);
       if (!match) {
         strike(ip, "Webhook invalid signature", rid);
         siem("HIGH", "WEBHOOK_SIG_FAIL", ip, rid, {});
@@ -889,16 +1024,12 @@ async function startServer() {
     const passphrase = req.headers["x-sentinel-passphrase"] as
       | string
       | undefined;
-    const expected = process.env.VITE_DEV_PASSPHRASE;
+    // Server-only secret. Must never carry a VITE_ prefix: Vite inlines every
+    // VITE_* variable into the client bundle, which would publish it.
+    const expected = process.env.SIEM_PASSPHRASE;
     if (!expected || !passphrase)
       return res.status(401).json({ error: "Unauthorized." });
-    let match = false;
-    try {
-      match = crypto.timingSafeEqual(
-        Buffer.from(expected),
-        Buffer.from(passphrase),
-      );
-    } catch {}
+    const match = timingSafeCompare(expected, passphrase);
     if (!match) {
       strike(getIP(req), "SIEM unauthorized attempt", getRid(req));
       return res.status(401).json({ error: "Unauthorized." });
@@ -940,7 +1071,17 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`[Sentinel] Server          → http://localhost:${PORT}`);
     console.log(
-      `[Sentinel] Auth            : Supabase JWT verification active`,
+      `[Sentinel] Mode            : ${IS_PRODUCTION ? "production" : "development"}`,
+    );
+    console.log(
+      `[Sentinel] Auth            : Supabase JWT + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`,
+    );
+    if (ALLOWED_OPERATORS.size === 0)
+      console.warn(
+        `[Sentinel] ⚠ ALLOWED_OPERATORS is empty — every account will be denied. Set it in .env.`,
+      );
+    console.log(
+      `[Sentinel] CLI execution   : ${process.env.ENABLE_CLI_EXECUTION === "true" ? "ENABLED" : "disabled"}`,
     );
     console.log(
       `[Sentinel] CrowdSec        : ${process.env.CROWDSEC_API_KEY ? "active" : "disabled (no API key)"}`,
