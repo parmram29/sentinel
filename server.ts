@@ -20,7 +20,7 @@ const execFileAsync = promisify(execFile);
 // The audit is one structured-output call, so the provider is swappable. Qwen
 // is reached through its OpenAI-compatible endpoint, which supports the forced
 // function call the audit relies on. Which key is required depends on this.
-const AI_PROVIDER = (process.env.AI_PROVIDER ?? "anthropic").toLowerCase();
+const AI_PROVIDER = (process.env.AI_PROVIDER ?? "qwen").toLowerCase();
 if (!["anthropic", "qwen"].includes(AI_PROVIDER)) {
   console.error(
     `[Sentinel] FATAL: AI_PROVIDER must be "anthropic" or "qwen", got "${AI_PROVIDER}".`,
@@ -28,20 +28,33 @@ if (!["anthropic", "qwen"].includes(AI_PROVIDER)) {
   process.exit(1);
 }
 
+/** Which provider serves a model, inferred from its name. */
+function providerFor(model: string): "qwen" | "anthropic" {
+  return model.startsWith("qwen") ? "qwen" : "anthropic";
+}
+
 // ============================================================
 // ENVIRONMENT VALIDATION — fail fast with a clear message
 // ============================================================
-const REQUIRED_ENV = [
-  "SUPABASE_URL",
-  "SUPABASE_SERVICE_ROLE_KEY",
-  AI_PROVIDER === "qwen" ? "QWEN_API_KEY" : "ANTHROPIC_API_KEY",
-];
+// The model ladder can span both providers, so what is actually required is
+// one usable key. Tiers whose provider has no key are dropped from the ladder
+// rather than failing at request time.
+const hasQwenKey = Boolean(process.env.QWEN_API_KEY);
+const hasAnthropicKey = Boolean(process.env.ANTHROPIC_API_KEY);
 
-const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]);
+const missingEnv = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(
+  (k) => !process.env[k],
+);
 if (missingEnv.length > 0) {
   console.error(
     `[Sentinel] FATAL: missing required environment variable(s): ${missingEnv.join(", ")}.\n` +
       `Copy .env.example to .env and fill these in before starting.`,
+  );
+  process.exit(1);
+}
+if (!hasQwenKey && !hasAnthropicKey) {
+  console.error(
+    `[Sentinel] FATAL: no AI provider key set. Provide QWEN_API_KEY or ANTHROPIC_API_KEY in .env.`,
   );
   process.exit(1);
 }
@@ -408,6 +421,53 @@ const modelDefaults = MODEL_DEFAULTS[AI_PROVIDER];
 const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? modelDefaults.public;
 const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? modelDefaults.operator;
 
+// ============================================================
+// MODEL LADDER — cheapest model that suits the payload
+// ============================================================
+// Cost scales with input, but capability requirements do not scale with it
+// linearly: a 2 KB file and a 20 KB file are both "small" next to a 200 KB
+// one. Tiers are therefore spaced by orders of magnitude, so each step up
+// covers a payload ten times larger and the expensive model is reached only
+// by inputs that genuinely warrant it.
+//
+//   tier = floor(log10(chars / base))     clamped to the ladder
+//
+// With the default 2,000-character base:
+//   under 20 KB   -> tier 0   qwen-flash
+//   20 KB-200 KB  -> tier 1   qwen-plus
+//   over 200 KB   -> tier 2   claude-opus-4-6
+const MODEL_LADDER = (
+  process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus,claude-opus-4-6"
+)
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean)
+  // A tier whose provider has no key would fail every request that reached it.
+  .filter((m) => (providerFor(m) === "qwen" ? hasQwenKey : hasAnthropicKey));
+
+const LADDER_BASE_CHARS = Number(process.env.LADDER_BASE_CHARS ?? 2000);
+
+/**
+ * The cheapest ladder tier suited to a payload of this size.
+ * Falls back to the configured operator model if the ladder is empty.
+ */
+function selectModel(chars: number): string {
+  if (MODEL_LADDER.length === 0) return OPERATOR_MODEL;
+  const step = Math.floor(
+    Math.log10(Math.max(chars, 1) / Math.max(LADDER_BASE_CHARS, 1)),
+  );
+  const index = Math.min(Math.max(step, 0), MODEL_LADDER.length - 1);
+  return MODEL_LADDER[index];
+}
+
+/** Ladder thresholds, for display: the payload size at which each tier starts. */
+function ladderTiers(): { model: string; fromChars: number }[] {
+  return MODEL_LADDER.map((model, i) => ({
+    model,
+    fromChars: i === 0 ? 0 : LADDER_BASE_CHARS * Math.pow(10, i),
+  }));
+}
+
 // USD per million tokens, from each provider's published rates. Used only to
 // keep the public demo inside its budget — it tracks spend closely enough to
 // cap it, but it is not billing. Unknown models fall back to a safe-high rate
@@ -475,18 +535,19 @@ interface AuditOutcome {
   usage: { input_tokens?: number; output_tokens?: number };
 }
 
-const anthropicClient =
-  AI_PROVIDER === "anthropic"
-    ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    : null;
+// Both clients are built whenever their key exists, rather than only for the
+// configured provider: the ladder can escalate across providers within a
+// single session, so the one not chosen as primary still has to be reachable.
+const anthropicClient = hasAnthropicKey
+  ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+  : null;
 
 // Qwen speaks the OpenAI wire format; the base URL is the only Alibaba-specific
 // piece. Default is the international endpoint; Beijing-region keys need the
 // mainland URL, so it stays configurable.
-const qwenClient =
-  AI_PROVIDER === "qwen"
-    ? new OpenAI({ apiKey: process.env.QWEN_API_KEY!, baseURL: QWEN_BASE_URL })
-    : null;
+const qwenClient = hasQwenKey
+  ? new OpenAI({ apiKey: process.env.QWEN_API_KEY!, baseURL: QWEN_BASE_URL })
+  : null;
 
 async function runAudit(
   payload: string,
@@ -495,7 +556,11 @@ async function runAudit(
 ): Promise<AuditOutcome> {
   const userMessage = `Audit the following payload:\n\n${payload}`;
 
-  if (AI_PROVIDER === "qwen") {
+  // Dispatch on the model, not a global setting — a ladder run may use Qwen
+  // for one file and Anthropic for the next.
+  if (providerFor(model) === "qwen") {
+    if (!qwenClient)
+      throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
     const resp = await qwenClient!.chat.completions.create({
       model,
       max_tokens: maxTokens,
@@ -547,7 +612,10 @@ async function runAudit(
     };
   }
 
-  const resp = await anthropicClient!.messages.create({
+  if (!anthropicClient)
+    throw new Error(`No ANTHROPIC_API_KEY configured for model "${model}".`);
+
+  const resp = await anthropicClient.messages.create({
     model,
     max_tokens: maxTokens,
     system: SYSTEM_INSTRUCTION,
@@ -976,7 +1044,10 @@ async function startServer() {
         }
 
         const isPublic = (req as any).isPublic === true;
-        const model = isPublic ? PUBLIC_MODEL : OPERATOR_MODEL;
+        // Demo traffic is pinned to the cheapest model — its budget is shared
+        // and a visitor should never be able to escalate it. Operators get the
+        // ladder, which picks the cheapest tier that suits the payload.
+        const model = isPublic ? PUBLIC_MODEL : selectModel(inputCode.length);
 
         let outcome;
         try {
@@ -1002,21 +1073,25 @@ async function startServer() {
         // Report what this call actually cost, from the provider's own token
         // counts. A batch run uses these to track real spend rather than
         // accumulating its own estimates, which would drift over many files.
-        const spent = actualCost(
-          outcome.usage?.input_tokens ?? 0,
-          outcome.usage?.output_tokens ?? 0,
-          PRICING[model] ?? FALLBACK_RATE,
-        );
-        res.setHeader("X-Audit-Cost-Usd", spent.toFixed(6));
-        res.setHeader(
-          "X-Audit-Input-Tokens",
-          String(outcome.usage?.input_tokens ?? 0),
-        );
-        res.setHeader(
-          "X-Audit-Output-Tokens",
-          String(outcome.usage?.output_tokens ?? 0),
-        );
-        res.setHeader("X-Audit-Model", model);
+        // Only the operator sees spend. For everyone else, cost and model
+        // choice are operating detail the app should not hand out.
+        if (!isPublic) {
+          const spent = actualCost(
+            outcome.usage?.input_tokens ?? 0,
+            outcome.usage?.output_tokens ?? 0,
+            PRICING[model] ?? FALLBACK_RATE,
+          );
+          res.setHeader("X-Audit-Cost-Usd", spent.toFixed(6));
+          res.setHeader(
+            "X-Audit-Input-Tokens",
+            String(outcome.usage?.input_tokens ?? 0),
+          );
+          res.setHeader(
+            "X-Audit-Output-Tokens",
+            String(outcome.usage?.output_tokens ?? 0),
+          );
+          res.setHeader("X-Audit-Model", model);
+        }
 
         siem("INFO", "AUDIT_COMPLETE", ip, rid, {
           payloadLength: inputCode.length,
@@ -1326,19 +1401,41 @@ async function startServer() {
   // server instead of guessing (whether to force login, whether to show CLI).
   // Deliberately not /api/config: that path is a honeypot trap, and serving a
   // real endpoint there would both disarm the trap and block real visitors.
-  app.get("/api/runtime", (_req: Request, res: Response) => {
-    // The UI previews cost before spending, so it needs the same model, rate,
-    // and output ceiling the server will actually use — otherwise its estimate
-    // and this server's enforcement disagree.
-    const uiModel = PUBLIC_DEMO ? PUBLIC_MODEL : OPERATOR_MODEL;
-    res.json({
+  app.get("/api/runtime", async (req: Request, res: Response) => {
+    // Everyone needs to know how the app behaves. Nobody but an operator needs
+    // to know what it costs to run: model names, token rates, and budgets are
+    // operating detail, and a public demo should not publish them.
+    let isOperator = false;
+    try {
+      const user = await resolveUser(req);
+      const email = user?.email?.toLowerCase();
+      isOperator = Boolean(email && ALLOWED_OPERATORS.has(email));
+    } catch {
+      isOperator = false; // an invalid token is simply not an operator here
+    }
+
+    const generic = {
       publicDemo: PUBLIC_DEMO,
       cliEnabled: process.env.ENABLE_CLI_EXECUTION === "true",
-      maxPayload: PUBLIC_DEMO ? PUBLIC_MAX_PAYLOAD : MAX_PAYLOAD,
+      maxPayload: isOperator || !PUBLIC_DEMO ? MAX_PAYLOAD : PUBLIC_MAX_PAYLOAD,
       demoAvailable: PUBLIC_DEMO ? budgetRemaining() > 0 : null,
-      model: uiModel,
-      rate: PRICING[uiModel] ?? FALLBACK_RATE,
-      maxOutputTokens: PUBLIC_DEMO ? PUBLIC_MAX_TOKENS : MAX_TOKENS,
+      isOperator,
+    };
+
+    if (!isOperator) return res.json(generic);
+
+    // The operator's UI previews cost before spending, so it needs the same
+    // rates and ceilings this server enforces — otherwise the estimate shown
+    // and the limit applied disagree.
+    res.json({
+      ...generic,
+      model: selectModel(0),
+      ladder: ladderTiers().map((t) => ({
+        ...t,
+        rate: PRICING[t.model] ?? FALLBACK_RATE,
+      })),
+      rate: PRICING[selectModel(0)] ?? FALLBACK_RATE,
+      maxOutputTokens: MAX_TOKENS,
       runBudgetUsd: AUDIT_RUN_BUDGET_USD,
     });
   });
@@ -1397,9 +1494,21 @@ async function startServer() {
     console.log(
       `[Sentinel] Mode            : ${IS_PRODUCTION ? "production" : "development"}`,
     );
+    console.log(`[Sentinel] AI provider     : ${AI_PROVIDER}`);
     console.log(
-      `[Sentinel] AI provider     : ${AI_PROVIDER} (public: ${PUBLIC_MODEL}, operator: ${OPERATOR_MODEL})`,
+      `[Sentinel] Model ladder    : ${
+        MODEL_LADDER.length
+          ? ladderTiers()
+              .map((t) =>
+                t.fromChars === 0
+                  ? t.model
+                  : `${t.model} >${(t.fromChars / 1000).toLocaleString()}k`,
+              )
+              .join("  ->  ")
+          : `(none available) using ${OPERATOR_MODEL}`
+      }`,
     );
+    console.log(`[Sentinel] Demo model      : ${PUBLIC_MODEL}`);
     console.log(
       `[Sentinel] Auth            : Supabase JWT + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`,
     );
