@@ -342,6 +342,10 @@ export default function App() {
    * knowable after each call reports what it actually cost. Estimates decide
    * whether to start a file; real spend decides whether to continue.
    */
+  // SCALE (5k users): audits run one at a time from the browser, so a 40-file
+  // batch is 40 sequential round trips and the tab must stay open. For real
+  // volume, POST the batch to a server-side job queue (BullMQ/SQS) with a small
+  // worker pool and stream progress back over SSE. See docs/COST-MODEL.md.
   const runBatchAudit = async () => {
     const queue = files.filter((f) => f.status !== 'done' && !isOversized(f));
     if (queue.length === 0) return;

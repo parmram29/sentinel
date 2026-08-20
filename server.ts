@@ -81,6 +81,10 @@ interface SecurityEvent {
   details?: Record<string, unknown>;
 }
 
+// SCALE (5k users): an in-memory ring buffer is a single-instance debug aid,
+// not an audit trail — it is lost on restart and invisible to other instances.
+// Ship to a real sink (Loki, CloudWatch, Datadog) and keep this only as a
+// local tail. See docs/COST-MODEL.md.
 const eventLog: SecurityEvent[] = [];
 const MAX_LOG = 5_000;
 
@@ -115,6 +119,10 @@ function siem(
 // ============================================================
 // IP REPUTATION ENGINE
 // ============================================================
+// SCALE (5k users): these live in this process's memory, so blocks and strikes
+// are per-instance and vanish on restart. Behind a load balancer an attacker
+// blocked on one instance is unblocked on the next. Move to Redis with TTLs
+// (SETEX per IP) so every instance shares one view. See docs/COST-MODEL.md.
 const blockedIPs = new Map<string, { reason: string; at: number }>();
 const strikeMap = new Map<string, number>();
 const STRIKE_LIMIT = 3;
@@ -327,6 +335,9 @@ function uaGuard(req: Request, res: Response, next: NextFunction) {
 // ============================================================
 // RATE LIMITER
 // ============================================================
+// SCALE (5k users): per-instance counters mean the effective limit multiplies
+// by instance count — 10/min across 4 instances is 40/min. Use a shared store
+// (Redis INCR + EXPIRE) or an edge rate limiter. See docs/COST-MODEL.md.
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
 function rateLimit(maxRequests: number, windowMs: number) {
@@ -529,6 +540,101 @@ function recordSpend(
 }
 
 // ============================================================
+// MONTHLY BUDGET GOVERNOR
+// ============================================================
+// The ladder alone answers "which model suits this payload". It cannot answer
+// "can I still afford this model in the third week of the month", which is the
+// question that actually keeps a hard cap. The governor sits in front of the
+// ladder: the ladder proposes, the governor disposes.
+//
+// Policy, in order:
+//   1. Take the ladder's choice for this payload.
+//   2. If its worst case does not fit the remaining monthly budget, step DOWN
+//      the ladder — a cheaper model producing a report beats no report.
+//   3. If even the cheapest tier does not fit, refuse. Only here does work
+//      actually stop.
+//
+// Stepping down rather than refusing is the whole point: spend degrades
+// service quality gradually instead of switching it off at a cliff.
+//
+// SCALE (5k users): monthly spend lives in this process's memory, so it is
+// per-instance and resets on deploy. For real multi-instance use, move
+// `monthlySpend` to Redis (INCRBYFLOAT on a `spend:YYYY-MM` key) or a Postgres
+// row updated in the same transaction as the audit record, and key it per
+// tenant rather than globally. See docs/COST-MODEL.md.
+const MONTHLY_BUDGET_USD = Number(process.env.MONTHLY_BUDGET_USD ?? 10);
+const monthlySpend = { month: "", usd: 0 };
+
+function monthlyRemaining(): number {
+  const month = new Date().toISOString().slice(0, 7); // YYYY-MM
+  if (monthlySpend.month !== month) {
+    monthlySpend.month = month;
+    monthlySpend.usd = 0;
+  }
+  return Math.max(0, MONTHLY_BUDGET_USD - monthlySpend.usd);
+}
+
+function recordMonthlySpend(
+  model: string,
+  usage: { input_tokens?: number; output_tokens?: number } | undefined,
+) {
+  const cost = actualCost(
+    usage?.input_tokens ?? 0,
+    usage?.output_tokens ?? 0,
+    PRICING[model] ?? FALLBACK_RATE,
+  );
+  monthlyRemaining(); // roll the month over before adding
+  monthlySpend.usd += cost;
+  return cost;
+}
+
+interface BudgetDecision {
+  model: string | null; // null means refuse — nothing affordable
+  downgradedFrom?: string;
+  worstCase: number;
+  remaining: number;
+}
+
+/**
+ * Choose the best model the remaining monthly budget can afford.
+ *
+ * Runs in O(k) over the k ladder tiers (k = 2 here), independent of payload
+ * size — it is arithmetic on a token estimate, not a scan of the payload.
+ */
+function governBudget(chars: number, maxTokens: number): BudgetDecision {
+  const remaining = monthlyRemaining();
+  const preferred = selectModel(chars);
+  const startIndex = Math.max(MODEL_LADDER.indexOf(preferred), 0);
+
+  for (let i = startIndex; i >= 0; i--) {
+    const model = MODEL_LADDER[i] ?? preferred;
+    const worstCase = estimateCost(
+      chars,
+      maxTokens,
+      PRICING[model] ?? FALLBACK_RATE,
+    );
+    if (worstCase <= remaining) {
+      return {
+        model,
+        downgradedFrom: model === preferred ? undefined : preferred,
+        worstCase,
+        remaining,
+      };
+    }
+  }
+
+  return {
+    model: null,
+    worstCase: estimateCost(
+      chars,
+      maxTokens,
+      PRICING[MODEL_LADDER[0]] ?? FALLBACK_RATE,
+    ),
+    remaining,
+  };
+}
+
+// ============================================================
 // AUDIT CALL — one structured-output request, provider-agnostic
 // ============================================================
 // Both providers return the same shape: the parsed audit_report arguments and
@@ -552,6 +658,11 @@ const qwenClient = hasQwenKey
   ? new OpenAI({ apiKey: process.env.QWEN_API_KEY!, baseURL: QWEN_BASE_URL })
   : null;
 
+// SCALE (5k users): every call is a cold request with the full system prompt
+// resent each time. Two changes cut cost hard at volume: cache the system
+// prompt (Anthropic prompt caching, ~90% off repeated prefix) and deduplicate
+// by content hash so the same file audited twice is served from a store rather
+// than re-billed. See docs/COST-MODEL.md.
 async function runAudit(
   payload: string,
   model: string,
@@ -1047,17 +1158,46 @@ async function startServer() {
         }
 
         const isPublic = (req as any).isPublic === true;
+        const maxTokens = isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS;
+
         // Demo traffic is pinned to the cheapest model — its budget is shared
-        // and a visitor should never be able to escalate it. Operators get the
-        // ladder, which picks the cheapest tier that suits the payload.
-        const model = isPublic ? PUBLIC_MODEL : selectModel(inputCode.length);
+        // and a visitor should never be able to escalate it. Operator traffic
+        // goes through the governor, which takes the ladder's choice and steps
+        // it down if the month's remaining budget cannot cover it.
+        let model: string;
+        let downgradedFrom: string | undefined;
+        if (isPublic) {
+          model = PUBLIC_MODEL;
+        } else {
+          const decision = governBudget(inputCode.length, maxTokens);
+          if (!decision.model) {
+            siem("WARN", "MONTHLY_BUDGET_EXHAUSTED", ip, rid, {
+              budget: MONTHLY_BUDGET_USD,
+              spent: Number(monthlySpend.usd.toFixed(4)),
+              needed: Number(decision.worstCase.toFixed(4)),
+            });
+            return res.status(429).json({
+              error:
+                `Monthly budget of $${MONTHLY_BUDGET_USD.toFixed(2)} is exhausted ` +
+                `($${monthlySpend.usd.toFixed(2)} spent). Raise MONTHLY_BUDGET_USD or wait for the next month.`,
+            });
+          }
+          model = decision.model;
+          downgradedFrom = decision.downgradedFrom;
+          if (downgradedFrom)
+            siem("INFO", "BUDGET_DOWNGRADE", ip, rid, {
+              from: downgradedFrom,
+              to: model,
+              remaining: Number(decision.remaining.toFixed(4)),
+            });
+        }
 
         let outcome;
         try {
           outcome = await runAudit(
             inputCode,
             model,
-            isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS,
+            maxTokens,
           );
           circuitSuccess();
         } catch (apiErr: any) {
@@ -1072,6 +1212,9 @@ async function startServer() {
 
         // Charge the demo budget with what the request actually cost.
         if (isPublic) recordSpend(model, outcome.usage);
+        // Every audit counts against the monthly cap, demo or operator — it is
+        // one API bill regardless of who triggered the call.
+        recordMonthlySpend(model, outcome.usage);
 
         // Report what this call actually cost, from the provider's own token
         // counts. A batch run uses these to track real spend rather than
