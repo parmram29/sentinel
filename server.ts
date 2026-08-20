@@ -10,6 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "./src/constants.js";
+import { actualCost, estimateCost } from "./src/lib/estimate.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -371,6 +372,11 @@ const PUBLIC_DAILY_BUDGET_USD = Number(
 const PUBLIC_MAX_PAYLOAD = Number(process.env.PUBLIC_MAX_PAYLOAD ?? 50_000);
 const PUBLIC_MAX_TOKENS = Number(process.env.PUBLIC_MAX_TOKENS ?? 4_000);
 const MAX_PAYLOAD = 500_000;
+
+// Ceiling on what one "audit all" run may cost. Auditing a folder is one call
+// per file, so a careless batch is the easiest way to spend real money here —
+// the run stops before crossing this rather than after.
+const AUDIT_RUN_BUDGET_USD = Number(process.env.AUDIT_RUN_BUDGET_USD ?? 1.0);
 // Output ceiling for an operator's audit. A large payload with many findings
 // can genuinely need a long report, and the providers differ a lot in what
 // they allow — Qwen's models accept roughly 64k output tokens against a ~1M
@@ -435,13 +441,13 @@ function budgetRemaining(): number {
 
 // Worst case for one request: the whole payload as input plus a full-length
 // response. Checked before calling out, so the budget cannot be overshot by
-// admitting a request it cannot afford.
+// admitting a request it cannot afford. Shares its arithmetic with the UI's
+// preview so an estimate shown to the user matches what gets enforced here.
 function worstCaseCost(payloadChars: number, model: string): number {
-  const rate = PRICING[model] ?? FALLBACK_RATE;
-  const inputTokens = payloadChars / 4; // ~4 chars per token
-  return (
-    (inputTokens / 1_000_000) * rate.input +
-    (PUBLIC_MAX_TOKENS / 1_000_000) * rate.output
+  return estimateCost(
+    payloadChars,
+    PUBLIC_MAX_TOKENS,
+    PRICING[model] ?? FALLBACK_RATE,
   );
 }
 
@@ -449,10 +455,11 @@ function recordSpend(
   model: string,
   usage: { input_tokens?: number; output_tokens?: number } | undefined,
 ) {
-  const rate = PRICING[model] ?? FALLBACK_RATE;
-  const cost =
-    ((usage?.input_tokens ?? 0) / 1_000_000) * rate.input +
-    ((usage?.output_tokens ?? 0) / 1_000_000) * rate.output;
+  const cost = actualCost(
+    usage?.input_tokens ?? 0,
+    usage?.output_tokens ?? 0,
+    PRICING[model] ?? FALLBACK_RATE,
+  );
   budgetRemaining(); // roll the day over before adding
   publicSpend.usd += cost;
   return cost;
@@ -826,6 +833,11 @@ function corsMiddleware(req: Request, res: Response, next: NextFunction) {
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  // Custom response headers are invisible to JS unless named here.
+  res.setHeader(
+    "Access-Control-Expose-Headers",
+    "X-Audit-Cost-Usd, X-Audit-Input-Tokens, X-Audit-Output-Tokens, X-Audit-Model, X-Request-Id",
+  );
   res.setHeader("Access-Control-Max-Age", "86400");
   if (req.method === "OPTIONS") return res.status(204).end();
   next();
@@ -986,6 +998,25 @@ async function startServer() {
 
         // Charge the demo budget with what the request actually cost.
         if (isPublic) recordSpend(model, outcome.usage);
+
+        // Report what this call actually cost, from the provider's own token
+        // counts. A batch run uses these to track real spend rather than
+        // accumulating its own estimates, which would drift over many files.
+        const spent = actualCost(
+          outcome.usage?.input_tokens ?? 0,
+          outcome.usage?.output_tokens ?? 0,
+          PRICING[model] ?? FALLBACK_RATE,
+        );
+        res.setHeader("X-Audit-Cost-Usd", spent.toFixed(6));
+        res.setHeader(
+          "X-Audit-Input-Tokens",
+          String(outcome.usage?.input_tokens ?? 0),
+        );
+        res.setHeader(
+          "X-Audit-Output-Tokens",
+          String(outcome.usage?.output_tokens ?? 0),
+        );
+        res.setHeader("X-Audit-Model", model);
 
         siem("INFO", "AUDIT_COMPLETE", ip, rid, {
           payloadLength: inputCode.length,
@@ -1296,11 +1327,19 @@ async function startServer() {
   // Deliberately not /api/config: that path is a honeypot trap, and serving a
   // real endpoint there would both disarm the trap and block real visitors.
   app.get("/api/runtime", (_req: Request, res: Response) => {
+    // The UI previews cost before spending, so it needs the same model, rate,
+    // and output ceiling the server will actually use — otherwise its estimate
+    // and this server's enforcement disagree.
+    const uiModel = PUBLIC_DEMO ? PUBLIC_MODEL : OPERATOR_MODEL;
     res.json({
       publicDemo: PUBLIC_DEMO,
       cliEnabled: process.env.ENABLE_CLI_EXECUTION === "true",
       maxPayload: PUBLIC_DEMO ? PUBLIC_MAX_PAYLOAD : MAX_PAYLOAD,
       demoAvailable: PUBLIC_DEMO ? budgetRemaining() > 0 : null,
+      model: uiModel,
+      rate: PRICING[uiModel] ?? FALLBACK_RATE,
+      maxOutputTokens: PUBLIC_DEMO ? PUBLIC_MAX_TOKENS : MAX_TOKENS,
+      runBudgetUsd: AUDIT_RUN_BUDGET_USD,
     });
   });
 
