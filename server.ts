@@ -434,11 +434,13 @@ const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? modelDefaults.operator;
 //
 // With the default 2,000-character base:
 //   under 20 KB   -> tier 0   qwen-flash
-//   20 KB-200 KB  -> tier 1   qwen-plus
-//   over 200 KB   -> tier 2   claude-opus-4-6
-const MODEL_LADDER = (
-  process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus,claude-opus-4-6"
-)
+//   over 20 KB    -> tier 1   qwen-plus
+//
+// The ladder is Qwen-only by default. A Claude tier is one call away in cost
+// terms — Opus is ~100x flash's input rate and ~60x its output rate, so a
+// single large file on Opus costs more than auditing a whole repo on Qwen.
+// Add it back through MODEL_LADDER if a payload genuinely warrants it.
+const MODEL_LADDER = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
   .split(",")
   .map((m) => m.trim())
   .filter(Boolean)
@@ -477,13 +479,14 @@ const PRICING: Record<string, { input: number; output: number }> = {
   "claude-haiku-4-5": { input: 1, output: 5 },
   "claude-opus-4-6": { input: 5, output: 25 },
   "claude-sonnet-4-6": { input: 3, output: 15 },
-  // Qwen (Alibaba Model Studio) — approximate, adjust if your rates differ.
-  // The "-us" names are the US (Virginia) region's equivalents.
-  "qwen-flash": { input: 0.1, output: 0.4 },
-  "qwen-plus": { input: 0.4, output: 2.4 },
+  // Qwen (Alibaba Model Studio), International (Singapore) endpoint rates.
+  // The Beijing endpoint is cheaper still; these are the safe default. The
+  // "-us" names are the US (Virginia) region's equivalents.
+  "qwen-flash": { input: 0.05, output: 0.4 },
+  "qwen-plus": { input: 0.4, output: 1.2 },
   "qwen-max": { input: 2.0, output: 6.0 },
-  "qwen-flash-us": { input: 0.1, output: 0.4 },
-  "qwen-plus-us": { input: 0.4, output: 2.4 },
+  "qwen-flash-us": { input: 0.05, output: 0.4 },
+  "qwen-plus-us": { input: 0.4, output: 1.2 },
   "qwen-max-us": { input: 2.0, output: 6.0 },
 };
 const FALLBACK_RATE = { input: 5, output: 25 };
