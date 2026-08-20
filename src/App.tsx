@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Shield, ShieldAlert, ShieldCheck, Terminal, Code, Lock, AlertTriangle, CheckCircle, Loader2, Upload, Download, FileText, ChevronRight, Play, History, Clock, X, Globe, LogOut } from 'lucide-react';
-import { AuditResult, CliExecutionResult, HistoryEntry } from './types';
+import { Shield, ShieldAlert, ShieldCheck, Terminal, Code, Lock, AlertTriangle, CheckCircle, Loader2, Upload, Download, FileText, ChevronRight, ChevronDown, Play, History, Clock, X, Globe, LogOut, Files, Trash2, RotateCcw } from 'lucide-react';
+import { AuditResult, CliExecutionResult, HistoryEntry, LoadedFile } from './types';
 import { performAudit, executeCliCommand, fetchUrlContent } from './services/auditService';
 import { exportReport } from './utils/exportUtils';
-import { supabase } from './lib/supabase';
+import { supabase, supabaseConfigured } from './lib/supabase';
 import AuthGate from './components/AuthGate';
 
 interface RuntimeConfig {
@@ -29,6 +29,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Without client config there is no Supabase client to talk to; touching
+    // it here would throw after render and unmount the whole tree, replacing
+    // the explanatory screen below with a blank page.
+    if (!supabaseConfigured) {
+      setAuthLoading(false);
+      return;
+    }
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setAuthLoading(false);
@@ -55,6 +62,31 @@ export default function App() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [rightView, setRightView] = useState<'report' | 'history'>('report');
 
+  const [files, setFiles] = useState<LoadedFile[]>([]);
+  const [activePath, setActivePath] = useState<string | null>(null);
+  const [skippedCount, setSkippedCount] = useState(0);
+  const [showFileList, setShowFileList] = useState(true);
+
+  // A session ties together every audit run without a manual reset, so a file
+  // uploaded in parts continues one report instead of starting a new one each
+  // time. Persisted so a page refresh does not silently split the session.
+  const SESSION_KEY = 'sentinel_session_id';
+  const [sessionId, setSessionId] = useState<string>(() => {
+    try {
+      const existing = localStorage.getItem(SESSION_KEY);
+      if (existing) return existing;
+    } catch {}
+    const fresh = crypto.randomUUID();
+    try { localStorage.setItem(SESSION_KEY, fresh); } catch {}
+    return fresh;
+  });
+
+  const startNewSession = () => {
+    const fresh = crypto.randomUUID();
+    try { localStorage.setItem(SESSION_KEY, fresh); } catch {}
+    setSessionId(fresh);
+  };
+
   useEffect(() => {
     try {
       const stored = localStorage.getItem(HISTORY_KEY);
@@ -64,7 +96,7 @@ export default function App() {
     }
   }, []);
 
-  const saveToHistory = (result: AuditResult, input: string) => {
+  const saveToHistory = (result: AuditResult, input: string, filePath?: string) => {
     const entry: HistoryEntry = {
       id: crypto.randomUUID(),
       timestamp: Date.now(),
@@ -74,6 +106,8 @@ export default function App() {
       findingCount: result.findings.length,
       inputSummary: input.slice(0, 120).replace(/\s+/g, ' '),
       result,
+      sessionId,
+      filePath,
     };
     setHistory((prev) => {
       const updated = [entry, ...prev].slice(0, 50);
@@ -166,14 +200,30 @@ export default function App() {
 
   const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.next', 'build', '.cache', '__pycache__', '.venv', 'venv', '.idea', '.vscode']);
   const SKIP_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3', '.zip', '.tar', '.gz', '.lock', '.map']);
-  
+
+  const clearAll = () => {
+    setInputCode('');
+    setFiles([]);
+    setActivePath(null);
+    setAuditResult(null);
+    setError(null);
+    setSkippedCount(0);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (folderInputRef.current) folderInputRef.current.value = '';
+  };
+
+  // Files are kept as a list rather than concatenated into one payload.
+  // A folder flattened into a single blob is both too large to audit and
+  // impossible to navigate; as separate entries each can be opened and
+  // audited on its own, and its findings kept alongside it.
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    let newContent = '';
+    const uploaded = e.target.files;
+    if (!uploaded || uploaded.length === 0) return;
+
+    const loaded: LoadedFile[] = [];
     let skipped = 0;
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    for (let i = 0; i < uploaded.length; i++) {
+      const file = uploaded[i];
       const path = (file as any).webkitRelativePath || file.name;
       const parts = path.split('/');
       const ext = '.' + file.name.split('.').pop()?.toLowerCase();
@@ -181,27 +231,69 @@ export default function App() {
       if (SKIP_EXTS.has(ext)) { skipped++; continue; }
       if (file.size > 100_000) { skipped++; continue; }
       try {
-        const text = await file.text();
-        newContent += `\n\n--- File: ${path} ---\n${text}\n`;
-      } catch {}
+        loaded.push({ path, content: await file.text(), size: file.size, status: 'pending' });
+      } catch { skipped++; }
     }
-    if (skipped > 0) console.log(`[Sentinel] Skipped ${skipped} files (node_modules, binaries, etc.)`);
-    setInputCode((prev) => (prev ? prev + newContent : newContent.trim()));
+
+    loaded.sort((a, b) => a.path.localeCompare(b.path));
+    setFiles((prev) => {
+      // Re-uploading the same path replaces it rather than duplicating.
+      const byPath = new Map(prev.map((f) => [f.path, f]));
+      for (const f of loaded) byPath.set(f.path, f);
+      return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
+    });
+    setSkippedCount(skipped);
+    if (loaded.length > 0) openFile(loaded[0].path, loaded);
+
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (folderInputRef.current) folderInputRef.current.value = '';
   };
-  
+
+  /** Show a file's content, and its findings if it has already been audited. */
+  const openFile = (path: string, source?: LoadedFile[]) => {
+    const list = source ?? files;
+    const file = list.find((f) => f.path === path);
+    if (!file) return;
+    setActivePath(path);
+    setInputCode(file.content);
+    setAuditResult(file.result ?? null);
+    setError(file.error ?? null);
+    setRightView('report');
+  };
+
+  const removeFile = (path: string) => {
+    setFiles((prev) => {
+      const next = prev.filter((f) => f.path !== path);
+      if (activePath === path) {
+        if (next.length > 0) openFile(next[0].path, next);
+        else { setActivePath(null); setInputCode(''); setAuditResult(null); }
+      }
+      return next;
+    });
+  };
+
   const runAudit = async () => {
     if (!inputCode.trim()) return;
     setIsAuditing(true);
     setError(null);
     setAuditResult(null);
+    const path = activePath;
+    if (path) setFiles((prev) => prev.map((f) => f.path === path ? { ...f, status: 'auditing' } : f));
     try {
       const result = await performAudit(inputCode);
       setAuditResult(result);
-      saveToHistory(result, inputCode);
+      saveToHistory(result, inputCode, path ?? undefined);
+      // Keep the result on the file so switching away and back does not lose
+      // it, and so the list can show what has already been covered.
+      if (path)
+        setFiles((prev) => prev.map((f) =>
+          f.path === path ? { ...f, status: 'done', result, error: undefined } : f));
     } catch (err: any) {
-      setError(err.message || "An error occurred during the audit.");
+      const message = err.message || "An error occurred during the audit.";
+      setError(message);
+      if (path)
+        setFiles((prev) => prev.map((f) =>
+          f.path === path ? { ...f, status: 'error', error: message } : f));
     } finally {
       setIsAuditing(false);
     }
@@ -220,6 +312,35 @@ export default function App() {
       setIsExecutingCli(false);
     }
   };
+
+  // Without the client-side Supabase config there is nothing to render, and
+  // failing silently costs more time than any other error here — the variables
+  // are baked in at build time, so this needs a rebuild, not a restart.
+  if (!supabaseConfigured) {
+    return (
+      <div className="min-h-screen bg-zinc-950 flex items-center justify-center px-4">
+        <div className="max-w-lg rounded-lg border border-amber-500/30 bg-amber-500/5 p-6">
+          <h1 className="flex items-center gap-2 font-mono text-sm text-amber-400 mb-3">
+            <AlertTriangle className="w-4 h-4" />Client configuration missing
+          </h1>
+          <p className="text-xs text-zinc-400 font-mono leading-relaxed mb-3">
+            This build has no <code className="text-zinc-200">VITE_SUPABASE_URL</code> or{' '}
+            <code className="text-zinc-200">VITE_SUPABASE_ANON_KEY</code>. They are inlined
+            when the bundle is built, so setting them now is not enough — the app has to be
+            rebuilt.
+          </p>
+          <pre className="text-[11px] font-mono bg-zinc-950 border border-zinc-800 rounded p-3 text-zinc-400 overflow-x-auto">
+{`# add both to .env, then
+npm run build
+npm start`}
+          </pre>
+          <p className="text-[11px] text-zinc-500 font-mono mt-3">
+            Run <code className="text-zinc-300">npm run doctor</code> to check the rest of the setup.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (authLoading || !config) {
     return (
@@ -243,6 +364,19 @@ export default function App() {
       />
     );
   }
+
+  // History grouped by session, newest first, so a report assembled from
+  // several uploads reads as one continuing run rather than scattered entries.
+  const sessionGroups = (() => {
+    const groups: { id: string; entries: HistoryEntry[]; isCurrent: boolean }[] = [];
+    for (const entry of history) {
+      const key = entry.sessionId ?? 'legacy';
+      const last = groups[groups.length - 1];
+      if (last && last.id === key) last.entries.push(entry);
+      else groups.push({ id: key, entries: [entry], isCurrent: key === sessionId });
+    }
+    return groups;
+  })();
 
   const isDemoVisitor = !session;
   const cliAvailable = config.cliEnabled && !!session;
@@ -368,6 +502,12 @@ export default function App() {
                   className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700">
                   <Upload className="w-4 h-4" /><span className="hidden sm:inline-block">Folder</span>
                 </button>
+                {(inputCode || files.length > 0) && (
+                  <button onClick={clearAll} title="Clear loaded files and payload"
+                    className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-red-900/30 text-zinc-400 hover:text-red-400 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700 hover:border-red-500/30">
+                    <Trash2 className="w-4 h-4" /><span className="hidden sm:inline-block">Clear</span>
+                  </button>
+                )}
                 <button onClick={runAudit} disabled={isAuditing || !inputCode.trim()}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors">
                   {isAuditing ? <><Loader2 className="w-4 h-4 animate-spin" />Scanning...</> : <><ShieldAlert className="w-4 h-4" />Run Audit</>}
@@ -419,7 +559,75 @@ export default function App() {
               )}
             </div>
           ) : tab === 'payload' ? (
-            <div className="flex-1 relative rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden focus-within:border-emerald-500/50 transition-colors">
+            <div className="flex-1 flex flex-col gap-3 min-h-0">
+            {files.length > 0 && (
+              <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden shrink-0">
+                <button onClick={() => setShowFileList((v) => !v)}
+                  className="w-full px-3 py-2 flex items-center justify-between hover:bg-zinc-800/50 transition-colors">
+                  <span className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                    {showFileList ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    <Files className="w-3.5 h-3.5" />
+                    {files.length} file{files.length === 1 ? '' : 's'}
+                    <span className="text-emerald-500/70">
+                      {files.filter((f) => f.status === 'done').length} audited
+                    </span>
+                    {skippedCount > 0 && (
+                      <span className="text-zinc-600">· {skippedCount} skipped</span>
+                    )}
+                  </span>
+                </button>
+                {showFileList && (
+                  <div className="max-h-52 overflow-y-auto border-t border-zinc-800">
+                    {files.map((f) => (
+                      <div key={f.path}
+                        className={`group flex items-center gap-2 px-3 py-1.5 cursor-pointer border-l-2 transition-colors ${
+                          f.path === activePath
+                            ? 'bg-zinc-800/70 border-emerald-500'
+                            : 'border-transparent hover:bg-zinc-800/40'
+                        }`}
+                        onClick={() => openFile(f.path)}>
+                        <span className="w-3.5 shrink-0 flex items-center justify-center">
+                          {f.status === 'auditing' ? <Loader2 className="w-3 h-3 animate-spin text-emerald-500" />
+                            : f.status === 'done' ? (f.result?.isSecure
+                                ? <CheckCircle className="w-3 h-3 text-emerald-500" />
+                                : <AlertTriangle className="w-3 h-3 text-amber-500" />)
+                            : f.status === 'error' ? <X className="w-3 h-3 text-red-500" />
+                            : <FileText className="w-3 h-3 text-zinc-600" />}
+                        </span>
+                        <span className={`flex-1 truncate font-mono text-[11px] ${f.path === activePath ? 'text-zinc-200' : 'text-zinc-400'}`}
+                          title={f.path}>
+                          {f.path}
+                        </span>
+                        {f.status === 'done' && f.result && (
+                          <span className={`font-mono text-[9px] px-1.5 rounded shrink-0 ${
+                            f.result.findings.length > 0
+                              ? 'bg-amber-500/10 text-amber-400'
+                              : 'bg-emerald-500/10 text-emerald-400'
+                          }`}>
+                            {f.result.findings.length}
+                          </span>
+                        )}
+                        <span className="font-mono text-[9px] text-zinc-600 shrink-0 w-14 text-right">
+                          {(f.size / 1024).toFixed(1)}kb
+                        </span>
+                        <button onClick={(e) => { e.stopPropagation(); removeFile(f.path); }}
+                          title="Remove from list"
+                          className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-opacity shrink-0">
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex-1 relative rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden focus-within:border-emerald-500/50 transition-colors min-h-0">
+              {activePath && (
+                <div className="px-3 py-1.5 border-b border-zinc-800 bg-zinc-900/70 flex items-center gap-2">
+                  <FileText className="w-3 h-3 text-zinc-500 shrink-0" />
+                  <span className="font-mono text-[11px] text-zinc-400 truncate">{activePath}</span>
+                </div>
+              )}
               <div className="relative w-full h-full">
   <textarea value={inputCode} onChange={(e) => setInputCode(e.target.value)}
     placeholder="Paste source code, IaC (Terraform/Bicep), configuration files, or logs here..."
@@ -431,6 +639,7 @@ export default function App() {
     </div>
   )}
 </div>
+            </div>
             </div>
           ) : (
             <div className="flex-1 flex flex-col gap-3">
@@ -490,9 +699,16 @@ export default function App() {
             </h2>
             <div className="flex items-center gap-2">
               {rightView === 'history' && history.length > 0 && (
-                <button onClick={clearHistory} className="flex items-center gap-1.5 px-3 py-2 bg-zinc-800 hover:bg-red-900/30 text-zinc-400 hover:text-red-400 font-mono text-xs rounded border border-zinc-700 hover:border-red-500/30 transition-colors">
-                  <X className="w-3.5 h-3.5" />Clear
-                </button>
+                <>
+                  <button onClick={startNewSession}
+                    title="Start a new session — later audits are grouped separately"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 font-mono text-xs rounded border border-zinc-700 transition-colors">
+                    <RotateCcw className="w-3.5 h-3.5" />New session
+                  </button>
+                  <button onClick={clearHistory} className="flex items-center gap-1.5 px-3 py-2 bg-zinc-800 hover:bg-red-900/30 text-zinc-400 hover:text-red-400 font-mono text-xs rounded border border-zinc-700 hover:border-red-500/30 transition-colors">
+                    <X className="w-3.5 h-3.5" />Clear
+                  </button>
+                </>
               )}
               {rightView === 'report' && auditResult && (
                 <button onClick={() => exportReport(auditResult)} className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700">
@@ -510,22 +726,43 @@ export default function App() {
                   <p className="font-mono text-sm">No audits yet. Run your first scan.</p>
                 </div>
               ) : (
-                <div className="flex flex-col gap-2">
-                  {history.map((entry) => (
-                    <button key={entry.id} onClick={() => loadFromHistory(entry)}
-                      className="text-left p-3 rounded-lg border border-zinc-800 hover:border-zinc-600 bg-zinc-950 hover:bg-zinc-900 transition-colors">
-                      <div className="flex items-start justify-between gap-3 mb-1">
-                        <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border ${entry.isSecure ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-amber-400 bg-amber-500/10 border-amber-500/20'}`}>
-                          {entry.isSecure ? 'Secure' : `${entry.findingCount} finding${entry.findingCount !== 1 ? 's' : ''}`}
-                        </span>
-                        <span className="text-[10px] font-mono text-zinc-600 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />{new Date(entry.timestamp).toLocaleString()}
-                        </span>
+                <div className="flex flex-col gap-4">
+                  {sessionGroups.map(({ id, entries, isCurrent }) => {
+                    const findings = entries.reduce((n, e) => n + e.findingCount, 0);
+                    return (
+                      <div key={id} className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2 px-1">
+                          <span className={`text-[10px] font-mono uppercase tracking-widest ${isCurrent ? 'text-emerald-500' : 'text-zinc-500'}`}>
+                            {isCurrent ? 'Current session' : 'Earlier session'}
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-600">
+                            · {entries.length} audit{entries.length === 1 ? '' : 's'} · {findings} finding{findings === 1 ? '' : 's'}
+                          </span>
+                          <div className="flex-1 h-px bg-zinc-800" />
+                        </div>
+                        {entries.map((entry) => (
+                          <button key={entry.id} onClick={() => loadFromHistory(entry)}
+                            className="text-left p-3 rounded-lg border border-zinc-800 hover:border-zinc-600 bg-zinc-950 hover:bg-zinc-900 transition-colors">
+                            <div className="flex items-start justify-between gap-3 mb-1">
+                              <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border ${entry.isSecure ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-amber-400 bg-amber-500/10 border-amber-500/20'}`}>
+                                {entry.isSecure ? 'Secure' : `${entry.findingCount} finding${entry.findingCount !== 1 ? 's' : ''}`}
+                              </span>
+                              <span className="text-[10px] font-mono text-zinc-600 flex items-center gap-1">
+                                <Clock className="w-3 h-3" />{new Date(entry.timestamp).toLocaleString()}
+                              </span>
+                            </div>
+                            {entry.filePath && (
+                              <p className="text-[11px] text-emerald-500/70 font-mono truncate flex items-center gap-1">
+                                <FileText className="w-3 h-3 shrink-0" />{entry.filePath}
+                              </p>
+                            )}
+                            <p className="text-xs text-zinc-400 font-mono truncate">{entry.inputSummary}</p>
+                            <p className="text-[10px] text-zinc-600 font-mono mt-1">{entry.complianceStatus}</p>
+                          </button>
+                        ))}
                       </div>
-                      <p className="text-xs text-zinc-400 font-mono truncate">{entry.inputSummary}</p>
-                      <p className="text-[10px] text-zinc-600 font-mono mt-1">{entry.complianceStatus}</p>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             )}
