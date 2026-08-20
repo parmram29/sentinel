@@ -71,15 +71,30 @@ Operator audits pick the cheapest model that suits the payload. Capability requi
 tier = floor(log10(chars / LADDER_BASE_CHARS))
 ```
 
-With the defaults (`MODEL_LADDER=qwen-flash,qwen-plus,claude-opus-4-6`, `LADDER_BASE_CHARS=2000`):
+With the defaults (`MODEL_LADDER=qwen-flash,qwen-plus`, `LADDER_BASE_CHARS=2000`):
 
 | Payload | Model |
 | --- | --- |
 | under 20,000 chars | `qwen-flash` |
-| 20,000 – 200,000 chars | `qwen-plus` |
-| over 200,000 chars | `claude-opus-4-6` |
+| over 20,000 chars | `qwen-plus` |
 
-Each step up covers a payload ten times larger, so the expensive model is reached only by inputs that genuinely warrant it. A tier whose provider has no API key is dropped automatically — a Qwen-only setup simply tops out at `qwen-plus`.
+**The ladder is Qwen-only by default.** Claude Opus is roughly 100× `qwen-flash`'s input rate and 60× its output rate, so a single large file on Opus costs more than auditing an entire repo on Qwen. Append `claude-opus-4-6` to `MODEL_LADDER` (and set `ANTHROPIC_API_KEY`) only if a payload genuinely warrants it.
+
+The cheap tier deliberately handles the *smallest* files, which is counterintuitive but correct: every audit emits a full report, so output tokens are near-fixed per call regardless of input size. Total cost is therefore driven by **number of calls**, and small files are the majority of them. Putting the expensive model on small files would put it on most of your bill.
+
+A tier whose provider has no API key is dropped automatically.
+
+### What it costs to run
+
+At Singapore rates (`qwen-flash` $0.05/M in, $0.40/M out; `qwen-plus` $0.40/M in, $1.20/M out), **$10/month** buys roughly:
+
+| | Worst case (report hits the cap) | Typical (~3k-token report) |
+| --- | --- | --- |
+| Small files (5k chars) | ~1,500/mo | ~7,900/mo |
+| Medium files (50k chars) | ~400/mo | ~1,070/mo |
+| Whole-repo runs (40 files) | ~26/mo | ~83/mo |
+
+Output tokens dominate, so `AUDIT_MAX_TOKENS` is the strongest lever: halving it from 16,000 to 8,000 nearly doubles worst-case throughput and changes nothing when reports come in short.
 
 Public demo traffic ignores the ladder and is pinned to `PUBLIC_MODEL`: its budget is shared, and a visitor should never be able to escalate onto a costlier model.
 
