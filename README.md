@@ -2,7 +2,7 @@
 
 AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report — severity, affected code, remediation steps, and an exportable management summary.
 
-Built with React + Vite on the front end and an Express server that talks to the Claude API, with Supabase handling authentication.
+Built with React + Vite on the front end and an Express server that talks to Qwen or Claude, with Supabase handling authentication.
 
 ## Features
 
@@ -16,7 +16,7 @@ Built with React + Vite on the front end and an Express server that talks to the
 
 - Node.js 20 or newer
 - A [Supabase](https://supabase.com) project (free tier is fine)
-- An [Anthropic API key](https://console.anthropic.com)
+- An [Alibaba Model Studio key](https://www.alibabacloud.com/help/en/model-studio/get-api-key) (default) or an [Anthropic API key](https://console.anthropic.com)
 
 ## Setup
 
@@ -35,7 +35,7 @@ Fill in `.env` — every variable is documented in `.env.example`. The five requ
 | `VITE_SUPABASE_URL` | The same Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Same page → Secret key (server only) |
 | `VITE_SUPABASE_ANON_KEY` | Same page → Publishable key |
-| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
+| `QWEN_API_KEY` | Model Studio console → API Key (or `ANTHROPIC_API_KEY` if using Claude) |
 
 Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant privileged access — an account must also be on this allowlist.
 
@@ -46,11 +46,11 @@ The server refuses to start if a required variable is missing, and tells you whi
 Sentinel can run audits through **Claude** (Anthropic) or **Qwen** (Alibaba Model Studio), selected with one variable:
 
 ```
+AI_PROVIDER=qwen        # default — needs QWEN_API_KEY
 AI_PROVIDER=anthropic   # needs ANTHROPIC_API_KEY
-AI_PROVIDER=qwen        # needs QWEN_API_KEY (+ QWEN_BASE_URL for a Beijing account)
 ```
 
-Only the chosen provider's key is required. The audit is a single structured-output call, so switching providers changes no application behaviour — the report format, the security middleware, and the demo budget all work the same either way.
+At least one provider key is required. The ladder below can span both, so a key you are not using as primary is still worth setting. The audit is a single structured-output call, so switching providers changes no application behaviour — the report format, the security middleware, and the demo budget all work the same either way.
 
 **Why Qwen:** it's roughly 5–10× cheaper per audit than Claude and new Model Studio accounts get a one-time free token allowance, so it's the cheaper way to keep a public demo running. Qwen is reached through its OpenAI-compatible endpoint, which supports the forced function call the audit depends on.
 
@@ -62,13 +62,32 @@ Only the chosen provider's key is required. The audit is a single structured-out
 | US (Virginia) | `https://dashscope-us.aliyuncs.com/compatible-mode/v1` | Keeps inference in the US; uses `-us` models |
 | Beijing / China | `https://dashscope.aliyuncs.com/compatible-mode/v1` | |
 
-| | Claude (default) | Qwen |
-| --- | --- | --- |
-| Public model | `claude-haiku-4-5` | `qwen-flash` |
-| Operator model | `claude-opus-4-6` | `qwen-plus` |
-| ~Cost per 50k-char audit | ~$0.02 | ~$0.002 |
 
-Override the model choices with `PUBLIC_MODEL` / `AUDIT_MODEL` if you want something other than the per-provider defaults.
+### The model ladder
+
+Operator audits pick the cheapest model that suits the payload. Capability requirements do not scale linearly with input — a 2 KB file and a 20 KB file are both small next to a 200 KB one — so tiers are spaced by **orders of magnitude**:
+
+```
+tier = floor(log10(chars / LADDER_BASE_CHARS))
+```
+
+With the defaults (`MODEL_LADDER=qwen-flash,qwen-plus,claude-opus-4-6`, `LADDER_BASE_CHARS=2000`):
+
+| Payload | Model |
+| --- | --- |
+| under 20,000 chars | `qwen-flash` |
+| 20,000 – 200,000 chars | `qwen-plus` |
+| over 200,000 chars | `claude-opus-4-6` |
+
+Each step up covers a payload ten times larger, so the expensive model is reached only by inputs that genuinely warrant it. A tier whose provider has no API key is dropped automatically — a Qwen-only setup simply tops out at `qwen-plus`.
+
+Public demo traffic ignores the ladder and is pinned to `PUBLIC_MODEL`: its budget is shared, and a visitor should never be able to escalate onto a costlier model.
+
+### Who can see cost
+
+Model names, token rates, budgets, and spend are **served only to accounts on `ALLOWED_OPERATORS`**. Everyone else — including signed-in non-operators — gets a plain file count with no pricing anywhere in the UI, and no cost headers on audit responses. Operating detail is not something a public demo should publish.
+
+Override individual models with `PUBLIC_MODEL` / `AUDIT_MODEL` if you want something other than the ladder's choice.
 
 ## Public demo mode
 
@@ -89,9 +108,9 @@ Public traffic spends real money on every request, so it is bounded by a daily d
 | `PUBLIC_DAILY_BUDGET_USD` | `1.00` | Hard ceiling on anonymous spend per day |
 | `PUBLIC_MAX_PAYLOAD` | `50000` | Characters accepted per audit (~4 chars per token) |
 | `PUBLIC_MAX_TOKENS` | `4000` | Cap on response length |
-| `PUBLIC_MODEL` | `claude-haiku-4-5` | Model for public traffic — far cheaper than Opus |
+| `PUBLIC_MODEL` | `qwen-flash` | Model for public traffic — the cheapest tier |
 
-At the defaults a single audit costs roughly $0.01–$0.03, so $1.00 covers somewhere around 30–100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and `AUDIT_MODEL` (Opus by default).
+At the defaults a single audit costs roughly $0.01–$0.03, so $1.00 covers somewhere around 30–100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and the model ladder.
 
 When the budget runs out, visitors get a clear "try again tomorrow" message rather than an error, and the exhaustion is recorded in the SIEM feed.
 
