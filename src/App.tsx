@@ -4,6 +4,7 @@ import { AuditResult, CliExecutionResult, HistoryEntry, LoadedFile } from './typ
 import { performAudit, executeCliCommand, fetchUrlContent } from './services/auditService';
 import { exportReport } from './utils/exportUtils';
 import { supabase, supabaseConfigured } from './lib/supabase';
+import { ModelRate, estimateCost, estimateInputTokens, formatTokens, formatUsd } from './lib/estimate';
 import AuthGate from './components/AuthGate';
 
 interface RuntimeConfig {
@@ -11,6 +12,10 @@ interface RuntimeConfig {
   cliEnabled: boolean;
   maxPayload: number;
   demoAvailable: boolean | null;
+  model: string;
+  rate: ModelRate;
+  maxOutputTokens: number;
+  runBudgetUsd: number;
 }
 
 export default function App() {
@@ -66,6 +71,13 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [skippedCount, setSkippedCount] = useState(0);
   const [showFileList, setShowFileList] = useState(true);
+
+  // Real spend this run, accumulated from what each call reported — the batch
+  // budget is enforced against this, not against estimates.
+  const [spentUsd, setSpentUsd] = useState(0);
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [batchCurrent, setBatchCurrent] = useState<string | null>(null);
+  const [batchStop, setBatchStop] = useState<string | null>(null);
 
   // A session ties together every audit run without a manual reset, so a file
   // uploaded in parts continues one report instead of starting a new one each
@@ -168,8 +180,9 @@ export default function App() {
     setError(null);
     setAuditResult(null);
     try {
-      const result = await performAudit(combined);
+      const { result, usage } = await performAudit(combined);
       setAuditResult(result);
+      setSpentUsd((s) => s + usage.costUsd);
       saveToHistory(result, combined);
     } catch (err: any) {
       setError(err.message || "An error occurred during the audit.");
@@ -201,6 +214,9 @@ export default function App() {
   const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.next', 'build', '.cache', '__pycache__', '.venv', 'venv', '.idea', '.vscode']);
   const SKIP_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3', '.zip', '.tar', '.gz', '.lock', '.map']);
 
+  /** Too large for the server to accept, so it can never be audited as-is. */
+  const isOversized = (f: LoadedFile) => f.content.length > config.maxPayload;
+
   const clearAll = () => {
     setInputCode('');
     setFiles([]);
@@ -208,6 +224,8 @@ export default function App() {
     setAuditResult(null);
     setError(null);
     setSkippedCount(0);
+    setSpentUsd(0);
+    setBatchStop(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (folderInputRef.current) folderInputRef.current.value = '';
   };
@@ -280,8 +298,9 @@ export default function App() {
     const path = activePath;
     if (path) setFiles((prev) => prev.map((f) => f.path === path ? { ...f, status: 'auditing' } : f));
     try {
-      const result = await performAudit(inputCode);
+      const { result, usage } = await performAudit(inputCode);
       setAuditResult(result);
+      setSpentUsd((s) => s + usage.costUsd);
       saveToHistory(result, inputCode, path ?? undefined);
       // Keep the result on the file so switching away and back does not lose
       // it, and so the list can show what has already been covered.
@@ -297,6 +316,65 @@ export default function App() {
     } finally {
       setIsAuditing(false);
     }
+  };
+
+  /**
+   * Audit every file that has not been audited yet, one at a time.
+   *
+   * Sequential rather than parallel: the server rate-limits audits, and a
+   * batch has to stop the moment it would cross the budget — which is only
+   * knowable after each call reports what it actually cost. Estimates decide
+   * whether to start a file; real spend decides whether to continue.
+   */
+  const runBatchAudit = async () => {
+    const queue = files.filter((f) => f.status !== 'done' && !isOversized(f));
+    if (queue.length === 0) return;
+
+    setIsBatchRunning(true);
+    setError(null);
+    setBatchStop(null);
+    let spent = spentUsd;
+    let completed = 0;
+
+    for (const file of queue) {
+      const projected = estimateCost(file.content.length, config.maxOutputTokens, config.rate);
+      if (spent + projected > config.runBudgetUsd) {
+        setBatchStop(
+          `Stopped at the ${formatUsd(config.runBudgetUsd)} run limit after ${completed} file${completed === 1 ? '' : 's'}. ` +
+          `${queue.length - completed} not audited. Raise AUDIT_RUN_BUDGET_USD or audit the rest individually.`
+        );
+        break;
+      }
+
+      setBatchCurrent(file.path);
+      setFiles((prev) => prev.map((f) => f.path === file.path ? { ...f, status: 'auditing' } : f));
+      try {
+        const { result, usage } = await performAudit(file.content);
+        spent += usage.costUsd;
+        setSpentUsd(spent);
+        completed++;
+        setFiles((prev) => prev.map((f) =>
+          f.path === file.path ? { ...f, status: 'done', result, error: undefined } : f));
+        saveToHistory(result, file.content, file.path);
+        // Show progress as it happens rather than only at the end.
+        setActivePath(file.path);
+        setInputCode(file.content);
+        setAuditResult(result);
+      } catch (err: any) {
+        const message = err.message || 'Audit failed.';
+        setFiles((prev) => prev.map((f) =>
+          f.path === file.path ? { ...f, status: 'error', error: message } : f));
+        // One bad file should not abandon the rest of the batch, but a budget
+        // or auth failure will hit every remaining file the same way.
+        if (/limit|budget|denied|authoriz|Authentication/i.test(message)) {
+          setBatchStop(`Stopped after ${completed} file${completed === 1 ? '' : 's'}: ${message}`);
+          break;
+        }
+      }
+    }
+
+    setBatchCurrent(null);
+    setIsBatchRunning(false);
   };
 
   const runCliCommand = async () => {
@@ -364,6 +442,24 @@ npm start`}
       />
     );
   }
+
+  // What auditing the not-yet-audited files would cost, and how much of that
+  // fits the run budget — shown before spending anything.
+  const pending = files.filter((f) => f.status !== 'done' && !isOversized(f));
+  const oversized = files.filter(isOversized);
+  const pendingTokens = pending.reduce((n, f) => n + estimateInputTokens(f.content.length), 0);
+  const pendingCost = pending.reduce(
+    (n, f) => n + estimateCost(f.content.length, config.maxOutputTokens, config.rate), 0);
+  const budgetLeft = Math.max(0, config.runBudgetUsd - spentUsd);
+  const affordable = (() => {
+    let sum = 0, n = 0;
+    for (const f of pending) {
+      const c = estimateCost(f.content.length, config.maxOutputTokens, config.rate);
+      if (spentUsd + sum + c > config.runBudgetUsd) break;
+      sum += c; n++;
+    }
+    return n;
+  })();
 
   // History grouped by session, newest first, so a report assembled from
   // several uploads reads as one continuing run rather than scattered entries.
@@ -508,7 +604,18 @@ npm start`}
                     <Trash2 className="w-4 h-4" /><span className="hidden sm:inline-block">Clear</span>
                   </button>
                 )}
-                <button onClick={runAudit} disabled={isAuditing || !inputCode.trim()}
+                {pending.length > 0 && (
+                  <button onClick={runBatchAudit} disabled={isAuditing || isBatchRunning || affordable === 0}
+                    title={affordable === 0
+                      ? `The ${formatUsd(config.runBudgetUsd)} run budget is used up`
+                      : `Audit ${affordable} file${affordable === 1 ? '' : 's'} — about ${formatUsd(pendingCost)}`}
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:hover:bg-zinc-800 text-zinc-200 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700">
+                    {isBatchRunning
+                      ? <><Loader2 className="w-4 h-4 animate-spin" />{pending.length - affordable >= 0 ? 'Auditing…' : ''}</>
+                      : <><Files className="w-4 h-4" />Audit all ({affordable})</>}
+                  </button>
+                )}
+                <button onClick={runAudit} disabled={isAuditing || isBatchRunning || !inputCode.trim()}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors">
                   {isAuditing ? <><Loader2 className="w-4 h-4 animate-spin" />Scanning...</> : <><ShieldAlert className="w-4 h-4" />Run Audit</>}
                 </button>
@@ -576,6 +683,39 @@ npm start`}
                     )}
                   </span>
                 </button>
+                {/* Estimator: what a batch would cost, and what has been spent
+                    so far, so the budget is visible before committing to it. */}
+                <div className="px-3 py-2 border-t border-zinc-800 bg-zinc-950/50 flex items-center gap-x-4 gap-y-1 flex-wrap text-[10px] font-mono">
+                  <span className="text-zinc-500">
+                    {pending.length} pending · ~{formatTokens(pendingTokens)} tokens in
+                  </span>
+                  <span className="text-zinc-400">
+                    est. <span className={pendingCost > budgetLeft ? 'text-amber-400' : 'text-emerald-400'}>{formatUsd(pendingCost)}</span>
+                  </span>
+                  <span className="text-zinc-500">
+                    spent <span className="text-zinc-300">{formatUsd(spentUsd)}</span> of {formatUsd(config.runBudgetUsd)}
+                  </span>
+                  <span className="text-zinc-600 ml-auto">{config.model}</span>
+                </div>
+                {pendingCost > budgetLeft && pending.length > 0 && (
+                  <div className="px-3 py-1.5 border-t border-amber-500/20 bg-amber-500/5 text-[10px] font-mono text-amber-400/90">
+                    Budget covers {affordable} of {pending.length} files. The rest need a higher AUDIT_RUN_BUDGET_USD.
+                  </div>
+                )}
+                {oversized.length > 0 && (
+                  <div className="px-3 py-1.5 border-t border-red-500/20 bg-red-500/5 text-[10px] font-mono text-red-400/90">
+                    {oversized.length} file{oversized.length === 1 ? ' is' : 's are'} over the {config.maxPayload.toLocaleString()} character limit and cannot be audited{config.publicDemo ? ' in demo mode' : ''}. Split {oversized.length === 1 ? 'it' : 'them'} or raise the limit.
+                  </div>
+                )}
+                {batchStop && (
+                  <div className="px-3 py-1.5 border-t border-amber-500/20 bg-amber-500/5 text-[10px] font-mono text-amber-400/90 flex items-start gap-2">
+                    <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                    <span className="flex-1">{batchStop}</span>
+                    <button onClick={() => setBatchStop(null)} className="text-amber-400/60 hover:text-amber-300">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
                 {showFileList && (
                   <div className="max-h-52 overflow-y-auto border-t border-zinc-800">
                     {files.map((f) => (
@@ -588,16 +728,24 @@ npm start`}
                         onClick={() => openFile(f.path)}>
                         <span className="w-3.5 shrink-0 flex items-center justify-center">
                           {f.status === 'auditing' ? <Loader2 className="w-3 h-3 animate-spin text-emerald-500" />
+                            : isOversized(f) ? <AlertTriangle className="w-3 h-3 text-red-500" />
                             : f.status === 'done' ? (f.result?.isSecure
                                 ? <CheckCircle className="w-3 h-3 text-emerald-500" />
                                 : <AlertTriangle className="w-3 h-3 text-amber-500" />)
                             : f.status === 'error' ? <X className="w-3 h-3 text-red-500" />
                             : <FileText className="w-3 h-3 text-zinc-600" />}
                         </span>
-                        <span className={`flex-1 truncate font-mono text-[11px] ${f.path === activePath ? 'text-zinc-200' : 'text-zinc-400'}`}
-                          title={f.path}>
+                        <span className={`flex-1 truncate font-mono text-[11px] ${
+                            isOversized(f) ? 'text-red-400/70 line-through'
+                            : f.path === activePath ? 'text-zinc-200' : 'text-zinc-400'}`}
+                          title={isOversized(f)
+                            ? `${f.path} — ${f.content.length.toLocaleString()} chars, over the ${config.maxPayload.toLocaleString()} limit`
+                            : `${f.path} — ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, config.maxOutputTokens, config.rate))}`}>
                           {f.path}
                         </span>
+                        {batchCurrent === f.path && (
+                          <span className="font-mono text-[9px] text-emerald-500 shrink-0">running</span>
+                        )}
                         {f.status === 'done' && f.result && (
                           <span className={`font-mono text-[9px] px-1.5 rounded shrink-0 ${
                             f.result.findings.length > 0
