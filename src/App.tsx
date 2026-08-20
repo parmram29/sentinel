@@ -12,10 +12,13 @@ interface RuntimeConfig {
   cliEnabled: boolean;
   maxPayload: number;
   demoAvailable: boolean | null;
-  model: string;
-  rate: ModelRate;
-  maxOutputTokens: number;
-  runBudgetUsd: number;
+  /** Cost fields below are served only to operators. */
+  isOperator: boolean;
+  model?: string;
+  rate?: ModelRate;
+  maxOutputTokens?: number;
+  runBudgetUsd?: number;
+  ladder?: { model: string; fromChars: number; rate: ModelRate }[];
 }
 
 export default function App() {
@@ -24,14 +27,27 @@ export default function App() {
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
   const [showLogin, setShowLogin] = useState(false);
 
-  // The server decides whether login is required and which features exist;
-  // asking it avoids the UI and the API disagreeing about what is allowed.
+  // The server decides whether login is required, which features exist, and
+  // whether this caller may see cost detail. Refetched when the session
+  // changes, because operator status is derived from the token.
   useEffect(() => {
-    fetch('/api/runtime')
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setConfig)
-      .catch(() => setConfig(null));
-  }, []);
+    let cancelled = false;
+    (async () => {
+      const headers: Record<string, string> = {};
+      if (supabaseConfigured) {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+      try {
+        const r = await fetch('/api/runtime', { headers });
+        if (!cancelled) setConfig(r.ok ? await r.json() : null);
+      } catch {
+        if (!cancelled) setConfig(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [session]);
 
   useEffect(() => {
     // Without client config there is no Supabase client to talk to; touching
@@ -337,13 +353,18 @@ export default function App() {
     let completed = 0;
 
     for (const file of queue) {
-      const projected = estimateCost(file.content.length, config.maxOutputTokens, config.rate);
-      if (spent + projected > config.runBudgetUsd) {
-        setBatchStop(
-          `Stopped at the ${formatUsd(config.runBudgetUsd)} run limit after ${completed} file${completed === 1 ? '' : 's'}. ` +
-          `${queue.length - completed} not audited. Raise AUDIT_RUN_BUDGET_USD or audit the rest individually.`
-        );
-        break;
+      // Only an operator has the pricing needed to project ahead; for anyone
+      // else the server's own budget is the stop, and it returns a clear
+      // message when it trips.
+      if (config.isOperator && config.rate && config.runBudgetUsd != null) {
+        const projected = estimateCost(file.content.length, maxOut, rate);
+        if (spent + projected > config.runBudgetUsd) {
+          setBatchStop(
+            `Stopped at the ${formatUsd(config.runBudgetUsd)} run limit after ${completed} file${completed === 1 ? '' : 's'}. ` +
+            `${queue.length - completed} not audited. Raise AUDIT_RUN_BUDGET_USD or audit the rest individually.`
+          );
+          break;
+        }
       }
 
       setBatchCurrent(file.path);
@@ -443,19 +464,28 @@ npm start`}
     );
   }
 
+  // Cost detail is served only to operators, so everyone else gets a plain
+  // file count with no pricing, models, or budgets anywhere in the UI.
+  const showCost = Boolean(config.isOperator && config.rate);
+  const rate: ModelRate = config.rate ?? { input: 0, output: 0 };
+  const maxOut = config.maxOutputTokens ?? 4000;
+  const runBudget = config.runBudgetUsd ?? Infinity;
+
   // What auditing the not-yet-audited files would cost, and how much of that
   // fits the run budget — shown before spending anything.
   const pending = files.filter((f) => f.status !== 'done' && !isOversized(f));
   const oversized = files.filter(isOversized);
   const pendingTokens = pending.reduce((n, f) => n + estimateInputTokens(f.content.length), 0);
   const pendingCost = pending.reduce(
-    (n, f) => n + estimateCost(f.content.length, config.maxOutputTokens, config.rate), 0);
-  const budgetLeft = Math.max(0, config.runBudgetUsd - spentUsd);
-  const affordable = (() => {
+    (n, f) => n + estimateCost(f.content.length, maxOut, rate), 0);
+  const budgetLeft = Math.max(0, runBudget - spentUsd);
+  // Without pricing there is nothing to project against, so the batch simply
+  // runs and the server's own budget stops it.
+  const affordable = !showCost ? pending.length : (() => {
     let sum = 0, n = 0;
     for (const f of pending) {
-      const c = estimateCost(f.content.length, config.maxOutputTokens, config.rate);
-      if (spentUsd + sum + c > config.runBudgetUsd) break;
+      const c = estimateCost(f.content.length, maxOut, rate);
+      if (spentUsd + sum + c > runBudget) break;
       sum += c; n++;
     }
     return n;
@@ -607,8 +637,10 @@ npm start`}
                 {pending.length > 0 && (
                   <button onClick={runBatchAudit} disabled={isAuditing || isBatchRunning || affordable === 0}
                     title={affordable === 0
-                      ? `The ${formatUsd(config.runBudgetUsd)} run budget is used up`
-                      : `Audit ${affordable} file${affordable === 1 ? '' : 's'} — about ${formatUsd(pendingCost)}`}
+                      ? `The ${formatUsd(runBudget)} run budget is used up`
+                      : showCost
+                        ? `Audit ${affordable} file${affordable === 1 ? '' : 's'} — about ${formatUsd(pendingCost)}`
+                        : `Audit ${affordable} file${affordable === 1 ? '' : 's'}`}
                     className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:hover:bg-zinc-800 text-zinc-200 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700">
                     {isBatchRunning
                       ? <><Loader2 className="w-4 h-4 animate-spin" />{pending.length - affordable >= 0 ? 'Auditing…' : ''}</>
@@ -687,17 +719,24 @@ npm start`}
                     so far, so the budget is visible before committing to it. */}
                 <div className="px-3 py-2 border-t border-zinc-800 bg-zinc-950/50 flex items-center gap-x-4 gap-y-1 flex-wrap text-[10px] font-mono">
                   <span className="text-zinc-500">
-                    {pending.length} pending · ~{formatTokens(pendingTokens)} tokens in
+                    {pending.length} pending
+                    {showCost && <> · ~{formatTokens(pendingTokens)} tokens in</>}
                   </span>
-                  <span className="text-zinc-400">
-                    est. <span className={pendingCost > budgetLeft ? 'text-amber-400' : 'text-emerald-400'}>{formatUsd(pendingCost)}</span>
-                  </span>
-                  <span className="text-zinc-500">
-                    spent <span className="text-zinc-300">{formatUsd(spentUsd)}</span> of {formatUsd(config.runBudgetUsd)}
-                  </span>
-                  <span className="text-zinc-600 ml-auto">{config.model}</span>
+                  {showCost && (
+                    <>
+                      <span className="text-zinc-400">
+                        est. <span className={pendingCost > budgetLeft ? 'text-amber-400' : 'text-emerald-400'}>{formatUsd(pendingCost)}</span>
+                      </span>
+                      <span className="text-zinc-500">
+                        spent <span className="text-zinc-300">{formatUsd(spentUsd)}</span> of {formatUsd(runBudget)}
+                      </span>
+                      <span className="text-zinc-600 ml-auto" title="Model ladder picks the cheapest tier that suits each file">
+                        {config.ladder?.map((t) => t.model).join(' → ') ?? config.model}
+                      </span>
+                    </>
+                  )}
                 </div>
-                {pendingCost > budgetLeft && pending.length > 0 && (
+                {showCost && pendingCost > budgetLeft && pending.length > 0 && (
                   <div className="px-3 py-1.5 border-t border-amber-500/20 bg-amber-500/5 text-[10px] font-mono text-amber-400/90">
                     Budget covers {affordable} of {pending.length} files. The rest need a higher AUDIT_RUN_BUDGET_USD.
                   </div>
@@ -740,7 +779,9 @@ npm start`}
                             : f.path === activePath ? 'text-zinc-200' : 'text-zinc-400'}`}
                           title={isOversized(f)
                             ? `${f.path} — ${f.content.length.toLocaleString()} chars, over the ${config.maxPayload.toLocaleString()} limit`
-                            : `${f.path} — ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, config.maxOutputTokens, config.rate))}`}>
+                            : showCost
+                              ? `${f.path} — ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, maxOut, rate))}`
+                              : f.path}>
                           {f.path}
                         </span>
                         {batchCurrent === f.path && (
