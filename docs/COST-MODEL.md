@@ -215,3 +215,121 @@ gives you a fast system that bills twice.
   and at volume **deduplication and prompt caching**.
 - At 5,000 users, tuned configuration takes the bill from **$498/mo to about
   $31/mo** — roughly **$0.006 per user**.
+
+---
+
+## 7. Unit economics at 30 users (the real near-term target)
+
+5,000 users is the expansion case. The demo tops out around **30 users**, and at
+that size the shape of the bill is completely different — worth stating plainly
+because it changes what is worth optimising.
+
+Assumes the tuned configuration (`qwen-flash`, 8k output cap, 50 KB files).
+
+### Inference alone
+
+| Usage | Worst case | Typical (~3k-token report) |
+| --- | --- | --- |
+| 4 audits/user/mo (120 total) | $0.47/mo | $0.23/mo |
+| 10 audits/user/mo (300 total) | $1.17/mo | $0.57/mo |
+| 20 audits/user/mo (600 total) | $2.35/mo | $1.15/mo |
+
+### The full bill
+
+At 10 audits/user/month:
+
+| Line item | Cost | Nature |
+| --- | --- | --- |
+| Qwen inference (300 audits) | $1.17 | scales with use |
+| Hosting (small Render/Railway instance) | $7.00 | **fixed — paid at zero users** |
+| Supabase | $0.00 | free tier covers ~50k MAU |
+| Domain (amortised) | $1.00 | fixed |
+| **Total** | **$9.17** | |
+
+> **The LLM is 12.8% of the bill. Hosting is 76%.**
+
+**Cost per user: $0.31/month.**
+
+This inverts the optimisation priority at this scale. Token tuning saves cents;
+the fixed hosting line is the whole cost. Free-tier hosting (Fly.io's allowance,
+an always-free VPS tier, or a Cloudflare tunnel from a machine already running)
+takes the total to roughly **$1–2/month** — an ~80% cut that no amount of
+prompt engineering could match.
+
+The $10 Qwen budget is not the binding constraint at this size: exhausting it
+would take about **85 audits per user per month**.
+
+### Break-even
+
+| Price | Revenue (30 users) | Margin |
+| --- | --- | --- |
+| $0 (free) | $0 | −$9.17 — subsidised |
+| $1/user/mo | $30 | **+$21** |
+| $3/user/mo | $90 | **+$81** |
+| $5/user/mo | $150 | **+$141** |
+
+**Break-even is $0.31/user/month.** Any nominal price clears costs, because
+fixed hosting dominates and marginal cost per audit is a fifth of a cent. The
+economics are not the hard part of this business; distribution is.
+
+---
+
+## 8. What RAG does to the model
+
+Retrieval-augmented generation is usually described as a quality feature. Its
+cost behaviour is the opposite of what people expect.
+
+### RAG makes each call *more* expensive, not less
+
+RAG works by **injecting retrieved context into the prompt**. Those are input
+tokens, billed like any others. A RAG call is strictly more expensive than the
+same call without it.
+
+Adding ~2,000 tokens of retrieved context per audit:
+
+| Model | Added per audit | At 300 audits/mo |
+| --- | --- | --- |
+| `qwen-flash` | $0.0001 | **$0.03/mo** |
+| `qwen-plus` | $0.0008 | **$0.24/mo** |
+
+On Qwen this is rounding error. On Opus the same 2,000 tokens would cost $0.01
+per call — 100× more, and a genuine reason to keep RAG off an expensive model.
+
+RAG pays for itself in cost terms only when the retrieved context lets you use a
+*smaller model* or produce a *shorter output* than you otherwise could. Adopt it
+for answer quality; do not expect it to reduce the bill.
+
+### One-time corpus embedding
+
+30 users × ~500 KB of code ≈ 4.3M tokens:
+
+| Assumed rate | One-time cost |
+| --- | --- |
+| $0.02/M tokens | ~$0.09 |
+| $0.07/M tokens | ~$0.30 |
+
+> **Rate unverified.** Alibaba publishes billing *documentation* for text
+> embedding but not a public per-token price. Range above is industry-typical
+> and should be confirmed against an actual invoice before being quoted.
+
+### The decision that actually matters
+
+| Choice | Cost | Verdict |
+| --- | --- | --- |
+| `pgvector` inside existing Supabase | **$0** | correct at this scale |
+| Dedicated vector DB (Pinecone et al.) | **$70+/mo** | would **8×** the total bill |
+
+A managed vector database costs more than everything else in the system
+combined. At 30 users — and well past it — `pgvector` in the Postgres already
+being paid for is the right answer.
+
+### RAG vs fine-tuning
+
+Fine-tuning ("build upon my model") means paying for a training run *and*
+hosting a custom endpoint, which is a recurring fixed cost regardless of use.
+That structure is wrong for 30 users: it converts a $1/month variable cost into
+a much larger fixed one.
+
+RAG keeps costs variable and the knowledge base editable without retraining.
+Revisit fine-tuning only when request volume is high enough that a dedicated
+endpoint is cheaper per call than per-token billing — far beyond this scale.
