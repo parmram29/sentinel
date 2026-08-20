@@ -131,6 +131,25 @@ cloudflared tunnel --url http://localhost:3000
 
 The tunnel counts as a proxy hop, so set `TRUST_PROXY_HOPS=1` while using one, and back to `0` when serving localhost directly. Add the printed `https://….trycloudflare.com` origin to `ALLOWED_ORIGIN` so CORS accepts it.
 
+## Troubleshooting
+
+If an audit fails, run the preflight check before reading server logs:
+
+```bash
+npm run doctor
+```
+
+It reports which variables the server actually sees (keys masked), then makes
+one real call to the configured provider using the same forced-function-call
+shape the audit uses — a provider can accept plain chat and still reject that,
+so a simpler test would pass while the app keeps failing. Failures are
+translated into the specific thing to change: a rejected key usually means the
+key's region and `QWEN_BASE_URL` disagree; an unrecognised model usually means
+the US region's `-us` suffix is missing.
+
+The most common cause of "nothing I change takes effect" is editing
+`.env.example` instead of `.env`. Only `.env` is read.
+
 ## Security notes
 
 - **Access is allowlist-based.** A Supabase session proves someone registered, not that they are permitted. `ALLOWED_OPERATORS` is the actual authorization boundary.
@@ -159,3 +178,4 @@ src/utils/             Report export
 | `npm start` | Serves the built bundle |
 | `npm run lint` | Type-check (`tsc --noEmit`) |
 | `npm run check` | Type-check and build — run before pushing |
+| `npm run doctor` | Preflight: verify `.env` and reach the AI provider |
