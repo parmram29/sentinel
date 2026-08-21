@@ -165,6 +165,14 @@ cloudflared tunnel --url http://localhost:3000
 
 The tunnel counts as a proxy hop, so set `TRUST_PROXY_HOPS=1` while using one, and back to `0` when serving localhost directly. Add the printed `https://….trycloudflare.com` origin to `ALLOWED_ORIGIN` so CORS accepts it.
 
+## Showing this to someone
+
+Sentinel runs locally rather than as a hosted service — deliberately, since it
+holds provider credentials, can execute commands on its host, and fetches
+arbitrary URLs. See **[docs/DEMO-ACCESS.md](docs/DEMO-ACCESS.md)** for the demo
+profile (public audits, execution disabled, budgets capped) and the three access
+routes: screen share, a temporary tunnelled URL, or source review.
+
 ## Troubleshooting
 
 If an audit fails, run the preflight check before reading server logs:
