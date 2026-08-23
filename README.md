@@ -175,19 +175,34 @@ routes: screen share, a temporary tunnelled URL, or source review.
 
 ## Troubleshooting
 
-If an audit fails, run the preflight check before reading server logs:
+**An audit that fails now says why.** Signed-in operators get the provider's
+actual reason and a request ID in the UI — a rejected key, a region mismatch, an
+unrecognised model name, a content-filter refusal, exhausted quota, a truncated
+report, or an unreachable provider each read differently. Anonymous demo
+visitors still get a generic message, since they can change none of those
+settings and the provider's wording is operating detail.
+
+If it fails before you can act on that, run the preflight check:
 
 ```bash
 npm run doctor
 ```
 
 It reports which variables the server actually sees (keys masked), then makes
-one real call to the configured provider using the same forced-function-call
-shape the audit uses — a provider can accept plain chat and still reject that,
-so a simpler test would pass while the app keeps failing. Failures are
-translated into the specific thing to change: a rejected key usually means the
-key's region and `QWEN_BASE_URL` disagree; an unrecognised model usually means
-the US region's `-us` suffix is missing.
+**two** real provider calls: a trivial forced function call that proves the key,
+the region, and the endpoint; and then the actual audit request — real system
+prompt, real nested response schema, real `AUDIT_MAX_TOKENS`, against the model
+the ladder would pick. The second call matters because the first one passing
+proves less than it looks like it does: a provider can accept a two-property
+ping schema and reject a nested one, so a green preflight could sit alongside an
+audit that failed every time.
+
+**Forced function calling is not required.** If a provider rejects the audit's
+tool schema, or accepts it and answers in prose anyway, the server retries the
+same model in plain JSON mode and parses the report from the response. The audit
+succeeds on the fallback path; `X-Audit-Path: json` on the response and a line in
+the server log say it happened. Key, model-name, quota, and network failures are
+never retried — asking differently cannot fix those.
 
 The most common cause of "nothing I change takes effect" is editing
 `.env.example` instead of `.env`. Only `.env` is read.

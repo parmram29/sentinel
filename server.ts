@@ -455,6 +455,16 @@ const MODEL_LADDER = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
   .split(",")
   .map((m) => m.trim())
   .filter(Boolean)
+  // PUBLIC_MODEL and AUDIT_MODEL derive the region suffix from QWEN_BASE_URL,
+  // but the ladder is a plain list and used to skip that. On the US endpoint
+  // that made every operator audit ask for a model name the region does not
+  // resolve, while the demo model — and `npm run doctor`, which tests it —
+  // stayed correct. Apply the same rule to every Qwen tier.
+  .map((m) =>
+    providerFor(m) === "qwen" && qwenSuffix && !m.endsWith(qwenSuffix)
+      ? `${m}${qwenSuffix}`
+      : m,
+  )
   // A tier whose provider has no key would fail every request that reached it.
   .filter((m) => (providerFor(m) === "qwen" ? hasQwenKey : hasAnthropicKey));
 
@@ -642,6 +652,10 @@ function governBudget(chars: number, maxTokens: number): BudgetDecision {
 interface AuditOutcome {
   report: unknown;
   usage: { input_tokens?: number; output_tokens?: number };
+  // Which request shape produced this report. "json" means forced function
+  // calling was rejected and the JSON fallback carried the audit — a working
+  // result on a degraded path, which the operator should be able to see.
+  path: "tool" | "json";
 }
 
 // Both clients are built whenever their key exists, rather than only for the
@@ -658,11 +672,165 @@ const qwenClient = hasQwenKey
   ? new OpenAI({ apiKey: process.env.QWEN_API_KEY!, baseURL: QWEN_BASE_URL })
   : null;
 
+// ============================================================
+// PROVIDER ERROR CLASSIFICATION
+// ============================================================
+// An audit that dies at the provider used to reach the operator as
+// "An internal error occurred during the audit." That message is unactionable:
+// a rejected key, a wrong region, an unknown model name, a content filter, and
+// a rejected tool schema all looked identical from the UI, and the only way to
+// tell them apart was to read the server log. Classify once, here, so the same
+// explanation reaches the UI, the console, and the SIEM feed — and so the
+// recoverable cases can be retried instead of surfaced at all.
+type AuditErrorKind =
+  | "auth"
+  | "model"
+  | "quota"
+  | "network"
+  | "moderation"
+  | "request"
+  | "truncated"
+  | "unknown";
+
+// Only these mean "the provider rejected the shape of THIS request". Retrying
+// on a different shape can fix them. A rejected key or an unknown model cannot
+// be fixed by asking differently, so those are never retried.
+const RECOVERABLE: AuditErrorKind[] = ["request"];
+
+function statusOf(err: any): number | undefined {
+  return err?.status ?? err?.statusCode ?? err?.response?.status;
+}
+
+// The OpenAI SDK keeps the provider's own wording on err.error.message and
+// puts a generic string on err.message, so prefer the former.
+function providerDetail(err: any): string {
+  const raw = err?.error?.message ?? err?.message ?? String(err);
+  return String(raw).replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+function classifyAuditError(
+  err: any,
+  model: string,
+): { kind: AuditErrorKind; message: string } {
+  const status = statusOf(err);
+  const detail = providerDetail(err);
+  const say = (kind: AuditErrorKind, ...lines: string[]) => ({
+    kind,
+    message: lines.join(" ") + ` (provider said: "${detail}")`,
+  });
+
+  if (/output token limit/i.test(detail))
+    return { kind: "truncated", message: detail };
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    /invalid.?api.?key|InvalidApiKey|authentication|Unauthorized/i.test(detail)
+  )
+    return say(
+      "auth",
+      "The provider rejected the API key.",
+      providerFor(model) === "qwen"
+        ? "For Qwen this most often means the key's region and QWEN_BASE_URL disagree — a Singapore key only works against the Singapore endpoint."
+        : "Check ANTHROPIC_API_KEY.",
+    );
+
+  if (
+    status === 404 ||
+    /model.*not.*(found|exist)|InvalidParameter.*model|does not exist/i.test(
+      detail,
+    )
+  )
+    return say(
+      "model",
+      `The provider does not recognise the model "${model}".`,
+      "The Model Studio US region requires \"-us\" suffixed names. Check MODEL_LADDER, AUDIT_MODEL and PUBLIC_MODEL against QWEN_BASE_URL.",
+    );
+
+  if (status === 429 || /rate.?limit|quota|Throttling|insufficient/i.test(detail))
+    return say(
+      "quota",
+      "The provider rate-limited or refused the request for quota reasons.",
+      "Check the usage and balance on the provider account.",
+    );
+
+  if (
+    /data_inspection|inappropriate|content.?(filter|policy|moderation)|risk control|sensitive/i.test(
+      detail,
+    )
+  )
+    return say(
+      "moderation",
+      "The provider's content filter rejected this request.",
+      "Security-audit prompts and exploit-shaped payloads can trip it. Try a smaller or less sensitive payload, or switch provider with AI_PROVIDER.",
+    );
+
+  if (
+    /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|Connection error|fetch failed|socket hang up|ECONNRESET/i.test(
+      detail,
+    )
+  )
+    return say(
+      "network",
+      "The provider could not be reached at all — a network, DNS, or proxy problem rather than a configuration one.",
+    );
+
+  // A 4xx that is none of the above is a complaint about this request's
+  // shape: the schema, the parameters, or the message layout.
+  if ((status && status >= 400 && status < 500) || /schema|tool|function|parameter/i.test(detail))
+    return say(
+      "request",
+      "The provider rejected the shape of the audit request.",
+    );
+
+  return say("unknown", "The audit call failed.");
+}
+
+// ============================================================
+// AUDIT CALL
+// ============================================================
+// The report schema is restated in the prompt for the JSON fallback, since
+// that path has no tool definition to carry it.
+const JSON_MODE_INSTRUCTION = `RESPONSE FORMAT
+Return ONLY a single JSON object conforming exactly to this JSON Schema. No prose, no explanation, no markdown code fences.
+
+${JSON.stringify(AUDIT_RESPONSE_SCHEMA)}`;
+
+function truncationError(maxTokens: number): Error {
+  return new Error(
+    `Report exceeded the ${maxTokens.toLocaleString()} output token limit and was truncated. ` +
+      `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
+  );
+}
+
+// Models asked for raw JSON still sometimes wrap it in a fence or add a
+// sentence around it. Take the outermost object rather than failing on it.
+function parseJsonReport(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = (fenced ? fenced[1] : text).trim();
+  const first = body.indexOf("{");
+  const last = body.lastIndexOf("}");
+  if (first === -1 || last <= first)
+    throw new Error("Model returned no JSON report.");
+  try {
+    return JSON.parse(body.slice(first, last + 1));
+  } catch {
+    throw new Error("Model returned a malformed report.");
+  }
+}
+
 // SCALE (5k users): every call is a cold request with the full system prompt
 // resent each time. Two changes cut cost hard at volume: cache the system
 // prompt (Anthropic prompt caching, ~90% off repeated prefix) and deduplicate
 // by content hash so the same file audited twice is served from a store rather
 // than re-billed. See docs/COST-MODEL.md.
+//
+// Each provider is tried twice: once with forced function calling, which gives
+// the cleanest structured output, and — only if the provider rejects that
+// request's shape — once in plain JSON mode. Forced tool calling is the part
+// most likely to be refused by an OpenAI-compatible gateway, and it is not
+// worth failing a whole audit over a request shape when the same model will
+// return the same report as JSON.
 async function runAudit(
   payload: string,
   model: string,
@@ -675,61 +843,125 @@ async function runAudit(
   if (providerFor(model) === "qwen") {
     if (!qwenClient)
       throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
-    const resp = await qwenClient!.chat.completions.create({
-      model,
-      max_tokens: maxTokens,
-      messages: [
-        { role: "system", content: SYSTEM_INSTRUCTION },
-        { role: "user", content: userMessage },
-      ],
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "audit_report",
-            description: "Return the structured security audit report.",
-            parameters: AUDIT_RESPONSE_SCHEMA as any,
-          },
-        },
-      ],
-      tool_choice: {
-        type: "function",
-        function: { name: "audit_report" },
-      },
-    });
-    // A report cut off at the token ceiling leaves truncated JSON, so parsing
-    // it fails with a SyntaxError that says nothing about the real cause.
-    // Name the actual problem instead — it is a settings issue, not a bug.
-    if (resp.choices[0]?.finish_reason === "length")
-      throw new Error(
-        `Report exceeded the ${maxTokens.toLocaleString()} output token limit and was truncated. ` +
-          `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
-      );
-
-    const call = resp.choices[0]?.message?.tool_calls?.[0];
-    if (!call || call.type !== "function")
-      throw new Error("Model did not return a structured report.");
-
-    let report;
     try {
-      report = JSON.parse(call.function.arguments);
-    } catch {
-      throw new Error("Model returned a malformed report.");
+      return await qwenToolCall(model, maxTokens, userMessage);
+    } catch (err: any) {
+      const { kind, message } = classifyAuditError(err, model);
+      if (!RECOVERABLE.includes(kind)) throw err;
+      console.warn(
+        `[Sentinel] ${model} rejected the forced function call; retrying in JSON mode. ${message}`,
+      );
+      return await qwenJsonMode(model, maxTokens, userMessage);
     }
-
-    return {
-      report,
-      usage: {
-        input_tokens: resp.usage?.prompt_tokens,
-        output_tokens: resp.usage?.completion_tokens,
-      },
-    };
   }
 
   if (!anthropicClient)
     throw new Error(`No ANTHROPIC_API_KEY configured for model "${model}".`);
+  try {
+    return await anthropicToolCall(model, maxTokens, userMessage);
+  } catch (err: any) {
+    const { kind, message } = classifyAuditError(err, model);
+    if (!RECOVERABLE.includes(kind)) throw err;
+    console.warn(
+      `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
+    );
+    return await anthropicJsonMode(model, maxTokens, userMessage);
+  }
+}
 
-  const resp = await anthropicClient.messages.create({
+async function qwenToolCall(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await qwenClient!.chat.completions.create({
+    model,
+    max_tokens: maxTokens,
+    messages: [
+      { role: "system", content: SYSTEM_INSTRUCTION },
+      { role: "user", content: userMessage },
+    ],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "audit_report",
+          description: "Return the structured security audit report.",
+          parameters: AUDIT_RESPONSE_SCHEMA as any,
+        },
+      },
+    ],
+    tool_choice: {
+      type: "function",
+      function: { name: "audit_report" },
+    },
+  });
+  // A report cut off at the token ceiling leaves truncated JSON, so parsing
+  // it fails with a SyntaxError that says nothing about the real cause.
+  // Name the actual problem instead — it is a settings issue, not a bug.
+  if (resp.choices[0]?.finish_reason === "length") throw truncationError(maxTokens);
+
+  const call = resp.choices[0]?.message?.tool_calls?.[0];
+  // Some gateways accept the tool definition and then answer in prose anyway.
+  // Treat that as a rejected request shape so the JSON fallback picks it up,
+  // rather than failing an audit the model was perfectly able to perform.
+  if (!call || call.type !== "function") {
+    const err: any = new Error(
+      "Model accepted the tool definition but returned no tool call.",
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  let report;
+  try {
+    report = JSON.parse(call.function.arguments);
+  } catch {
+    throw new Error("Model returned a malformed report.");
+  }
+
+  return {
+    report,
+    usage: {
+      input_tokens: resp.usage?.prompt_tokens,
+      output_tokens: resp.usage?.completion_tokens,
+    },
+    path: "tool",
+  };
+}
+
+async function qwenJsonMode(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await qwenClient!.chat.completions.create({
+    model,
+    max_tokens: maxTokens,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}` },
+      { role: "user", content: userMessage },
+    ],
+  });
+  if (resp.choices[0]?.finish_reason === "length") throw truncationError(maxTokens);
+
+  return {
+    report: parseJsonReport(resp.choices[0]?.message?.content ?? ""),
+    usage: {
+      input_tokens: resp.usage?.prompt_tokens,
+      output_tokens: resp.usage?.completion_tokens,
+    },
+    path: "json",
+  };
+}
+
+async function anthropicToolCall(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await anthropicClient!.messages.create({
     model,
     max_tokens: maxTokens,
     system: SYSTEM_INSTRUCTION,
@@ -743,16 +975,37 @@ async function runAudit(
     ],
     tool_choice: { type: "tool", name: "audit_report" },
   });
-  if (resp.stop_reason === "max_tokens")
-    throw new Error(
-      `Report exceeded the ${maxTokens.toLocaleString()} output token limit and was truncated. ` +
-        `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
-    );
+  if (resp.stop_reason === "max_tokens") throw truncationError(maxTokens);
 
   const block = resp.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use")
-    throw new Error("Model did not return a structured report.");
-  return { report: block.input, usage: resp.usage };
+  if (!block || block.type !== "tool_use") {
+    const err: any = new Error(
+      "Model accepted the tool definition but returned no tool call.",
+    );
+    err.status = 400;
+    throw err;
+  }
+  return { report: block.input, usage: resp.usage, path: "tool" };
+}
+
+async function anthropicJsonMode(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await anthropicClient!.messages.create({
+    model,
+    max_tokens: maxTokens,
+    system: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}`,
+    messages: [{ role: "user", content: userMessage }],
+  });
+  if (resp.stop_reason === "max_tokens") throw truncationError(maxTokens);
+
+  const text = resp.content
+    .filter((b) => b.type === "text")
+    .map((b: any) => b.text)
+    .join("");
+  return { report: parseJsonReport(text), usage: resp.usage, path: "json" };
 }
 
 // Resolves a bearer token to a Supabase user, or null when none was supplied.
@@ -1018,7 +1271,7 @@ function corsMiddleware(req: Request, res: Response, next: NextFunction) {
   // Custom response headers are invisible to JS unless named here.
   res.setHeader(
     "Access-Control-Expose-Headers",
-    "X-Audit-Cost-Usd, X-Audit-Input-Tokens, X-Audit-Output-Tokens, X-Audit-Model, X-Request-Id",
+    "X-Audit-Cost-Usd, X-Audit-Input-Tokens, X-Audit-Output-Tokens, X-Audit-Model, X-Audit-Path, X-Request-Id",
   );
   res.setHeader("Access-Control-Max-Age", "86400");
   if (req.method === "OPTIONS") return res.status(204).end();
@@ -1202,11 +1455,18 @@ async function startServer() {
           circuitSuccess();
         } catch (apiErr: any) {
           circuitFailure();
+          const { kind, message } = classifyAuditError(apiErr, model);
           siem("HIGH", "AI_PROVIDER_ERROR", ip, rid, {
-            provider: AI_PROVIDER,
+            provider: providerFor(model),
             model,
-            error: apiErr?.message,
+            kind,
+            status: statusOf(apiErr),
+            error: message,
           });
+          // Carry the classification onto the error so the handler below does
+          // not have to classify it a second time.
+          apiErr.auditKind = kind;
+          apiErr.auditMessage = message;
           throw apiErr;
         }
 
@@ -1237,13 +1497,15 @@ async function startServer() {
             String(outcome.usage?.output_tokens ?? 0),
           );
           res.setHeader("X-Audit-Model", model);
+          res.setHeader("X-Audit-Path", outcome.path);
         }
 
         siem("INFO", "AUDIT_COMPLETE", ip, rid, {
           payloadLength: inputCode.length,
           threats,
-          provider: AI_PROVIDER,
+          provider: providerFor(model),
           model,
+          path: outcome.path,
           user: (req as any).user?.email ?? "anonymous",
           ...(isPublic
             ? { budgetRemainingUsd: Number(budgetRemaining().toFixed(4)) }
@@ -1251,16 +1513,24 @@ async function startServer() {
         });
         res.json(outcome.report);
       } catch (error: any) {
-        console.error("[Sentinel] Audit Error:", error?.message ?? error);
-        // Truncation is a configuration problem the operator can act on, so
-        // say so plainly. Anonymous callers still get the generic message —
-        // they cannot change the setting, and internals stay unexposed.
-        const truncated = /output token limit/.test(error?.message ?? "");
+        const kind: AuditErrorKind =
+          error?.auditKind ?? classifyAuditError(error, "unknown").kind;
+        const message: string =
+          error?.auditMessage ?? classifyAuditError(error, "unknown").message;
+        console.error(`[Sentinel] Audit Error [${kind}] ${rid}:`, message);
+
+        // Every one of these is a configuration or account problem the
+        // operator can act on, and none of them is diagnosable from
+        // "An internal error occurred" — that message is why this failure was
+        // hard to fix rather than a one-line change in .env. Anonymous callers
+        // still get the generic string: they cannot change any of these
+        // settings, and the provider's wording is operating detail.
         res.status(500).json({
           error:
-            truncated && (req as any).isPublic !== true
-              ? error.message
-              : "An internal error occurred during the audit.",
+            (req as any).isPublic === true
+              ? "An internal error occurred during the audit."
+              : `${message} [${rid}]`,
+          kind: (req as any).isPublic === true ? undefined : kind,
         });
       }
     },

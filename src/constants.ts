@@ -65,7 +65,6 @@ export const AUDIT_RESPONSE_SCHEMA = {
   type: "object",
   properties: {
     isSecure: { type: "boolean" },
-    Secure: { type: "boolean" },
     findings: {
       type: "array",
       items: {

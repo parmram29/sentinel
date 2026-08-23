@@ -2,10 +2,19 @@
  * Preflight check: `npm run doctor`
  *
  * Answers "why isn't this working" without reading server logs. Checks the
- * environment the server will actually see, then makes one real call to the
- * configured provider using the same request shape the audit uses — a forced
- * function call. A provider can accept plain chat and still reject that, so
- * testing anything simpler would pass while the app keeps failing.
+ * environment the server will actually see, then makes two real provider
+ * calls:
+ *
+ *   1. a trivial forced function call, which proves the key, the region, and
+ *      the endpoint; and
+ *   2. the actual audit request — the real system prompt, the real nested
+ *      response schema, the real AUDIT_MAX_TOKENS, against the model the
+ *      ladder would pick.
+ *
+ * The second call exists because the first one passing proves less than it
+ * looks like it does. A provider can accept a two-property ping schema and
+ * reject a nested one, or moderate a security-auditing prompt it would never
+ * see in a ping. Every audit then fails while the preflight stays green.
  *
  * Never prints a secret: keys are shown masked, only to confirm which one is
  * loaded.
@@ -13,6 +22,7 @@
 import "dotenv/config";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 
 const ok = (m: string) => console.log(`  \x1b[32m✓\x1b[0m ${m}`);
 const bad = (m: string) => console.log(`  \x1b[31m✗\x1b[0m ${m}`);
@@ -82,7 +92,24 @@ const AUDIT_TOOL = {
   },
 };
 
-async function checkQwen(apiKey: string) {
+// A trivial ping proves the key, the region, and the endpoint. It does not
+// prove the audit works: the real call carries a 5 KB system prompt, a nested
+// response schema, and a much larger output ceiling, and a provider can accept
+// the first and reject the second. That gap is exactly what made an audit
+// failure hard to diagnose, so the real request shape is tested too.
+const SAMPLE_PAYLOAD = `Audit the following payload:
+
+const DB_PASSWORD = "hunter2";
+app.get("/u/:id", (req, res) => db.query("SELECT * FROM users WHERE id = " + req.params.id));`;
+
+const MAX_TOKENS = Number(process.env.AUDIT_MAX_TOKENS ?? 16_000);
+
+const JSON_MODE_INSTRUCTION = `RESPONSE FORMAT
+Return ONLY a single JSON object conforming exactly to this JSON Schema. No prose, no explanation, no markdown code fences.
+
+${JSON.stringify(AUDIT_RESPONSE_SCHEMA)}`;
+
+function qwenModels() {
   const baseURL =
     process.env.QWEN_BASE_URL ??
     "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
@@ -91,16 +118,33 @@ async function checkQwen(apiKey: string) {
     : /dashscope-intl\./.test(baseURL)
       ? "Singapore / International"
       : "Beijing / China";
-  const model = process.env.PUBLIC_MODEL ?? (region.startsWith("US") ? "qwen-flash-us" : "qwen-flash");
+  const suffix = /dashscope-us\./.test(baseURL) ? "-us" : "";
+  const demo = process.env.PUBLIC_MODEL ?? `qwen-flash${suffix}`;
+  // The audit an operator runs goes through the ladder, not PUBLIC_MODEL, so
+  // that is the name worth testing for the failure the operator actually hits.
+  const ladder = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean)
+    .map((m) => (suffix && !m.endsWith(suffix) ? `${m}${suffix}` : m));
+  const audit = process.env.AUDIT_MODEL ?? ladder[0] ?? demo;
+  return { baseURL, region, demo, audit };
+}
+
+async function checkQwen(apiKey: string) {
+  const { baseURL, region, demo, audit } = qwenModels();
 
   console.log(`  region  ${region}`);
-  console.log(`  model   ${model}`);
+  console.log(`  demo model    ${demo}`);
+  console.log(`  audit model   ${audit}  (max_tokens ${MAX_TOKENS.toLocaleString()})`);
   console.log(`  calling ${baseURL} …`);
 
   const client = new OpenAI({ apiKey, baseURL });
+
+  // 1. Reachability.
   const t0 = Date.now();
   const resp = await client.chat.completions.create({
-    model,
+    model: demo,
     max_tokens: 100,
     messages: [{ role: "user", content: "Reply using the ping tool." }],
     tools: [
@@ -118,12 +162,66 @@ async function checkQwen(apiKey: string) {
   const call = resp.choices[0]?.message?.tool_calls?.[0];
   if (!call) throw new Error("Model replied but returned no tool call.");
   JSON.parse((call as any).function.arguments);
-  ok(`forced function call succeeded in ${Date.now() - t0}ms`);
+  ok(`reachable — forced function call succeeded in ${Date.now() - t0}ms`);
+
+  // 2. The real audit request.
+  const t1 = Date.now();
+  try {
+    const real = await client.chat.completions.create({
+      model: audit,
+      max_tokens: MAX_TOKENS,
+      messages: [
+        { role: "system", content: SYSTEM_INSTRUCTION },
+        { role: "user", content: SAMPLE_PAYLOAD },
+      ],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "audit_report",
+            description: "Return the structured security audit report.",
+            parameters: AUDIT_RESPONSE_SCHEMA as any,
+          },
+        },
+      ],
+      tool_choice: { type: "function", function: { name: "audit_report" } },
+    });
+    if (real.choices[0]?.finish_reason === "length")
+      throw new Error(
+        `report truncated at ${MAX_TOKENS} tokens — lower AUDIT_MAX_TOKENS is not the fix here, raise it`,
+      );
+    const rc = real.choices[0]?.message?.tool_calls?.[0];
+    if (!rc) throw new Error("no tool call returned for the real audit schema");
+    JSON.parse((rc as any).function.arguments);
+    ok(
+      `real audit request succeeded in ${Date.now() - t1}ms ` +
+        `(${real.usage?.prompt_tokens ?? "?"} in / ${real.usage?.completion_tokens ?? "?"} out)`,
+    );
+  } catch (err: any) {
+    warn(`real audit request failed: ${err?.error?.message ?? err?.message ?? err}`);
+    console.log("      falling back to JSON mode, the same way the server does …");
+    const j = await client.chat.completions.create({
+      model: audit,
+      max_tokens: MAX_TOKENS,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}` },
+        { role: "user", content: SAMPLE_PAYLOAD },
+      ],
+    });
+    JSON.parse(j.choices[0]?.message?.content ?? "");
+    ok("JSON fallback succeeded — audits will work, on the degraded path");
+    warn(
+      `${audit} does not accept the audit's forced function call; every audit will use the fallback.`,
+    );
+  }
 }
 
 async function checkAnthropic(apiKey: string) {
   const model = process.env.PUBLIC_MODEL ?? "claude-haiku-4-5";
-  console.log(`  model   ${model}`);
+  const audit = process.env.AUDIT_MODEL ?? model;
+  console.log(`  demo model    ${model}`);
+  console.log(`  audit model   ${audit}  (max_tokens ${MAX_TOKENS.toLocaleString()})`);
   console.log(`  calling api.anthropic.com …`);
 
   const client = new Anthropic({ apiKey });
@@ -143,7 +241,29 @@ async function checkAnthropic(apiKey: string) {
   });
   if (!resp.content.some((b) => b.type === "tool_use"))
     throw new Error("Model replied but returned no tool call.");
-  ok(`forced function call succeeded in ${Date.now() - t0}ms`);
+  ok(`reachable — forced function call succeeded in ${Date.now() - t0}ms`);
+
+  const t1 = Date.now();
+  const real = await client.messages.create({
+    model: audit,
+    max_tokens: MAX_TOKENS,
+    system: SYSTEM_INSTRUCTION,
+    messages: [{ role: "user", content: SAMPLE_PAYLOAD }],
+    tools: [
+      {
+        name: "audit_report",
+        description: "Return the structured security audit report.",
+        input_schema: AUDIT_RESPONSE_SCHEMA as any,
+      },
+    ],
+    tool_choice: { type: "tool", name: "audit_report" },
+  });
+  if (!real.content.some((b) => b.type === "tool_use"))
+    throw new Error("no tool call returned for the real audit schema");
+  ok(
+    `real audit request succeeded in ${Date.now() - t1}ms ` +
+      `(${real.usage.input_tokens} in / ${real.usage.output_tokens} out)`,
+  );
 }
 
 /** Turns a provider error into the specific thing to go change. */
@@ -175,6 +295,13 @@ function explain(err: any): string[] {
     return [
       "Could not reach the provider at all — a network or DNS problem, not a key problem.",
       "Check connectivity, and any VPN or proxy.",
+    ];
+
+  if (/data_inspection|inappropriate|content.?(filter|policy|moderation)|risk control/i.test(msg))
+    return [
+      "The provider's content filter rejected the request.",
+      "Sentinel's system prompt describes offensive-security tooling, and payloads look like exploits.",
+      "Alibaba Model Studio moderates both. Try a smaller payload, or AI_PROVIDER=anthropic.",
     ];
 
   if (/tool|function|schema/i.test(msg))
