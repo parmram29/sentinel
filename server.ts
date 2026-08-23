@@ -1905,7 +1905,7 @@ async function startServer() {
     );
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`[Sentinel] Server          → http://localhost:${PORT}`);
     console.log(
       `[Sentinel] Mode            : ${IS_PRODUCTION ? "production" : "development"}`,
@@ -1960,6 +1960,28 @@ async function startServer() {
     console.log(
       `[Sentinel] SIEM            : active (max ${MAX_LOG} events in-memory)`,
     );
+  });
+
+  // A Sentinel left running from an earlier session keeps the port and keeps
+  // serving its own code and its own copy of the environment, read at ITS
+  // boot. Editing .env and restarting then changes nothing you can see: the
+  // new process dies on this error, the browser still talks to the old one,
+  // and every audit fails for a reason that was fixed hours ago. Node's
+  // default output for this is an unhandled 'error' event and a stack trace,
+  // which does not say any of that.
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code !== "EADDRINUSE") throw err;
+    console.error(
+      `\n[Sentinel] Port ${PORT} is already in use.\n\n` +
+        `  Almost always this is an older Sentinel still running. It is serving\n` +
+        `  the code and the .env it read when IT started, so nothing you have\n` +
+        `  changed since is live — including anything this restart was meant to fix.\n\n` +
+        `  Stop it, then start again:\n\n` +
+        `    macOS / Linux:  lsof -ti tcp:${PORT} | xargs kill -9\n` +
+        `    Windows:        netstat -ano | findstr :${PORT}   then  taskkill /PID <pid> /F\n\n` +
+        `  Or run this one on another port:  PORT=3001 npm start\n`,
+    );
+    process.exit(1);
   });
 }
 

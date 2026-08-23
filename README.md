@@ -189,10 +189,12 @@ npm run doctor
 ```
 
 It reports which variables the server actually sees (keys masked), then makes
-**two** real provider calls: a trivial forced function call that proves the key,
-the region, and the endpoint; and then the actual audit request — real system
-prompt, real nested response schema, real `AUDIT_MAX_TOKENS`, against the model
-the ladder would pick. The second call matters because the first one passing
+**two** kinds of real provider call: a trivial forced function call that proves
+the key, the region, and the endpoint; and then the actual audit request — real
+system prompt, real nested response schema, real `AUDIT_MAX_TOKENS` — once for
+**every tier in the ladder**. The ladder picks by payload size, so a project of
+small files can pass for weeks on `qwen-flash` and fail the first time someone
+audits a 20 KB file on `qwen-plus`, a tier nothing had ever exercised. The second call matters because the first one passing
 proves less than it looks like it does: a provider can accept a two-property
 ping schema and reject a nested one, so a green preflight could sit alongside an
 audit that failed every time.
@@ -204,8 +206,25 @@ succeeds on the fallback path; `X-Audit-Path: json` on the response and a line i
 the server log say it happened. Key, model-name, quota, and network failures are
 never retried — asking differently cannot fix those.
 
-The most common cause of "nothing I change takes effect" is editing
-`.env.example` instead of `.env`. Only `.env` is read.
+### "Nothing I change takes effect"
+
+Two causes, both of which make a fix you already applied look like it failed:
+
+**A Sentinel is still running from an earlier session.** It holds port 3000 and
+serves the code and the `.env` it read when *it* started, so the browser keeps
+talking to the old one while your new process dies on `EADDRINUSE`. Every audit
+then fails for a reason that was fixed hours ago. The server now says this
+outright instead of printing a stack trace. To clear it:
+
+```bash
+lsof -ti tcp:3000 | xargs kill -9      # macOS / Linux
+npm start
+```
+
+The giveaway in the logs is a provider or model you no longer have configured —
+an old process cannot see a `.env` edited after it booted.
+
+**You edited `.env.example` instead of `.env`.** Only `.env` is read.
 
 ## Security notes
 

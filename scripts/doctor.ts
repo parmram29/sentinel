@@ -127,8 +127,12 @@ function qwenModels() {
     .map((m) => m.trim())
     .filter(Boolean)
     .map((m) => (suffix && !m.endsWith(suffix) ? `${m}${suffix}` : m));
-  const audit = process.env.AUDIT_MODEL ?? ladder[0] ?? demo;
-  return { baseURL, region, demo, audit };
+  // Every tier gets tested, not just the first. The ladder picks by payload
+  // size, so a repo of small files can pass for weeks on qwen-flash and then
+  // fail the first time someone audits a 20 KB file on qwen-plus — a tier that
+  // had never once been exercised.
+  const audit = process.env.AUDIT_MODEL ? [process.env.AUDIT_MODEL] : ladder;
+  return { baseURL, region, demo, audit: audit.length ? audit : [demo] };
 }
 
 async function checkQwen(apiKey: string) {
@@ -136,7 +140,9 @@ async function checkQwen(apiKey: string) {
 
   console.log(`  region  ${region}`);
   console.log(`  demo model    ${demo}`);
-  console.log(`  audit model   ${audit}  (max_tokens ${MAX_TOKENS.toLocaleString()})`);
+  console.log(
+    `  audit ladder  ${audit.join(" -> ")}  (max_tokens ${MAX_TOKENS.toLocaleString()})`,
+  );
   console.log(`  calling ${baseURL} …`);
 
   const client = new OpenAI({ apiKey, baseURL });
@@ -164,56 +170,59 @@ async function checkQwen(apiKey: string) {
   JSON.parse((call as any).function.arguments);
   ok(`reachable — forced function call succeeded in ${Date.now() - t0}ms`);
 
-  // 2. The real audit request.
-  const t1 = Date.now();
-  try {
-    const real = await client.chat.completions.create({
-      model: audit,
-      max_tokens: MAX_TOKENS,
-      messages: [
-        { role: "system", content: SYSTEM_INSTRUCTION },
-        { role: "user", content: SAMPLE_PAYLOAD },
-      ],
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "audit_report",
-            description: "Return the structured security audit report.",
-            parameters: AUDIT_RESPONSE_SCHEMA as any,
+  for (const tier of audit) {
+    // 2. The real audit request, once per ladder tier.
+    const t1 = Date.now();
+    try {
+      const real = await client.chat.completions.create({
+        model: tier,
+        max_tokens: MAX_TOKENS,
+        messages: [
+          { role: "system", content: SYSTEM_INSTRUCTION },
+          { role: "user", content: SAMPLE_PAYLOAD },
+        ],
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "audit_report",
+              description: "Return the structured security audit report.",
+              parameters: AUDIT_RESPONSE_SCHEMA as any,
+            },
           },
-        },
-      ],
-      tool_choice: { type: "function", function: { name: "audit_report" } },
-    });
-    if (real.choices[0]?.finish_reason === "length")
-      throw new Error(
-        `report truncated at ${MAX_TOKENS} tokens — lower AUDIT_MAX_TOKENS is not the fix here, raise it`,
+        ],
+        tool_choice: { type: "function", function: { name: "audit_report" } },
+      });
+      if (real.choices[0]?.finish_reason === "length")
+        throw new Error(
+          `report truncated at ${MAX_TOKENS} tokens — lower AUDIT_MAX_TOKENS is not the fix here, raise it`,
+        );
+      const rc = real.choices[0]?.message?.tool_calls?.[0];
+      if (!rc) throw new Error("no tool call returned for the real audit schema");
+      JSON.parse((rc as any).function.arguments);
+      ok(
+        `${tier}: real audit request succeeded in ${Date.now() - t1}ms ` +
+          `(${real.usage?.prompt_tokens ?? "?"} in / ${real.usage?.completion_tokens ?? "?"} out)`,
       );
-    const rc = real.choices[0]?.message?.tool_calls?.[0];
-    if (!rc) throw new Error("no tool call returned for the real audit schema");
-    JSON.parse((rc as any).function.arguments);
-    ok(
-      `real audit request succeeded in ${Date.now() - t1}ms ` +
-        `(${real.usage?.prompt_tokens ?? "?"} in / ${real.usage?.completion_tokens ?? "?"} out)`,
-    );
-  } catch (err: any) {
-    warn(`real audit request failed: ${err?.error?.message ?? err?.message ?? err}`);
-    console.log("      falling back to JSON mode, the same way the server does …");
-    const j = await client.chat.completions.create({
-      model: audit,
-      max_tokens: MAX_TOKENS,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}` },
-        { role: "user", content: SAMPLE_PAYLOAD },
-      ],
-    });
-    JSON.parse(j.choices[0]?.message?.content ?? "");
-    ok("JSON fallback succeeded — audits will work, on the degraded path");
-    warn(
-      `${audit} does not accept the audit's forced function call; every audit will use the fallback.`,
-    );
+    } catch (err: any) {
+      warn(`${tier}: real audit request failed: ${err?.error?.message ?? err?.message ?? err}`);
+      console.log("      falling back to JSON mode, the same way the server does …");
+      const j = await client.chat.completions.create({
+        model: tier,
+        max_tokens: MAX_TOKENS,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}` },
+          { role: "user", content: SAMPLE_PAYLOAD },
+        ],
+      });
+      JSON.parse(j.choices[0]?.message?.content ?? "");
+      ok(`${tier}: JSON fallback succeeded — audits will work, on the degraded path`);
+      warn(
+        `${tier} does not accept the audit's forced function call; every audit will use the fallback.`,
+      );
+    }
+
   }
 }
 
