@@ -230,6 +230,45 @@ export default function App() {
   const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.next', 'build', '.cache', '__pycache__', '.venv', 'venv', '.idea', '.vscode']);
   const SKIP_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3', '.zip', '.tar', '.gz', '.lock', '.map']);
 
+  // Files matched by exact name rather than extension. Splitting a dotfile on
+  // "." yields the whole name (".DS_Store" -> ".ds_store"), so an extension
+  // list never catches them.
+  //
+  // Two different reasons to skip, both important:
+  //   - OS/editor noise (.DS_Store, Thumbs.db) is binary and produces the
+  //     mojibake that made this list necessary.
+  //   - Credential files are worse than noise: uploading a folder would
+  //     otherwise send the user's own secrets to a third-party model.
+  const SKIP_NAMES = new Set([
+    '.ds_store', 'thumbs.db', 'desktop.ini', '.localized',
+    '.env', '.env.local', '.env.production', '.env.development', '.env.test',
+    'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.netrc',
+    'credentials', 'secrets.json',
+  ]);
+  const SECRET_EXTS = new Set(['.pem', '.key', '.p12', '.pfx', '.keystore', '.jks']);
+
+  /**
+   * Extension and name lists only catch what they have been told about. A
+   * content check catches the rest: binary files contain NUL bytes and a high
+   * proportion of non-printable characters, which no source file does.
+   *
+   * This matters beyond cosmetics — binary bytes read as text become invalid
+   * sequences that the provider can reject outright, so an unfiltered file
+   * takes the whole audit down with it.
+   */
+  const looksBinary = (text: string) => {
+    const sample = text.slice(0, 2000);
+    if (sample.includes('\u0000')) return true; // NUL — never in source text
+    if (sample.length === 0) return false;
+    // Count control characters other than tab, newline, carriage return.
+    let odd = 0;
+    for (const ch of sample) {
+      const c = ch.charCodeAt(0);
+      if ((c < 32 && c !== 9 && c !== 10 && c !== 13) || c === 0xfffd) odd++;
+    }
+    return odd / sample.length > 0.05;
+  };
+
   /** Too large for the server to accept, so it can never be audited as-is. */
   const isOversized = (f: LoadedFile) => f.content.length > config.maxPayload;
 
@@ -260,12 +299,20 @@ export default function App() {
       const file = uploaded[i];
       const path = (file as any).webkitRelativePath || file.name;
       const parts = path.split('/');
-      const ext = '.' + file.name.split('.').pop()?.toLowerCase();
+      const name = file.name.toLowerCase();
+      const ext = '.' + name.split('.').pop();
       if (parts.some((p: string) => SKIP_DIRS.has(p))) { skipped++; continue; }
-      if (SKIP_EXTS.has(ext)) { skipped++; continue; }
+      if (SKIP_NAMES.has(name)) { skipped++; continue; }
+      if (name.startsWith('.env.')) { skipped++; continue; }
+      if (SKIP_EXTS.has(ext) || SECRET_EXTS.has(ext)) { skipped++; continue; }
       if (file.size > 100_000) { skipped++; continue; }
       try {
-        loaded.push({ path, content: await file.text(), size: file.size, status: 'pending' });
+        const content = await file.text();
+        // Last line of defence: anything that reads as binary regardless of
+        // its name. Sending these produces mojibake at best and a rejected
+        // request at worst.
+        if (looksBinary(content)) { skipped++; continue; }
+        loaded.push({ path, content, size: file.size, status: 'pending' });
       } catch { skipped++; }
     }
 
