@@ -1,5 +1,7 @@
 # Sentinel
 
+[![CI](https://github.com/parmram29/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/parmram29/sentinel/actions/workflows/ci.yml)
+
 AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report - severity, affected code, remediation steps, and an exportable management summary.
 
 Built with React + Vite on the front end and an Express server that talks to Qwen or Claude, with Supabase handling authentication.
@@ -251,6 +253,30 @@ What is covered, and why those things:
 The false-positive cases matter as much as the true positives. A filter that
 rejects everything is broken, not secure, so roughly a third of the assertions
 check that legitimate input still passes.
+
+## Continuous integration
+
+Every push to `main` and every pull request runs
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+
+| Job | Does |
+| --- | --- |
+| **Verify** (Node 20 and 22) | `npm ci`, type-check, test, build |
+| **Dependency audit** | `npm audit --audit-level=high` |
+
+Node 20 is the floor declared in `engines`, so it has to work; 22 is what most
+people actually run. `fail-fast` is off, because knowing whether a break is
+version-specific is most of the diagnosis.
+
+**CI needs no secrets.** The build succeeds without `VITE_SUPABASE_URL` /
+`VITE_SUPABASE_ANON_KEY` - a bundle built without them renders an explanatory
+screen at runtime rather than failing to compile - and nothing in CI calls an AI
+provider. A pipeline that needs credentials to tell you whether the code is
+sound is a pipeline you cannot run from a fork.
+
+The browser suite is deliberately **not** in CI. It needs a mock provider, a
+built bundle and a real Chromium, and a flaky job is worse than no job - people
+learn to ignore red. It stays a local pre-release check.
 
 ## Security notes
 

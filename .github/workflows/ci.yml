@@ -1,0 +1,106 @@
+# ============================================================================
+#  CI - run the checks nobody remembers to run
+# ============================================================================
+#
+#  WHY THIS EXISTS
+#    `npm run check` already runs lint, tests and build. The problem with a
+#    command you have to remember is that you remember it right up until the
+#    day it matters. This runs the same three things on every push and every
+#    pull request, so a broken main branch is impossible to miss rather than
+#    merely unlikely.
+#
+#  WHY THE STEPS ARE NOT COLLAPSED INTO `npm run check`
+#    Because a failed step should say WHICH check failed on the summary page,
+#    without opening the log. Three named steps do that; one combined step does
+#    not.
+#
+#  WHAT IS DELIBERATELY NOT HERE
+#    The browser suite. It needs a mock AI provider, a built bundle and a real
+#    Chromium, and a flaky CI job is worse than no CI job - people learn to
+#    ignore red. It stays a local pre-release check until it can be made
+#    reliable here.
+#
+#  NO SECRETS ARE NEEDED
+#    The build runs fine without VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY -
+#    a bundle built without them renders an explanatory screen at runtime
+#    rather than failing to compile. Nothing in CI talks to a provider, so no
+#    API key ever reaches this workflow. That is the point: CI should not need
+#    credentials to tell you whether the code is sound.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege. This workflow only reads the repository; it publishes
+# nothing and comments nowhere, so it gets no write access.
+permissions:
+  contents: read
+
+# A second push supersedes the first. Cancelling the older run saves minutes
+# and stops a stale red X sitting on a branch that has already been fixed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      # Do not stop Node 22 because Node 20 failed - knowing whether a break is
+      # version-specific is most of the diagnosis.
+      fail-fast: false
+      matrix:
+        # 20 is the floor declared in package.json engines, so it MUST work.
+        # 22 is what most people will actually run.
+        node: ["20", "22"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      # `npm ci`, not `npm install`: it installs exactly what the lockfile
+      # says and fails if package.json and the lockfile disagree. A build that
+      # quietly resolves different dependencies than a developer had is not a
+      # build you can trust.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      # A security auditing tool shipping known-vulnerable dependencies would
+      # be an awkward thing to explain, so this is a real gate rather than a
+      # report. Threshold is `high`: a moderate advisory in a build-only
+      # dependency should not block a fix from merging, but a high or critical
+      # one should. Lower it to `moderate` if you want to be stricter.
+      - name: npm audit
+        run: npm audit --audit-level=high
