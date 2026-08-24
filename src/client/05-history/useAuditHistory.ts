@@ -14,6 +14,12 @@
  *    The session id is persisted, so a page refresh does not silently split a
  *    run in half. Starting a new one is deliberate - a button, not a timeout.
  *
+ *  WHY IDS COME FROM newId() AND NOT crypto.randomUUID()
+ *    Because calling it directly here produced a blank white page in Safari
+ *    while working perfectly in Chrome - it throws outside a secure context,
+ *    and this runs inside a useState initializer, so the throw unmounted the
+ *    whole app. See src/lib/id.ts.
+ *
  *  WHY EVERY localStorage CALL IS WRAPPED IN try/catch
  *    localStorage throws in private-browsing modes, when the quota is full,
  *    and when a browser is configured to block site data. None of those should
@@ -25,6 +31,7 @@
  */
 import { useEffect, useState } from "react";
 import type { AuditResult, HistoryEntry } from "../../types";
+import { newId } from "../../lib/id";
 
 const HISTORY_KEY = "sentinel_audit_history";
 const SESSION_KEY = "sentinel_session_id";
@@ -46,7 +53,7 @@ export function useAuditHistory() {
     } catch {
       /* storage unavailable - fall through to a fresh id */
     }
-    const fresh = crypto.randomUUID();
+    const fresh = newId();
     try {
       localStorage.setItem(SESSION_KEY, fresh);
     } catch {
@@ -67,7 +74,7 @@ export function useAuditHistory() {
   }, []);
 
   const startNewSession = () => {
-    const fresh = crypto.randomUUID();
+    const fresh = newId();
     try {
       localStorage.setItem(SESSION_KEY, fresh);
     } catch {
@@ -82,7 +89,7 @@ export function useAuditHistory() {
     filePath?: string,
   ) => {
     const entry: HistoryEntry = {
-      id: crypto.randomUUID(),
+      id: newId(),
       timestamp: Date.now(),
       trailId: result.managementSummary.auditTrailId,
       complianceStatus: result.managementSummary.complianceStatus,
