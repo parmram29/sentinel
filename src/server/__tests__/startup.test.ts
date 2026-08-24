@@ -214,3 +214,64 @@ describe("1.1 a ladder with no usable tier is not a ladder", () => {
     expect(environmentProblems()).toEqual([]);
   });
 });
+
+describe("1.1 blank means ABSENT, not empty", () => {
+  // THE BUG THIS PINS DOWN
+  //   .env.example documents "leave blank to use the default". But
+  //   `process.env.X ?? fallback` only falls back on undefined, and a blank
+  //   line in .env produces "" - which is defined. So the DOCUMENTED way to
+  //   use these settings was the way to break them:
+  //
+  //       PUBLIC_MODEL=        -> banner read "Demo model :" with nothing
+  //                               after it, and audits asked for a model
+  //                               named ""
+  //       AUDIT_MAX_TOKENS=    -> Number("") === 0, a zero-token ceiling
+  //       MONTHLY_BUDGET_USD=  -> a $0 budget, refusing every audit
+
+  it("envStr treats blank and whitespace as absent", async () => {
+    const { envStr } = await import("../01-config/env.js");
+    process.env.__T = "";
+    expect(envStr("__T", "fallback")).toBe("fallback");
+    process.env.__T = "   ";
+    expect(envStr("__T", "fallback")).toBe("fallback");
+    delete process.env.__T;
+    expect(envStr("__T", "fallback")).toBe("fallback");
+    process.env.__T = "real";
+    expect(envStr("__T", "fallback")).toBe("real");
+    delete process.env.__T;
+  });
+
+  it("envNum treats blank as absent - Number('') is 0, which is a real value", async () => {
+    const { envNum } = await import("../01-config/env.js");
+    process.env.__N = "";
+    expect(envNum("__N", 16_000)).toBe(16_000);
+    process.env.__N = "8000";
+    expect(envNum("__N", 16_000)).toBe(8_000);
+    delete process.env.__N;
+  });
+
+  it("envNum rejects unparseable values rather than yielding NaN", async () => {
+    // NaN silently poisons every comparison it touches: NaN > x is false,
+    // NaN <= x is false. A budget of NaN would admit or refuse everything
+    // depending on which way the comparison happened to be written.
+    const { envNum } = await import("../01-config/env.js");
+    process.env.__N = "not-a-number";
+    expect(envNum("__N", 10)).toBe(10);
+    delete process.env.__N;
+  });
+
+  it("envList drops blank entries", async () => {
+    const { envList } = await import("../01-config/env.js");
+    process.env.__L = "a, ,b,";
+    expect(envList("__L", "")).toEqual(["a", "b"]);
+    process.env.__L = "";
+    expect(envList("__L", "x,y")).toEqual(["x", "y"]);
+    delete process.env.__L;
+  });
+
+  it("a blank PUBLIC_MODEL is not a validation problem", () => {
+    qwenOnly();
+    process.env.PUBLIC_MODEL = "   ";
+    expect(environmentProblems()).toEqual([]);
+  });
+});

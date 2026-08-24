@@ -42,7 +42,7 @@
  *    - you want a different set of tiers (set MODEL_LADDER in .env)
  *    - the spacing between tiers should change (LADDER_BASE_CHARS)
  */
-import { hasAnthropicKey, hasQwenKey, providerFor } from "../01-config/env.js";
+import { envList, envNum, hasAnthropicKey, hasQwenKey, providerFor } from "../01-config/env.js";
 import { OPERATOR_MODEL, withRegion } from "../01-config/models.js";
 
 // ---------------------------------------------------------------------------
@@ -50,16 +50,13 @@ import { OPERATOR_MODEL, withRegion } from "../01-config/models.js";
 // ---------------------------------------------------------------------------
 // Qwen-only by default. A Claude tier is one call away in cost terms, so it is
 // opt-in through MODEL_LADDER rather than a default anyone pays for by accident.
-export const MODEL_LADDER = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
-  .split(",")
-  .map((m) => m.trim())
-  .filter(Boolean)
+export const MODEL_LADDER = envList("MODEL_LADDER", "qwen-flash,qwen-plus")
   // Apply the region suffix - see the bug described in 1.3.
   .map(withRegion)
   // A tier whose provider has no key would fail every request that reached it.
   .filter((m) => (providerFor(m) === "qwen" ? hasQwenKey : hasAnthropicKey));
 
-export const LADDER_BASE_CHARS = Number(process.env.LADDER_BASE_CHARS ?? 2000);
+export const LADDER_BASE_CHARS = envNum("LADDER_BASE_CHARS", 2000);
 
 // ---------------------------------------------------------------------------
 // 6.1.2  Pick a tier

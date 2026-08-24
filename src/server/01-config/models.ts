@@ -23,15 +23,16 @@
  *    - a provider changes its prices (PRICING)
  *    - you add a model (add it to PRICING, or it prices at FALLBACK_RATE)
  */
-import { AI_PROVIDER, providerFor } from "./env.js";
+import { AI_PROVIDER, envStr, providerFor } from "./env.js";
 import type { ModelRate } from "../../lib/estimate.js";
 
 // ---------------------------------------------------------------------------
 // 1.3.1  Region, and the suffix it implies
 // ---------------------------------------------------------------------------
-export const QWEN_BASE_URL =
-  process.env.QWEN_BASE_URL ??
-  "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
+export const QWEN_BASE_URL = envStr(
+  "QWEN_BASE_URL",
+  "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+);
 
 const QWEN_SUFFIX = /dashscope-us\./.test(QWEN_BASE_URL) ? "-us" : "";
 
@@ -64,8 +65,12 @@ const MODEL_DEFAULTS: Record<string, { public: string; operator: string }> = {
 // by being loaded.
 const defaults = MODEL_DEFAULTS[AI_PROVIDER] ?? MODEL_DEFAULTS.qwen;
 
-export const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? defaults.public;
-export const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? defaults.operator;
+// envStr, not `?? default`: a BLANK PUBLIC_MODEL in .env is "" - defined, so
+// ?? keeps it - and the server then asks the provider for a model named "".
+// .env.example documents leaving these blank, so the documented usage was the
+// way to break it. See the helper's own comment in 1.1.
+export const PUBLIC_MODEL = envStr("PUBLIC_MODEL", defaults.public);
+export const OPERATOR_MODEL = envStr("AUDIT_MODEL", defaults.operator);
 
 // ---------------------------------------------------------------------------
 // 1.3.3  Prices, in USD per million tokens

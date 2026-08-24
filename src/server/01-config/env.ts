@@ -44,15 +44,56 @@ function fatal(...lines: string[]): never {
   process.exit(1);
 }
 
+
+// ---------------------------------------------------------------------------
+// 1.1.0  Reading settings safely - blank means ABSENT
+// ---------------------------------------------------------------------------
+/**
+ * .env files are edited by hand, and "leave it blank to use the default" is
+ * the natural way to turn a setting off. .env.example says exactly that.
+ *
+ * But `process.env.X ?? fallback` only falls back on UNDEFINED. A blank line
+ * in .env produces "", which is defined, so the default never applies:
+ *
+ *     PUBLIC_MODEL=          ->  ""     -> the server asks for a model named ""
+ *     AUDIT_MAX_TOKENS=      ->  Number("") === 0  -> a zero-token ceiling
+ *     MONTHLY_BUDGET_USD=    ->  0      -> every audit refused, budget exhausted
+ *
+ * The first of those shipped: a banner reading "Demo model :" with nothing
+ * after it, and audits failing on an empty model name. The documented way to
+ * use the setting was the way to break it.
+ *
+ * These helpers treat blank and whitespace as absent, and - for numbers -
+ * treat unparseable values as absent too, since NaN silently poisons every
+ * comparison it touches.
+ */
+export function envStr(name: string, fallback: string): string {
+  const raw = process.env[name]?.trim();
+  return raw ? raw : fallback;
+}
+
+export function envNum(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** A comma-separated setting, with blank entries dropped. */
+export function envList(name: string, fallback: string): string[] {
+  return envStr(name, fallback)
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
 // ---------------------------------------------------------------------------
 // 1.1.1  Which provider is primary
 // ---------------------------------------------------------------------------
 // The audit is one structured-output call, so the provider is swappable. Qwen
 // is reached through its OpenAI-compatible endpoint, which supports the forced
 // function call the audit relies on. Which key is required depends on this.
-export const AI_PROVIDER = (
-  process.env.AI_PROVIDER ?? "qwen"
-).toLowerCase() as AiProvider;
+export const AI_PROVIDER = envStr("AI_PROVIDER", "qwen").toLowerCase() as AiProvider;
 
 /**
  * Which provider serves a model, inferred from its name.
@@ -91,7 +132,7 @@ export function environmentProblems(): string[] {
   // return the same answer forever regardless of its input - which is not what
   // "pure" means, and made this untestable. The constants stay for the rest of
   // the app, which reads configuration once at startup by design.
-  const provider = (process.env.AI_PROVIDER ?? "qwen").toLowerCase();
+  const provider = envStr("AI_PROVIDER", "qwen").toLowerCase();
 
   if (!AI_PROVIDERS.includes(provider as AiProvider))
     problems.push(
@@ -127,7 +168,7 @@ export function environmentProblems(): string[] {
   // objected. Two settings that cannot both be true is exactly what startup
   // validation is for.
   for (const name of ["PUBLIC_MODEL", "AUDIT_MODEL"] as const) {
-    const model = process.env[name];
+    const model = process.env[name]?.trim();
     if (!model) continue; // blank means "use the provider default" - fine
     const served = providerFor(model);
     const keyVar = served === "qwen" ? "QWEN_API_KEY" : "ANTHROPIC_API_KEY";
@@ -141,10 +182,7 @@ export function environmentProblems(): string[] {
   // The same trap one level down: if every ladder tier is dropped for want of a
   // key, the ladder silently becomes empty and everything falls back to one
   // model. Better to say so than to let it look like the ladder is working.
-  const ladder = (process.env.MODEL_LADDER ?? "")
-    .split(",")
-    .map((m) => m.trim())
-    .filter(Boolean);
+  const ladder = envList("MODEL_LADDER", "");
   if (ladder.length > 0) {
     const usable = ladder.filter((m) =>
       providerFor(m) === "qwen"
@@ -176,6 +214,6 @@ export function validateEnvironment(): void {
 // ---------------------------------------------------------------------------
 export const IS_PRODUCTION = process.env.NODE_ENV === "production";
 export const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
-export const TRUST_PROXY_HOPS = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+export const TRUST_PROXY_HOPS = envNum("TRUST_PROXY_HOPS", 0);
 export const CLI_EXECUTION_ENABLED =
   process.env.ENABLE_CLI_EXECUTION === "true";

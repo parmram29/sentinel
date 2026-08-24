@@ -35,6 +35,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { siem } from "../02-observability/siem.js";
 import { getIP, getRid } from "../04-http/request.js";
+import { envList } from "../01-config/env.js";
 import { resolveUser } from "./supabase.js";
 import {
   PUBLIC_DEMO,
@@ -49,10 +50,7 @@ import {
 
 /** The authorisation boundary. Empty means nobody is authorised. */
 export const ALLOWED_OPERATORS = new Set(
-  (process.env.ALLOWED_OPERATORS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean),
+  envList("ALLOWED_OPERATORS", "").map((e) => e.toLowerCase()),
 );
 
 export function isOperatorEmail(email: string | undefined | null): boolean {
