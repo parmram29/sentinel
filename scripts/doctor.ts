@@ -22,6 +22,8 @@
 import "dotenv/config";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import fs from "fs";
+import path from "path";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 
 const ok = (m: string) => console.log(`  \x1b[32m[ok]\x1b[0m ${m}`);
@@ -77,6 +79,67 @@ else
   );
 
 ok(`PUBLIC_DEMO           ${publicDemo ? "on" : "off (login required)"}`);
+
+// ---------------------------------------------------------------
+// Model overrides, and WHERE each value came from.
+//
+// "I changed .env and nothing happened" has three causes, and two of them are
+// invisible without this block:
+//
+//   1. the edit went into .env.example, which is never read;
+//   2. the variable is exported in the SHELL, and dotenv does not override an
+//      existing process.env value - so the shell silently wins forever;
+//   3. a stale server process is still running with its own older copy.
+//
+// Printing the resolved value next to its source turns all three from a
+// mystery into a line of output.
+head("Model settings");
+
+/** Values as written in .env, so shell overrides can be spotted. */
+function readDotEnv(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const text = fs.readFileSync(path.join(process.cwd(), ".env"), "utf8");
+    for (const line of text.split("\n")) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+      if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+    }
+  } catch {
+    warn("no .env file found in the project root");
+  }
+  return out;
+}
+
+const dotEnv = readDotEnv();
+
+for (const key of ["PUBLIC_MODEL", "AUDIT_MODEL", "MODEL_LADDER", "AUDIT_MAX_TOKENS"]) {
+  const live = process.env[key];
+  const inFile = dotEnv[key];
+
+  if (!live) {
+    ok(`${key.padEnd(21)} (unset - using the default for AI_PROVIDER=${provider})`);
+    continue;
+  }
+
+  // dotenv never overwrites a variable the shell already set, so a mismatch
+  // means the shell is winning and editing .env will change nothing.
+  if (inFile !== undefined && inFile !== live) {
+    fail(
+      `${key.padEnd(21)} ${live}  <- FROM YOUR SHELL, overriding .env ("${inFile}"). ` +
+        `Run:  unset ${key}`,
+    );
+    continue;
+  }
+
+  if (inFile === undefined) {
+    fail(
+      `${key.padEnd(21)} ${live}  <- FROM YOUR SHELL, not from .env. Run:  unset ${key}`,
+    );
+    continue;
+  }
+
+  ok(`${key.padEnd(21)} ${live}  (from .env)`);
+}
 
 // ---------------------------------------------------------------
 head("Provider");
