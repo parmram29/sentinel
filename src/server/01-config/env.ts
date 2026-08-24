@@ -113,6 +113,51 @@ export function environmentProblems(): string[] {
       `No AI provider key set. Provide QWEN_API_KEY or ANTHROPIC_API_KEY in .env.`,
     );
 
+  // A model name is only usable if ITS provider has a key.
+  //
+  // The ladder drops tiers it cannot serve (6.1), but PUBLIC_MODEL and
+  // AUDIT_MODEL bypass that filter entirely - so setting them to Claude models
+  // while AI_PROVIDER=qwen used to start cleanly, print
+  //
+  //     Model ladder : qwen-flash -> qwen-plus >20k     (correct)
+  //     Demo model   : claude-haiku-4-5                 (impossible)
+  //
+  // ...and then 404 on every single request, because DashScope was being asked
+  // for a Claude model. The banner showed the contradiction and nothing
+  // objected. Two settings that cannot both be true is exactly what startup
+  // validation is for.
+  for (const name of ["PUBLIC_MODEL", "AUDIT_MODEL"] as const) {
+    const model = process.env[name];
+    if (!model) continue; // blank means "use the provider default" - fine
+    const served = providerFor(model);
+    const keyVar = served === "qwen" ? "QWEN_API_KEY" : "ANTHROPIC_API_KEY";
+    if (!process.env[keyVar])
+      problems.push(
+        `${name} is "${model}", which is served by ${served}, but ${keyVar} is not set. ` +
+          `Leave ${name} blank to use the default for AI_PROVIDER=${provider}, or set ${keyVar}.`,
+      );
+  }
+
+  // The same trap one level down: if every ladder tier is dropped for want of a
+  // key, the ladder silently becomes empty and everything falls back to one
+  // model. Better to say so than to let it look like the ladder is working.
+  const ladder = (process.env.MODEL_LADDER ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  if (ladder.length > 0) {
+    const usable = ladder.filter((m) =>
+      providerFor(m) === "qwen"
+        ? Boolean(process.env.QWEN_API_KEY)
+        : Boolean(process.env.ANTHROPIC_API_KEY),
+    );
+    if (usable.length === 0)
+      problems.push(
+        `MODEL_LADDER lists only models whose provider has no key (${ladder.join(", ")}). ` +
+          `Every tier would be dropped, leaving no ladder at all.`,
+      );
+  }
+
   return problems;
 }
 

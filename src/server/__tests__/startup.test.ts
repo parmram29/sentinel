@@ -25,7 +25,21 @@ const KEYS = [
   "SUPABASE_SERVICE_ROLE_KEY",
   "QWEN_API_KEY",
   "ANTHROPIC_API_KEY",
+  "PUBLIC_MODEL",
+  "AUDIT_MODEL",
+  "MODEL_LADDER",
 ] as const;
+
+/** A valid Qwen-only environment, as the starting point for each case. */
+function qwenOnly() {
+  process.env.SUPABASE_URL = "https://x.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
+  process.env.QWEN_API_KEY = "k";
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.PUBLIC_MODEL;
+  delete process.env.AUDIT_MODEL;
+  delete process.env.MODEL_LADDER;
+}
 
 let saved: Record<string, string | undefined>;
 
@@ -114,5 +128,89 @@ describe("1.1 importing must have no side effects", () => {
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
     await expect(import("../05-auth/supabase.js")).resolves.toBeDefined();
+  });
+});
+
+describe("1.1 a model is only usable if ITS provider has a key", () => {
+  // THE BUG THIS PINS DOWN
+  //   PUBLIC_MODEL=claude-haiku-4-5 with AI_PROVIDER=qwen started cleanly,
+  //   printed a banner containing both
+  //       Model ladder : qwen-flash -> qwen-plus >20k    (correct)
+  //       Demo model   : claude-haiku-4-5                (impossible)
+  //   ...and then 404'd on every request, because DashScope was being asked
+  //   for a Claude model. The ladder filters tiers it cannot serve; these two
+  //   overrides bypassed that filter entirely.
+
+  it("rejects a Claude PUBLIC_MODEL when only a Qwen key is set", () => {
+    qwenOnly();
+    process.env.PUBLIC_MODEL = "claude-haiku-4-5";
+
+    const problems = environmentProblems();
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("PUBLIC_MODEL");
+    expect(problems[0]).toContain("claude-haiku-4-5");
+    expect(problems[0]).toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("rejects a Claude AUDIT_MODEL when only a Qwen key is set", () => {
+    qwenOnly();
+    process.env.AUDIT_MODEL = "claude-opus-4-6";
+    expect(environmentProblems().join(" ")).toContain("AUDIT_MODEL");
+  });
+
+  it("reports BOTH when both are wrong - one run, every problem", () => {
+    qwenOnly();
+    process.env.PUBLIC_MODEL = "claude-haiku-4-5";
+    process.env.AUDIT_MODEL = "claude-opus-4-6";
+    // Fixing one setting only to be told about the next is a bad experience.
+    expect(environmentProblems()).toHaveLength(2);
+  });
+
+  it("tells the operator what to DO about it", () => {
+    qwenOnly();
+    process.env.PUBLIC_MODEL = "claude-haiku-4-5";
+    expect(environmentProblems()[0]).toMatch(/Leave PUBLIC_MODEL blank/);
+  });
+
+  it("accepts a Qwen model on a Qwen key", () => {
+    qwenOnly();
+    process.env.PUBLIC_MODEL = "qwen-flash";
+    process.env.AUDIT_MODEL = "qwen-plus";
+    expect(environmentProblems()).toEqual([]);
+  });
+
+  it("accepts a Claude model when the Anthropic key IS set", () => {
+    qwenOnly();
+    process.env.ANTHROPIC_API_KEY = "k";
+    process.env.PUBLIC_MODEL = "claude-haiku-4-5";
+    expect(environmentProblems()).toEqual([]);
+  });
+
+  it("blank means 'use the provider default' and is always fine", () => {
+    qwenOnly();
+    process.env.PUBLIC_MODEL = "";
+    process.env.AUDIT_MODEL = "";
+    expect(environmentProblems()).toEqual([]);
+  });
+});
+
+describe("1.1 a ladder with no usable tier is not a ladder", () => {
+  it("rejects a ladder whose every tier lacks a key", () => {
+    qwenOnly();
+    process.env.MODEL_LADDER = "claude-opus-4-6,claude-haiku-4-5";
+    // Silently, this collapses to an empty ladder and one fallback model.
+    expect(environmentProblems().join(" ")).toContain("MODEL_LADDER");
+  });
+
+  it("accepts a ladder with at least one usable tier", () => {
+    qwenOnly();
+    process.env.MODEL_LADDER = "qwen-flash,claude-opus-4-6";
+    expect(environmentProblems()).toEqual([]);
+  });
+
+  it("accepts the default ladder", () => {
+    qwenOnly();
+    process.env.MODEL_LADDER = "qwen-flash,qwen-plus";
+    expect(environmentProblems()).toEqual([]);
   });
 });

@@ -290,12 +290,27 @@ function explain(err: any): string[] {
         ]
       : ["The key was rejected. Check ANTHROPIC_API_KEY at console.anthropic.com."];
 
-  if (status === 404 || /model.*not.*(found|exist)|InvalidParameter.*model/i.test(msg))
+  if (status === 404 || /model.*not.*(found|exist)|InvalidParameter.*model/i.test(msg)) {
+    // Distinguish the two very different reasons a model 404s. Telling someone
+    // to add a "-us" suffix when they have actually pointed a Claude model at
+    // a Qwen endpoint sends them the wrong way entirely - which is exactly
+    // what this used to do.
+    const claudeOnQwen = /claude/i.test(msg) && provider === "qwen";
+    const qwenOnClaude = /qwen/i.test(msg) && provider === "anthropic";
+
+    if (claudeOnQwen || qwenOnClaude)
+      return [
+        `The model named in the error belongs to a DIFFERENT provider than AI_PROVIDER=${provider}.`,
+        "Almost always this is PUBLIC_MODEL or AUDIT_MODEL left set to the other provider's model.",
+        "Leave both blank in .env to use the default for the provider you chose.",
+      ];
+
     return [
       "The model name was not recognised for this endpoint.",
       "The US (Virginia) region requires \"-us\" suffixed names, e.g. qwen-flash-us.",
       "Set PUBLIC_MODEL/AUDIT_MODEL, or point QWEN_BASE_URL at the matching region.",
     ];
+  }
 
   if (status === 429 || /rate.?limit|quota|Throttling/i.test(msg))
     return ["Rate limited or out of quota. Check your provider account's usage."];
