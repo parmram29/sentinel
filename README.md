@@ -236,14 +236,46 @@ an old process cannot see a `.env` edited after it booted.
 
 ## Project layout
 
+The two big files are split into numbered modules, so the directory listing is
+the table of contents and the number tells you where a file sits in the
+dependency order. **Layer N may import from 1..N, never from N+1.**
+
 ```
-server.ts              Express API, auth, security middleware, model calls
-src/App.tsx            Main UI
-src/components/        AuthGate (login/signup)
-src/services/          Front-end API client
-src/constants.ts       Audit system prompt and response schema
-src/utils/             Report export
+server.ts                 35 lines: build the app, listen
+
+src/server/               THE BACK END  - see src/server/README.md
+  01-config/              settings, limits, model names and prices
+  02-observability/       the SIEM event log
+  03-security/            reputation, SSRF, allowlists, honeypots, breaker
+  04-http/                request identity, guards, rate limit, headers, CORS
+  05-auth/                who you are, and what you may do
+  06-ai/                  model ladder, budgets, error classification, audit
+  07-routes/              one file per endpoint
+  08-app/                 assembly, banner, listen
+
+src/App.tsx               346 lines: composition only
+
+src/client/               THE FRONT END - see src/client/README.md
+  01-config/              what the server says this caller may do
+  02-session/             who is signed in
+  03-files/               uploads, and the filter that blocks secrets
+  04-audit/               editor state, running audits, cost preview
+  05-history/             past reports, grouped into sessions
+  06-tools/               URL scan and CLI runner
+  07-screens/             full-page states
+  08-components/          the panels
+
+src/constants.ts          Audit system prompt and response schema
+src/lib/estimate.ts       Token and cost maths - shared by server AND UI
+src/types.ts              Shared type definitions
+src/services/             Front-end API client
+src/components/           AuthGate (login/signup)
+src/utils/                Report export
 ```
+
+Each README maps **"I want to change X"** to the file that owns X. Every module
+opens with what it does, why it exists, and when you would edit it - and where a
+file exists because of a specific bug, the header describes that bug.
 
 ## Scripts
 
