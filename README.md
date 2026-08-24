@@ -1,16 +1,16 @@
 # Sentinel
 
-AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report — severity, affected code, remediation steps, and an exportable management summary.
+AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report - severity, affected code, remediation steps, and an exportable management summary.
 
 Built with React + Vite on the front end and an Express server that talks to Qwen or Claude, with Supabase handling authentication.
 
 ## Features
 
-- **Payload audit** — paste source, IaC, configs, or logs; or upload whole folders (junk files filtered automatically)
-- **URL scan** — fetches a page's HTML and inline/external JavaScript for analysis, with SSRF protections
-- **CLI runner** *(opt-in)* — runs allowlisted security scanners such as `npm audit`, `semgrep`, and `trivy`
-- **Audit history** — recent reports kept in the browser, exportable
-- **Built-in defenses** — IP reputation and auto-blocking, honeypot paths, rate limiting, a circuit breaker for API degradation, and a structured SIEM event feed
+- **Payload audit** - paste source, IaC, configs, or logs; or upload whole folders (junk files filtered automatically)
+- **URL scan** - fetches a page's HTML and inline/external JavaScript for analysis, with SSRF protections
+- **CLI runner** *(opt-in)* - runs allowlisted security scanners such as `npm audit`, `semgrep`, and `trivy`
+- **Audit history** - recent reports kept in the browser, exportable
+- **Built-in defenses** - IP reputation and auto-blocking, honeypot paths, rate limiting, a circuit breaker for API degradation, and a structured SIEM event feed
 
 ## Requirements
 
@@ -27,17 +27,17 @@ npm install
 cp .env.example .env
 ```
 
-Fill in `.env` — every variable is documented in `.env.example`. The five required ones:
+Fill in `.env` - every variable is documented in `.env.example`. The five required ones:
 
 | Variable | Where to find it |
 | --- | --- |
-| `SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
+| `SUPABASE_URL` | Supabase -> Project Settings -> API -> Project URL |
 | `VITE_SUPABASE_URL` | The same Project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Same page → Secret key (server only) |
-| `VITE_SUPABASE_ANON_KEY` | Same page → Publishable key |
-| `QWEN_API_KEY` | Model Studio console → API Key (or `ANTHROPIC_API_KEY` if using Claude) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Same page -> Secret key (server only) |
+| `VITE_SUPABASE_ANON_KEY` | Same page -> Publishable key |
+| `QWEN_API_KEY` | Model Studio console -> API Key (or `ANTHROPIC_API_KEY` if using Claude) |
 
-Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant privileged access — an account must also be on this allowlist.
+Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant privileged access - an account must also be on this allowlist.
 
 The server refuses to start if a required variable is missing, and tells you which.
 
@@ -46,15 +46,15 @@ The server refuses to start if a required variable is missing, and tells you whi
 Sentinel can run audits through **Claude** (Anthropic) or **Qwen** (Alibaba Model Studio), selected with one variable:
 
 ```
-AI_PROVIDER=qwen        # default — needs QWEN_API_KEY
+AI_PROVIDER=qwen        # default - needs QWEN_API_KEY
 AI_PROVIDER=anthropic   # needs ANTHROPIC_API_KEY
 ```
 
-At least one provider key is required. The ladder below can span both, so a key you are not using as primary is still worth setting. The audit is a single structured-output call, so switching providers changes no application behaviour — the report format, the security middleware, and the demo budget all work the same either way.
+At least one provider key is required. The ladder below can span both, so a key you are not using as primary is still worth setting. The audit is a single structured-output call, so switching providers changes no application behaviour - the report format, the security middleware, and the demo budget all work the same either way.
 
-**Why Qwen:** it's roughly 5–10× cheaper per audit than Claude and new Model Studio accounts get a one-time free token allowance, so it's the cheaper way to keep a public demo running. Qwen is reached through its OpenAI-compatible endpoint, which supports the forced function call the audit depends on.
+**Why Qwen:** it's roughly 5-10x cheaper per audit than Claude and new Model Studio accounts get a one-time free token allowance, so it's the cheaper way to keep a public demo running. Qwen is reached through its OpenAI-compatible endpoint, which supports the forced function call the audit depends on.
 
-**Pick the region deliberately.** `QWEN_BASE_URL` must match the region your API key belongs to, or a valid key still fails to authenticate. Model names follow from it automatically — the US region requires `-us` suffixed models, and that is derived from the URL rather than being another thing to configure.
+**Pick the region deliberately.** `QWEN_BASE_URL` must match the region your API key belongs to, or a valid key still fails to authenticate. Model names follow from it automatically - the US region requires `-us` suffixed models, and that is derived from the URL rather than being another thing to configure.
 
 | Region | `QWEN_BASE_URL` | Notes |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ At least one provider key is required. The ladder below can span both, so a key 
 
 ### The model ladder
 
-Operator audits pick the cheapest model that suits the payload. Capability requirements do not scale linearly with input — a 2 KB file and a 20 KB file are both small next to a 200 KB one — so tiers are spaced by **orders of magnitude**:
+Operator audits pick the cheapest model that suits the payload. Capability requirements do not scale linearly with input - a 2 KB file and a 20 KB file are both small next to a 200 KB one - so tiers are spaced by **orders of magnitude**:
 
 ```
 tier = floor(log10(chars / LADDER_BASE_CHARS))
@@ -78,7 +78,7 @@ With the defaults (`MODEL_LADDER=qwen-flash,qwen-plus`, `LADDER_BASE_CHARS=2000`
 | under 20,000 chars | `qwen-flash` |
 | over 20,000 chars | `qwen-plus` |
 
-**The ladder is Qwen-only by default.** Claude Opus is roughly 100× `qwen-flash`'s input rate and 60× its output rate, so a single large file on Opus costs more than auditing an entire repo on Qwen. Append `claude-opus-4-6` to `MODEL_LADDER` (and set `ANTHROPIC_API_KEY`) only if a payload genuinely warrants it.
+**The ladder is Qwen-only by default.** Claude Opus is roughly 100x `qwen-flash`'s input rate and 60x its output rate, so a single large file on Opus costs more than auditing an entire repo on Qwen. Append `claude-opus-4-6` to `MODEL_LADDER` (and set `ANTHROPIC_API_KEY`) only if a payload genuinely warrants it.
 
 The cheap tier deliberately handles the *smallest* files, which is counterintuitive but correct: every audit emits a full report, so output tokens are near-fixed per call regardless of input size. Total cost is therefore driven by **number of calls**, and small files are the majority of them. Putting the expensive model on small files would put it on most of your bill.
 
@@ -100,13 +100,13 @@ Public demo traffic ignores the ladder and is pinned to `PUBLIC_MODEL`: its budg
 
 ### Who can see cost
 
-Model names, token rates, budgets, and spend are **served only to accounts on `ALLOWED_OPERATORS`**. Everyone else — including signed-in non-operators — gets a plain file count with no pricing anywhere in the UI, and no cost headers on audit responses. Operating detail is not something a public demo should publish.
+Model names, token rates, budgets, and spend are **served only to accounts on `ALLOWED_OPERATORS`**. Everyone else - including signed-in non-operators - gets a plain file count with no pricing anywhere in the UI, and no cost headers on audit responses. Operating detail is not something a public demo should publish.
 
 Override individual models with `PUBLIC_MODEL` / `AUDIT_MODEL` if you want something other than the ladder's choice.
 
 ## Public demo mode
 
-To let people try Sentinel without creating an account — a portfolio link, or sending it to someone before an interview — set:
+To let people try Sentinel without creating an account - a portfolio link, or sending it to someone before an interview - set:
 
 ```
 PUBLIC_DEMO=true
@@ -123,19 +123,19 @@ Public traffic spends real money on every request, so it is bounded by a daily d
 | `PUBLIC_DAILY_BUDGET_USD` | `1.00` | Hard ceiling on anonymous spend per day |
 | `PUBLIC_MAX_PAYLOAD` | `50000` | Characters accepted per audit (~4 chars per token) |
 | `PUBLIC_MAX_TOKENS` | `4000` | Cap on response length |
-| `PUBLIC_MODEL` | `qwen-flash` | Model for public traffic — the cheapest tier |
+| `PUBLIC_MODEL` | `qwen-flash` | Model for public traffic - the cheapest tier |
 
-At the defaults a single audit costs roughly $0.01–$0.03, so $1.00 covers somewhere around 30–100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and the model ladder.
+At the defaults a single audit costs roughly $0.01-$0.03, so $1.00 covers somewhere around 30-100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and the model ladder.
 
 When the budget runs out, visitors get a clear "try again tomorrow" message rather than an error, and the exhaustion is recorded in the SIEM feed.
 
 ## Running
 
 ```bash
-# Development — hot reload
+# Development - hot reload
 npm run dev
 
-# Production — serves the prebuilt bundle
+# Production - serves the prebuilt bundle
 npm run build
 npm start
 ```
@@ -146,14 +146,14 @@ Create your account through the app's signup screen, then confirm the same email
 
 ## Deploying
 
-Sentinel is a long-running Express process, so it needs a host that supports one — Railway, Render, Fly.io, or any VPS. It does not fit serverless platforms like Vercel without rework, because the rate limiter, IP blocklist, and SIEM feed all keep state in memory.
+Sentinel is a long-running Express process, so it needs a host that supports one - Railway, Render, Fly.io, or any VPS. It does not fit serverless platforms like Vercel without rework, because the rate limiter, IP blocklist, and SIEM feed all keep state in memory.
 
 For any deployment:
 
 1. Build command: `npm install && npm run build`
 2. Start command: `npm start`
 3. Set every required variable from `.env.example` in the host's environment settings
-4. Set `NODE_ENV=production` — this serves the built bundle and tightens the Content-Security-Policy
+4. Set `NODE_ENV=production` - this serves the built bundle and tightens the Content-Security-Policy
 5. Set `ALLOWED_ORIGIN` to your public URL so CORS accepts it
 6. Set `TRUST_PROXY_HOPS` to the number of proxies in front of the app (most platforms: `1`)
 
@@ -163,11 +163,11 @@ To share a local instance without deploying, a tunnel works well:
 cloudflared tunnel --url http://localhost:3000
 ```
 
-The tunnel counts as a proxy hop, so set `TRUST_PROXY_HOPS=1` while using one, and back to `0` when serving localhost directly. Add the printed `https://….trycloudflare.com` origin to `ALLOWED_ORIGIN` so CORS accepts it.
+The tunnel counts as a proxy hop, so set `TRUST_PROXY_HOPS=1` while using one, and back to `0` when serving localhost directly. Add the printed `https://....trycloudflare.com` origin to `ALLOWED_ORIGIN` so CORS accepts it.
 
 ## Showing this to someone
 
-Sentinel runs locally rather than as a hosted service — deliberately, since it
+Sentinel runs locally rather than as a hosted service - deliberately, since it
 holds provider credentials, can execute commands on its host, and fetches
 arbitrary URLs. See **[docs/DEMO-ACCESS.md](docs/DEMO-ACCESS.md)** for the demo
 profile (public audits, execution disabled, budgets capped) and the three access
@@ -176,7 +176,7 @@ routes: screen share, a temporary tunnelled URL, or source review.
 ## Troubleshooting
 
 **An audit that fails now says why.** Signed-in operators get the provider's
-actual reason and a request ID in the UI — a rejected key, a region mismatch, an
+actual reason and a request ID in the UI - a rejected key, a region mismatch, an
 unrecognised model name, a content-filter refusal, exhausted quota, a truncated
 report, or an unreachable provider each read differently. Anonymous demo
 visitors still get a generic message, since they can change none of those
@@ -190,8 +190,8 @@ npm run doctor
 
 It reports which variables the server actually sees (keys masked), then makes
 **two** kinds of real provider call: a trivial forced function call that proves
-the key, the region, and the endpoint; and then the actual audit request — real
-system prompt, real nested response schema, real `AUDIT_MAX_TOKENS` — once for
+the key, the region, and the endpoint; and then the actual audit request - real
+system prompt, real nested response schema, real `AUDIT_MAX_TOKENS` - once for
 **every tier in the ladder**. The ladder picks by payload size, so a project of
 small files can pass for weeks on `qwen-flash` and fail the first time someone
 audits a 20 KB file on `qwen-plus`, a tier nothing had ever exercised. The second call matters because the first one passing
@@ -204,7 +204,7 @@ tool schema, or accepts it and answers in prose anyway, the server retries the
 same model in plain JSON mode and parses the report from the response. The audit
 succeeds on the fallback path; `X-Audit-Path: json` on the response and a line in
 the server log say it happened. Key, model-name, quota, and network failures are
-never retried — asking differently cannot fix those.
+never retried - asking differently cannot fix those.
 
 ### "Nothing I change takes effect"
 
@@ -221,7 +221,7 @@ lsof -ti tcp:3000 | xargs kill -9      # macOS / Linux
 npm start
 ```
 
-The giveaway in the logs is a provider or model you no longer have configured —
+The giveaway in the logs is a provider or model you no longer have configured -
 an old process cannot see a `.env` edited after it booted.
 
 **You edited `.env.example` instead of `.env`.** Only `.env` is read.
@@ -237,7 +237,7 @@ an old process cannot see a `.env` edited after it booted.
 ## Project layout
 
 ```
-server.ts              Express API, auth, security middleware, Claude calls
+server.ts              Express API, auth, security middleware, model calls
 src/App.tsx            Main UI
 src/components/        AuthGate (login/signup)
 src/services/          Front-end API client
@@ -253,5 +253,5 @@ src/utils/             Report export
 | `npm run build` | Production bundle into `dist/` |
 | `npm start` | Serves the built bundle |
 | `npm run lint` | Type-check (`tsc --noEmit`) |
-| `npm run check` | Type-check and build — run before pushing |
+| `npm run check` | Type-check and build - run before pushing |
 | `npm run doctor` | Preflight: verify `.env` and reach the AI provider |

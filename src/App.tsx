@@ -88,7 +88,7 @@ export default function App() {
   const [skippedCount, setSkippedCount] = useState(0);
   const [showFileList, setShowFileList] = useState(true);
 
-  // Real spend this run, accumulated from what each call reported — the batch
+  // Real spend this run, accumulated from what each call reported - the batch
   // budget is enforced against this, not against estimates.
   const [spentUsd, setSpentUsd] = useState(0);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
@@ -222,7 +222,7 @@ export default function App() {
   const [isDevMode, setIsDevMode] = useState(false);
 
   // Cosmetic UI toggle only. Anything checked in the browser is public, so this
-  // must never gate data or privileged actions — those are enforced server-side.
+  // must never gate data or privileged actions - those are enforced server-side.
   const handleShieldClick = () => {
     setIsDevMode((d) => !d);
   };
@@ -252,13 +252,13 @@ export default function App() {
    * content check catches the rest: binary files contain NUL bytes and a high
    * proportion of non-printable characters, which no source file does.
    *
-   * This matters beyond cosmetics — binary bytes read as text become invalid
+   * This matters beyond cosmetics - binary bytes read as text become invalid
    * sequences that the provider can reject outright, so an unfiltered file
    * takes the whole audit down with it.
    */
   const looksBinary = (text: string) => {
     const sample = text.slice(0, 2000);
-    if (sample.includes('\u0000')) return true; // NUL — never in source text
+    if (sample.includes('\u0000')) return true; // NUL - never in source text
     if (sample.length === 0) return false;
     // Count control characters other than tab, newline, carriage return.
     let odd = 0;
@@ -385,7 +385,7 @@ export default function App() {
    * Audit every file that has not been audited yet, one at a time.
    *
    * Sequential rather than parallel: the server rate-limits audits, and a
-   * batch has to stop the moment it would cross the budget — which is only
+   * batch has to stop the moment it would cross the budget - which is only
    * knowable after each call reports what it actually cost. Estimates decide
    * whether to start a file; real spend decides whether to continue.
    */
@@ -464,7 +464,7 @@ export default function App() {
   };
 
   // Without the client-side Supabase config there is nothing to render, and
-  // failing silently costs more time than any other error here — the variables
+  // failing silently costs more time than any other error here - the variables
   // are baked in at build time, so this needs a rebuild, not a restart.
   if (!supabaseConfigured) {
     return (
@@ -476,7 +476,7 @@ export default function App() {
           <p className="text-xs text-zinc-400 font-mono leading-relaxed mb-3">
             This build has no <code className="text-zinc-200">VITE_SUPABASE_URL</code> or{' '}
             <code className="text-zinc-200">VITE_SUPABASE_ANON_KEY</code>. They are inlined
-            when the bundle is built, so setting them now is not enough — the app has to be
+            when the bundle is built, so setting them now is not enough - the app has to be
             rebuilt.
           </p>
           <pre className="text-[11px] font-mono bg-zinc-950 border border-zinc-800 rounded p-3 text-zinc-400 overflow-x-auto">
@@ -501,7 +501,7 @@ npm start`}
   }
 
   // In demo mode anyone can run an audit, so login is offered rather than
-  // required — a visitor should reach the tool without creating an account.
+  // required - a visitor should reach the tool without creating an account.
   const needsLogin = !session && (!config.publicDemo || showLogin);
   if (needsLogin) {
     return (
@@ -523,7 +523,7 @@ npm start`}
   const runBudget = config.runBudgetUsd ?? Infinity;
 
   // What auditing the not-yet-audited files would cost, and how much of that
-  // fits the run budget — shown before spending anything.
+  // fits the run budget - shown before spending anything.
   const pending = files.filter((f) => f.status !== 'done' && !isOversized(f));
   const oversized = files.filter(isOversized);
   const pendingTokens = pending.reduce((n, f) => n + estimateInputTokens(f.content.length), 0);
@@ -619,7 +619,7 @@ npm start`}
           <div className="max-w-7xl mx-auto px-4 py-2 flex items-center gap-2 text-[11px] font-mono text-emerald-500/90">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Public demo — run an audit with no account. Payloads up to{' '}
+              Public demo - run an audit with no account. Payloads up to{' '}
               {config.maxPayload.toLocaleString()} characters, subject to a daily limit.
             </span>
           </div>
@@ -636,7 +636,7 @@ npm start`}
                 </h3>
                 <button onClick={() => setIsDevMode(false)} className="text-zinc-500 hover:text-zinc-300 text-xs font-mono">[CLOSE]</button>
               </div>
-              <p className="text-zinc-400 text-xs mb-3">AI logic is secured on the backend — prompt exposure prevented.</p>
+              <p className="text-zinc-400 text-xs mb-3">AI logic is secured on the backend - prompt exposure prevented.</p>
               <div className="flex gap-2">
                 <button onClick={() => setInputCode(p => p + '\n// [DEV-INJECT]: Bypass standard validation check\n')}
                   className="px-3 py-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded font-mono text-xs transition-colors">
@@ -690,11 +690,11 @@ npm start`}
                     title={affordable === 0
                       ? `The ${formatUsd(runBudget)} run budget is used up`
                       : showCost
-                        ? `Audit ${affordable} file${affordable === 1 ? '' : 's'} — about ${formatUsd(pendingCost)}`
+                        ? `Audit ${affordable} file${affordable === 1 ? '' : 's'} - about ${formatUsd(pendingCost)}`
                         : `Audit ${affordable} file${affordable === 1 ? '' : 's'}`}
                     className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:hover:bg-zinc-800 text-zinc-200 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700">
                     {isBatchRunning
-                      ? <><Loader2 className="w-4 h-4 animate-spin" />{pending.length - affordable >= 0 ? 'Auditing…' : ''}</>
+                      ? <><Loader2 className="w-4 h-4 animate-spin" />{pending.length - affordable >= 0 ? 'Auditing...' : ''}</>
                       : <><Files className="w-4 h-4" />Audit all ({affordable})</>}
                   </button>
                 )}
@@ -721,12 +721,12 @@ npm start`}
                   {isFetchingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}Fetch
                 </button>
               </div>
-              <p className="text-[11px] font-mono text-zinc-600">Fetches public HTML + JavaScript. Read-only — like View Source.</p>
+              <p className="text-[11px] font-mono text-zinc-600">Fetches public HTML + JavaScript. Read-only - like View Source.</p>
               {showSourcePrompt && urlFetchResult && (
                 <div className="flex flex-col gap-3 p-4 rounded-lg border border-zinc-700 bg-zinc-900/70">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-sm font-mono text-zinc-200 font-semibold">URL fetched — {urlFetchResult.scriptCount} script(s) found</p>
+                      <p className="text-sm font-mono text-zinc-200 font-semibold">URL fetched - {urlFetchResult.scriptCount} script(s) found</p>
                       <p className="text-xs font-mono text-zinc-500 mt-1">Want to include source code for a deeper backend analysis?</p>
                     </div>
                     <button onClick={() => setShowSourcePrompt(false)} className="text-zinc-600 hover:text-zinc-400"><X className="w-4 h-4" /></button>
@@ -762,7 +762,7 @@ npm start`}
                       {files.filter((f) => f.status === 'done').length} audited
                     </span>
                     {skippedCount > 0 && (
-                      <span className="text-zinc-600">· {skippedCount} skipped</span>
+                      <span className="text-zinc-600">- {skippedCount} skipped</span>
                     )}
                   </span>
                 </button>
@@ -771,7 +771,7 @@ npm start`}
                 <div className="px-3 py-2 border-t border-zinc-800 bg-zinc-950/50 flex items-center gap-x-4 gap-y-1 flex-wrap text-[10px] font-mono">
                   <span className="text-zinc-500">
                     {pending.length} pending
-                    {showCost && <> · ~{formatTokens(pendingTokens)} tokens in</>}
+                    {showCost && <> | ~{formatTokens(pendingTokens)} tokens in</>}
                   </span>
                   {showCost && (
                     <>
@@ -782,7 +782,7 @@ npm start`}
                         spent <span className="text-zinc-300">{formatUsd(spentUsd)}</span> of {formatUsd(runBudget)}
                       </span>
                       <span className="text-zinc-600 ml-auto" title="Model ladder picks the cheapest tier that suits each file">
-                        {config.ladder?.map((t) => t.model).join(' → ') ?? config.model}
+                        {config.ladder?.map((t) => t.model).join(' -> ') ?? config.model}
                       </span>
                     </>
                   )}
@@ -829,9 +829,9 @@ npm start`}
                             isOversized(f) ? 'text-red-400/70 line-through'
                             : f.path === activePath ? 'text-zinc-200' : 'text-zinc-400'}`}
                           title={isOversized(f)
-                            ? `${f.path} — ${f.content.length.toLocaleString()} chars, over the ${config.maxPayload.toLocaleString()} limit`
+                            ? `${f.path} - ${f.content.length.toLocaleString()} chars, over the ${config.maxPayload.toLocaleString()} limit`
                             : showCost
-                              ? `${f.path} — ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, maxOut, rate))}`
+                              ? `${f.path} - ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, maxOut, rate))}`
                               : f.path}>
                           {f.path}
                         </span>
@@ -875,7 +875,7 @@ npm start`}
   {inputCode && (
     <div className={`text-right font-mono text-[10px] absolute bottom-2 right-2 ${inputCode.length > config.maxPayload * 0.8 ? 'text-red-400' : inputCode.length > config.maxPayload * 0.5 ? 'text-amber-400' : 'text-zinc-600'}`}>
       {inputCode.length.toLocaleString()} / {config.maxPayload.toLocaleString()} chars
-      {inputCode.length > config.maxPayload * 0.8 && <span className="ml-2 text-red-400">⚠ Near limit — consider removing large files</span>}
+      {inputCode.length > config.maxPayload * 0.8 && <span className="ml-2 text-red-400">! Near limit - consider removing large files</span>}
     </div>
   )}
 </div>
@@ -941,7 +941,7 @@ npm start`}
               {rightView === 'history' && history.length > 0 && (
                 <>
                   <button onClick={startNewSession}
-                    title="Start a new session — later audits are grouped separately"
+                    title="Start a new session - later audits are grouped separately"
                     className="flex items-center gap-1.5 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 font-mono text-xs rounded border border-zinc-700 transition-colors">
                     <RotateCcw className="w-3.5 h-3.5" />New session
                   </button>
@@ -976,7 +976,7 @@ npm start`}
                             {isCurrent ? 'Current session' : 'Earlier session'}
                           </span>
                           <span className="text-[10px] font-mono text-zinc-600">
-                            · {entries.length} audit{entries.length === 1 ? '' : 's'} · {findings} finding{findings === 1 ? '' : 's'}
+                            | {entries.length} audit{entries.length === 1 ? '' : 's'} | {findings} finding{findings === 1 ? '' : 's'}
                           </span>
                           <div className="flex-1 h-px bg-zinc-800" />
                         </div>

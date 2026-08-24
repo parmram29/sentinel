@@ -7,7 +7,7 @@
  *
  *   1. a trivial forced function call, which proves the key, the region, and
  *      the endpoint; and
- *   2. the actual audit request — the real system prompt, the real nested
+ *   2. the actual audit request - the real system prompt, the real nested
  *      response schema, the real AUDIT_MAX_TOKENS, against the model the
  *      ladder would pick.
  *
@@ -24,15 +24,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 
-const ok = (m: string) => console.log(`  \x1b[32m✓\x1b[0m ${m}`);
-const bad = (m: string) => console.log(`  \x1b[31m✗\x1b[0m ${m}`);
-const warn = (m: string) => console.log(`  \x1b[33m•\x1b[0m ${m}`);
+const ok = (m: string) => console.log(`  \x1b[32m[ok]\x1b[0m ${m}`);
+const bad = (m: string) => console.log(`  \x1b[31m[!!]\x1b[0m ${m}`);
+const warn = (m: string) => console.log(`  \x1b[33m*\x1b[0m ${m}`);
 const head = (m: string) => console.log(`\n\x1b[1m${m}\x1b[0m`);
 
 /** Enough of a key to identify it, never enough to use it. */
 function mask(v: string): string {
   if (v.length <= 12) return "*".repeat(v.length);
-  return `${v.slice(0, 6)}…${v.slice(-4)}`;
+  return `${v.slice(0, 6)}...${v.slice(-4)}`;
 }
 
 let failures = 0;
@@ -46,12 +46,12 @@ head("Environment");
 
 const provider = process.env.AI_PROVIDER ?? "anthropic";
 if (!["anthropic", "qwen"].includes(provider))
-  fail(`AI_PROVIDER is "${provider}" — must be "anthropic" or "qwen"`);
+  fail(`AI_PROVIDER is "${provider}" - must be "anthropic" or "qwen"`);
 else ok(`AI_PROVIDER            ${provider}`);
 
 for (const key of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
   const v = process.env[key];
-  if (!v) fail(`${key.padEnd(21)} missing — the server will not start`);
+  if (!v) fail(`${key.padEnd(21)} missing - the server will not start`);
   else ok(`${key.padEnd(21)} ${key.includes("KEY") ? mask(v) : v}`);
 }
 
@@ -59,7 +59,7 @@ const providerKeyName =
   provider === "qwen" ? "QWEN_API_KEY" : "ANTHROPIC_API_KEY";
 const providerKey = process.env[providerKeyName];
 if (!providerKey)
-  fail(`${providerKeyName.padEnd(21)} missing — required for AI_PROVIDER=${provider}`);
+  fail(`${providerKeyName.padEnd(21)} missing - required for AI_PROVIDER=${provider}`);
 else ok(`${providerKeyName.padEnd(21)} ${mask(providerKey)}`);
 
 const operators = (process.env.ALLOWED_OPERATORS ?? "")
@@ -70,10 +70,10 @@ const publicDemo = process.env.PUBLIC_DEMO === "true";
 
 if (operators.length) ok(`ALLOWED_OPERATORS     ${operators.join(", ")}`);
 else if (publicDemo)
-  warn("ALLOWED_OPERATORS     empty — anyone can use the demo, nobody gets operator access");
+  warn("ALLOWED_OPERATORS     empty - anyone can use the demo, nobody gets operator access");
 else
   fail(
-    "ALLOWED_OPERATORS     empty and PUBLIC_DEMO is off — every request will be denied",
+    "ALLOWED_OPERATORS     empty and PUBLIC_DEMO is off - every request will be denied",
   );
 
 ok(`PUBLIC_DEMO           ${publicDemo ? "on" : "off (login required)"}`);
@@ -129,7 +129,7 @@ function qwenModels() {
     .map((m) => (suffix && !m.endsWith(suffix) ? `${m}${suffix}` : m));
   // Every tier gets tested, not just the first. The ladder picks by payload
   // size, so a repo of small files can pass for weeks on qwen-flash and then
-  // fail the first time someone audits a 20 KB file on qwen-plus — a tier that
+  // fail the first time someone audits a 20 KB file on qwen-plus - a tier that
   // had never once been exercised.
   const audit = process.env.AUDIT_MODEL ? [process.env.AUDIT_MODEL] : ladder;
   return { baseURL, region, demo, audit: audit.length ? audit : [demo] };
@@ -143,7 +143,7 @@ async function checkQwen(apiKey: string) {
   console.log(
     `  audit ladder  ${audit.join(" -> ")}  (max_tokens ${MAX_TOKENS.toLocaleString()})`,
   );
-  console.log(`  calling ${baseURL} …`);
+  console.log(`  calling ${baseURL} ...`);
 
   const client = new OpenAI({ apiKey, baseURL });
 
@@ -168,7 +168,7 @@ async function checkQwen(apiKey: string) {
   const call = resp.choices[0]?.message?.tool_calls?.[0];
   if (!call) throw new Error("Model replied but returned no tool call.");
   JSON.parse((call as any).function.arguments);
-  ok(`reachable — forced function call succeeded in ${Date.now() - t0}ms`);
+  ok(`reachable - forced function call succeeded in ${Date.now() - t0}ms`);
 
   for (const tier of audit) {
     // 2. The real audit request, once per ladder tier.
@@ -195,7 +195,7 @@ async function checkQwen(apiKey: string) {
       });
       if (real.choices[0]?.finish_reason === "length")
         throw new Error(
-          `report truncated at ${MAX_TOKENS} tokens — lower AUDIT_MAX_TOKENS is not the fix here, raise it`,
+          `report truncated at ${MAX_TOKENS} tokens - lower AUDIT_MAX_TOKENS is not the fix here, raise it`,
         );
       const rc = real.choices[0]?.message?.tool_calls?.[0];
       if (!rc) throw new Error("no tool call returned for the real audit schema");
@@ -206,7 +206,7 @@ async function checkQwen(apiKey: string) {
       );
     } catch (err: any) {
       warn(`${tier}: real audit request failed: ${err?.error?.message ?? err?.message ?? err}`);
-      console.log("      falling back to JSON mode, the same way the server does …");
+      console.log("      falling back to JSON mode, the same way the server does ...");
       const j = await client.chat.completions.create({
         model: tier,
         max_tokens: MAX_TOKENS,
@@ -217,7 +217,7 @@ async function checkQwen(apiKey: string) {
         ],
       });
       JSON.parse(j.choices[0]?.message?.content ?? "");
-      ok(`${tier}: JSON fallback succeeded — audits will work, on the degraded path`);
+      ok(`${tier}: JSON fallback succeeded - audits will work, on the degraded path`);
       warn(
         `${tier} does not accept the audit's forced function call; every audit will use the fallback.`,
       );
@@ -231,7 +231,7 @@ async function checkAnthropic(apiKey: string) {
   const audit = process.env.AUDIT_MODEL ?? model;
   console.log(`  demo model    ${model}`);
   console.log(`  audit model   ${audit}  (max_tokens ${MAX_TOKENS.toLocaleString()})`);
-  console.log(`  calling api.anthropic.com …`);
+  console.log(`  calling api.anthropic.com ...`);
 
   const client = new Anthropic({ apiKey });
   const t0 = Date.now();
@@ -250,7 +250,7 @@ async function checkAnthropic(apiKey: string) {
   });
   if (!resp.content.some((b) => b.type === "tool_use"))
     throw new Error("Model replied but returned no tool call.");
-  ok(`reachable — forced function call succeeded in ${Date.now() - t0}ms`);
+  ok(`reachable - forced function call succeeded in ${Date.now() - t0}ms`);
 
   const t1 = Date.now();
   const real = await client.messages.create({
@@ -302,7 +302,7 @@ function explain(err: any): string[] {
 
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|Connection error|fetch failed/i.test(msg))
     return [
-      "Could not reach the provider at all — a network or DNS problem, not a key problem.",
+      "Could not reach the provider at all - a network or DNS problem, not a key problem.",
       "Check connectivity, and any VPN or proxy.",
     ];
 
@@ -320,12 +320,12 @@ function explain(err: any): string[] {
       "Try a different model via PUBLIC_MODEL.",
     ];
 
-  return ["Unrecognised error — the raw message above is the best clue."];
+  return ["Unrecognised error - the raw message above is the best clue."];
 }
 
 async function main() {
   if (!providerKey) {
-    bad(`skipped — ${providerKeyName} is not set`);
+    bad(`skipped - ${providerKeyName} is not set`);
   } else {
     try {
       if (provider === "qwen") await checkQwen(providerKey);
@@ -341,7 +341,7 @@ async function main() {
 
   head("Result");
   if (failures === 0) {
-    ok("Everything checks out — start the server with: npm start");
+    ok("Everything checks out - start the server with: npm start");
     process.exit(0);
   }
   bad(`${failures} problem${failures === 1 ? "" : "s"} above. Fix in .env, then re-run: npm run doctor`);

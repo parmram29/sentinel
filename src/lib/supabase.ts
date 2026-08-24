@@ -7,7 +7,7 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
  * Whether the client half of the config is present.
  *
  * VITE_ variables are inlined at *build* time, not read at runtime, so a
- * bundle built without them cannot be fixed by setting them and restarting —
+ * bundle built without them cannot be fixed by setting them and restarting -
  * it has to be rebuilt. Calling createClient without them throws during module
  * evaluation, which leaves a blank page and an error only visible in the
  * console. Flag it instead so the app can explain what to do.

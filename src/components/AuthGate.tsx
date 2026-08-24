@@ -38,7 +38,7 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
         setError(error.message);
       } else {
         setMessage(
-          "Account created. Access also requires your email to be on the operator allowlist — contact the instance owner.",
+          "Account created. Access also requires your email to be on the operator allowlist - contact the instance owner.",
         );
         setMode("login");
       }
@@ -88,7 +88,7 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded font-mono text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50"
-                placeholder="••••••••"
+                placeholder="********"
               />
             </div>
 
@@ -136,12 +136,12 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
             onClick={onCancel}
             className="w-full mt-4 text-[11px] font-mono text-zinc-500 hover:text-zinc-300 transition-colors"
           >
-            ← Back to the demo
+            {"<- Back to the demo"}
           </button>
         )}
 
         <p className="text-center text-[10px] font-mono text-zinc-600 mt-4">
-          Secured by Supabase Auth · Sentinel Lite
+          Secured by Supabase Auth | Sentinel Lite
         </p>
       </div>
     </div>

@@ -15,7 +15,7 @@ import { actualCost, estimateCost } from "./src/lib/estimate.js";
 const execFileAsync = promisify(execFile);
 
 // ============================================================
-// AI PROVIDER — Anthropic (Claude) or Qwen (Alibaba Model Studio)
+// AI PROVIDER - Anthropic (Claude) or Qwen (Alibaba Model Studio)
 // ============================================================
 // The audit is one structured-output call, so the provider is swappable. Qwen
 // is reached through its OpenAI-compatible endpoint, which supports the forced
@@ -34,7 +34,7 @@ function providerFor(model: string): "qwen" | "anthropic" {
 }
 
 // ============================================================
-// ENVIRONMENT VALIDATION — fail fast with a clear message
+// ENVIRONMENT VALIDATION - fail fast with a clear message
 // ============================================================
 // The model ladder can span both providers, so what is actually required is
 // one usable key. Tiers whose provider has no key are dropped from the ladder
@@ -60,7 +60,7 @@ if (!hasQwenKey && !hasAnthropicKey) {
 }
 
 // ============================================================
-// SUPABASE ADMIN CLIENT — JWT verification
+// SUPABASE ADMIN CLIENT - JWT verification
 // ============================================================
 const supabaseAdmin = createClient(
   process.env.SUPABASE_URL!,
@@ -68,7 +68,7 @@ const supabaseAdmin = createClient(
 );
 
 // ============================================================
-// SIEM — STRUCTURED SECURITY EVENT LOGGER
+// SIEM - STRUCTURED SECURITY EVENT LOGGER
 // ============================================================
 type Severity = "INFO" | "WARN" | "HIGH" | "CRITICAL";
 
@@ -82,7 +82,7 @@ interface SecurityEvent {
 }
 
 // SCALE (5k users): an in-memory ring buffer is a single-instance debug aid,
-// not an audit trail — it is lost on restart and invisible to other instances.
+// not an audit trail - it is lost on restart and invisible to other instances.
 // Ship to a real sink (Loki, CloudWatch, Datadog) and keep this only as a
 // local tail. See docs/COST-MODEL.md.
 const eventLog: SecurityEvent[] = [];
@@ -109,7 +109,7 @@ function siem(
     severity === "CRITICAL"
       ? "🚨"
       : severity === "HIGH"
-        ? "⚠️"
+        ? "!"
         : severity === "WARN"
           ? "⚡"
           : "ℹ️";
@@ -157,7 +157,7 @@ function isBlocked(ip: string): boolean {
 }
 
 // ============================================================
-// CROWDSEC — Crowd-sourced IP threat intelligence
+// CROWDSEC - Crowd-sourced IP threat intelligence
 // ============================================================
 const crowdSecCache = new Map<string, { blocked: boolean; at: number }>();
 const CROWDSEC_CACHE_TTL = 60 * 60 * 1_000;
@@ -190,7 +190,7 @@ async function crowdSecCheck(ip: string, rid: string): Promise<boolean> {
     return blocked;
   } catch (err: any) {
     // Fails open by design (a threat-intel outage must not take the app down),
-    // but never silently — an unlogged disabled control is an invisible one.
+    // but never silently - an unlogged disabled control is an invisible one.
     siem("WARN", "CROWDSEC_UNAVAILABLE", ip, rid, { error: err?.message });
     return false;
   }
@@ -217,7 +217,7 @@ function isPrivateAddress(addr: string): boolean {
 
   const parts = ip.split(".").map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n > 255))
-    return true; // unparseable — refuse rather than guess
+    return true; // unparseable - refuse rather than guess
   const [a, b] = parts;
   return (
     a === 0 ||
@@ -296,7 +296,7 @@ function getIP(req: Request): string {
 }
 
 // ============================================================
-// IP GUARD — with CrowdSec integration
+// IP GUARD - with CrowdSec integration
 // ============================================================
 async function ipGuard(req: Request, res: Response, next: NextFunction) {
   const ip = getIP(req);
@@ -336,7 +336,7 @@ function uaGuard(req: Request, res: Response, next: NextFunction) {
 // RATE LIMITER
 // ============================================================
 // SCALE (5k users): per-instance counters mean the effective limit multiplies
-// by instance count — 10/min across 4 instances is 40/min. Use a shared store
+// by instance count - 10/min across 4 instances is 40/min. Use a shared store
 // (Redis INCR + EXPIRE) or an edge rate limiter. See docs/COST-MODEL.md.
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
@@ -368,7 +368,7 @@ function rateLimit(maxRequests: number, windowMs: number) {
 // SUPABASE JWT VERIFICATION
 // ============================================================
 // Supabase signup is open by default, so a valid token only proves "someone
-// registered" — not that they are permitted here. ALLOWED_OPERATORS is the
+// registered" - not that they are permitted here. ALLOWED_OPERATORS is the
 // authorization boundary for privileged routes; leaving it unset denies
 // everyone rather than silently granting access to any registered account.
 const ALLOWED_OPERATORS = new Set(
@@ -398,17 +398,17 @@ const PUBLIC_MAX_TOKENS = Number(process.env.PUBLIC_MAX_TOKENS ?? 4_000);
 const MAX_PAYLOAD = 500_000;
 
 // Ceiling on what one "audit all" run may cost. Auditing a folder is one call
-// per file, so a careless batch is the easiest way to spend real money here —
+// per file, so a careless batch is the easiest way to spend real money here -
 // the run stops before crossing this rather than after.
 const AUDIT_RUN_BUDGET_USD = Number(process.env.AUDIT_RUN_BUDGET_USD ?? 1.0);
 // Output ceiling for an operator's audit. A large payload with many findings
 // can genuinely need a long report, and the providers differ a lot in what
-// they allow — Qwen's models accept roughly 64k output tokens against a ~1M
+// they allow - Qwen's models accept roughly 64k output tokens against a ~1M
 // context, well above this default. Configurable so a big audit can be given
 // the room it needs without editing code.
 const MAX_TOKENS = Number(process.env.AUDIT_MAX_TOKENS ?? 16_000);
 
-// Public visitors get a cheaper model — a demo needs to show the report
+// Public visitors get a cheaper model - a demo needs to show the report
 // format and the UI, not the deepest possible analysis. The operator's own
 // requests use the stronger model. Defaults follow the active provider.
 //
@@ -433,7 +433,7 @@ const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? modelDefaults.public;
 const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? modelDefaults.operator;
 
 // ============================================================
-// MODEL LADDER — cheapest model that suits the payload
+// MODEL LADDER - cheapest model that suits the payload
 // ============================================================
 // Cost scales with input, but capability requirements do not scale with it
 // linearly: a 2 KB file and a 20 KB file are both "small" next to a 200 KB
@@ -448,7 +448,7 @@ const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? modelDefaults.operator;
 //   over 20 KB    -> tier 1   qwen-plus
 //
 // The ladder is Qwen-only by default. A Claude tier is one call away in cost
-// terms — Opus is ~100x flash's input rate and ~60x its output rate, so a
+// terms - Opus is ~100x flash's input rate and ~60x its output rate, so a
 // single large file on Opus costs more than auditing a whole repo on Qwen.
 // Add it back through MODEL_LADDER if a payload genuinely warrants it.
 const MODEL_LADDER = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
@@ -458,7 +458,7 @@ const MODEL_LADDER = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
   // PUBLIC_MODEL and AUDIT_MODEL derive the region suffix from QWEN_BASE_URL,
   // but the ladder is a plain list and used to skip that. On the US endpoint
   // that made every operator audit ask for a model name the region does not
-  // resolve, while the demo model — and `npm run doctor`, which tests it —
+  // resolve, while the demo model - and `npm run doctor`, which tests it -
   // stayed correct. Apply the same rule to every Qwen tier.
   .map((m) =>
     providerFor(m) === "qwen" && qwenSuffix && !m.endsWith(qwenSuffix)
@@ -492,7 +492,7 @@ function ladderTiers(): { model: string; fromChars: number }[] {
 }
 
 // USD per million tokens, from each provider's published rates. Used only to
-// keep the public demo inside its budget — it tracks spend closely enough to
+// keep the public demo inside its budget - it tracks spend closely enough to
 // cap it, but it is not billing. Unknown models fall back to a safe-high rate
 // so an untabulated model can never under-charge the budget.
 const PRICING: Record<string, { input: number; output: number }> = {
@@ -560,7 +560,7 @@ function recordSpend(
 // Policy, in order:
 //   1. Take the ladder's choice for this payload.
 //   2. If its worst case does not fit the remaining monthly budget, step DOWN
-//      the ladder — a cheaper model producing a report beats no report.
+//      the ladder - a cheaper model producing a report beats no report.
 //   3. If even the cheapest tier does not fit, refuse. Only here does work
 //      actually stop.
 //
@@ -599,7 +599,7 @@ function recordMonthlySpend(
 }
 
 interface BudgetDecision {
-  model: string | null; // null means refuse — nothing affordable
+  model: string | null; // null means refuse - nothing affordable
   downgradedFrom?: string;
   worstCase: number;
   remaining: number;
@@ -609,7 +609,7 @@ interface BudgetDecision {
  * Choose the best model the remaining monthly budget can afford.
  *
  * Runs in O(k) over the k ladder tiers (k = 2 here), independent of payload
- * size — it is arithmetic on a token estimate, not a scan of the payload.
+ * size - it is arithmetic on a token estimate, not a scan of the payload.
  */
 function governBudget(chars: number, maxTokens: number): BudgetDecision {
   const remaining = monthlyRemaining();
@@ -645,7 +645,7 @@ function governBudget(chars: number, maxTokens: number): BudgetDecision {
 }
 
 // ============================================================
-// AUDIT CALL — one structured-output request, provider-agnostic
+// AUDIT CALL - one structured-output request, provider-agnostic
 // ============================================================
 // Both providers return the same shape: the parsed audit_report arguments and
 // a normalized token count. Callers never branch on the provider.
@@ -653,7 +653,7 @@ interface AuditOutcome {
   report: unknown;
   usage: { input_tokens?: number; output_tokens?: number };
   // Which request shape produced this report. "json" means forced function
-  // calling was rejected and the JSON fallback carried the audit — a working
+  // calling was rejected and the JSON fallback carried the audit - a working
   // result on a degraded path, which the operator should be able to see.
   path: "tool" | "json";
 }
@@ -680,7 +680,7 @@ const qwenClient = hasQwenKey
 // a rejected key, a wrong region, an unknown model name, a content filter, and
 // a rejected tool schema all looked identical from the UI, and the only way to
 // tell them apart was to read the server log. Classify once, here, so the same
-// explanation reaches the UI, the console, and the SIEM feed — and so the
+// explanation reaches the UI, the console, and the SIEM feed - and so the
 // recoverable cases can be retried instead of surfaced at all.
 type AuditErrorKind =
   | "auth"
@@ -731,7 +731,7 @@ function classifyAuditError(
       "auth",
       "The provider rejected the API key.",
       providerFor(model) === "qwen"
-        ? "For Qwen this most often means the key's region and QWEN_BASE_URL disagree — a Singapore key only works against the Singapore endpoint."
+        ? "For Qwen this most often means the key's region and QWEN_BASE_URL disagree - a Singapore key only works against the Singapore endpoint."
         : "Check ANTHROPIC_API_KEY.",
     );
 
@@ -772,7 +772,7 @@ function classifyAuditError(
   )
     return say(
       "network",
-      "The provider could not be reached at all — a network, DNS, or proxy problem rather than a configuration one.",
+      "The provider could not be reached at all - a network, DNS, or proxy problem rather than a configuration one.",
     );
 
   // A 4xx that is none of the above is a complaint about this request's
@@ -826,8 +826,8 @@ function parseJsonReport(text: string): unknown {
 // than re-billed. See docs/COST-MODEL.md.
 //
 // Each provider is tried twice: once with forced function calling, which gives
-// the cleanest structured output, and — only if the provider rejects that
-// request's shape — once in plain JSON mode. Forced tool calling is the part
+// the cleanest structured output, and - only if the provider rejects that
+// request's shape - once in plain JSON mode. Forced tool calling is the part
 // most likely to be refused by an OpenAI-compatible gateway, and it is not
 // worth failing a whole audit over a request shape when the same model will
 // return the same report as JSON.
@@ -838,7 +838,7 @@ async function runAudit(
 ): Promise<AuditOutcome> {
   const userMessage = `Audit the following payload:\n\n${payload}`;
 
-  // Dispatch on the model, not a global setting — a ladder run may use Qwen
+  // Dispatch on the model, not a global setting - a ladder run may use Qwen
   // for one file and Anthropic for the next.
   if (providerFor(model) === "qwen") {
     if (!qwenClient)
@@ -898,7 +898,7 @@ async function qwenToolCall(
   });
   // A report cut off at the token ceiling leaves truncated JSON, so parsing
   // it fails with a SyntaxError that says nothing about the real cause.
-  // Name the actual problem instead — it is a settings issue, not a bug.
+  // Name the actual problem instead - it is a settings issue, not a bug.
   if (resp.choices[0]?.finish_reason === "length") throw truncationError(maxTokens);
 
   const call = resp.choices[0]?.message?.tool_calls?.[0];
@@ -1027,7 +1027,7 @@ async function resolveUser(req: Request) {
 
 // Privileged routes: command execution and anything else that acts on the
 // host. Always requires a signed-in account on the operator allowlist, in
-// every mode — public demo does not widen this.
+// every mode - public demo does not widen this.
 async function requireOperator(
   req: Request,
   res: Response,
@@ -1134,7 +1134,7 @@ const ALLOWED_COMMANDS: readonly string[] = [
 ];
 
 // Anything that could change how a shell parses the string. Because commands
-// run via execFile (no shell), these can never be interpreted — but rejecting
+// run via execFile (no shell), these can never be interpreted - but rejecting
 // them early keeps the allowlist prefix-check honest and the intent obvious.
 const SHELL_METACHARS = /[;&|`$(){}<>\\!#\n\r'"]/;
 
@@ -1203,7 +1203,7 @@ function circuitFailure() {
   if (circuit.failures >= CB_THRESHOLD) {
     circuit.state = "OPEN";
     console.error(
-      "[Sentinel] ⚡ Circuit OPEN — Claude API degraded. Auto-recovery in 30s.",
+      "[Sentinel] Circuit OPEN - AI provider degraded. Auto-recovery in 30s.",
     );
   }
 }
@@ -1369,7 +1369,7 @@ async function startServer() {
     });
   });
 
-  // POST /api/audit — requires auth
+  // POST /api/audit - requires auth
   app.post(
     "/api/audit",
     rateLimit(10, 60_000),
@@ -1413,7 +1413,7 @@ async function startServer() {
         const isPublic = (req as any).isPublic === true;
         const maxTokens = isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS;
 
-        // Demo traffic is pinned to the cheapest model — its budget is shared
+        // Demo traffic is pinned to the cheapest model - its budget is shared
         // and a visitor should never be able to escalate it. Operator traffic
         // goes through the governor, which takes the ladder's choice and steps
         // it down if the month's remaining budget cannot cover it.
@@ -1472,7 +1472,7 @@ async function startServer() {
 
         // Charge the demo budget with what the request actually cost.
         if (isPublic) recordSpend(model, outcome.usage);
-        // Every audit counts against the monthly cap, demo or operator — it is
+        // Every audit counts against the monthly cap, demo or operator - it is
         // one API bill regardless of who triggered the call.
         recordMonthlySpend(model, outcome.usage);
 
@@ -1521,7 +1521,7 @@ async function startServer() {
 
         // Every one of these is a configuration or account problem the
         // operator can act on, and none of them is diagnosable from
-        // "An internal error occurred" — that message is why this failure was
+        // "An internal error occurred" - that message is why this failure was
         // hard to fix rather than a one-line change in .env. Anonymous callers
         // still get the generic string: they cannot change any of these
         // settings, and the provider's wording is operating detail.
@@ -1536,7 +1536,7 @@ async function startServer() {
     },
   );
 
-  // POST /api/url-scan — requires auth
+  // POST /api/url-scan - requires auth
   app.post(
     "/api/url-scan",
     rateLimit(10, 60_000),
@@ -1638,7 +1638,7 @@ async function startServer() {
     },
   );
 
-  // POST /api/execute — requires auth
+  // POST /api/execute - requires auth
   app.post(
     "/api/execute",
     rateLimit(20, 60_000),
@@ -1695,7 +1695,7 @@ async function startServer() {
     },
   );
 
-  // POST /api/webhook — GitHub CI/CD, HMAC-SHA256 verified
+  // POST /api/webhook - GitHub CI/CD, HMAC-SHA256 verified
   app.post(
     "/api/webhook",
     express.raw({ type: "application/json" }),
@@ -1813,7 +1813,7 @@ async function startServer() {
     },
   );
 
-  // GET /api/runtime — non-sensitive runtime config so the UI can match the
+  // GET /api/runtime - non-sensitive runtime config so the UI can match the
   // server instead of guessing (whether to force login, whether to show CLI).
   // Deliberately not /api/config: that path is a honeypot trap, and serving a
   // real endpoint there would both disarm the trap and block real visitors.
@@ -1841,7 +1841,7 @@ async function startServer() {
     if (!isOperator) return res.json(generic);
 
     // The operator's UI previews cost before spending, so it needs the same
-    // rates and ceilings this server enforces — otherwise the estimate shown
+    // rates and ceilings this server enforces - otherwise the estimate shown
     // and the limit applied disagree.
     res.json({
       ...generic,
@@ -1856,7 +1856,7 @@ async function startServer() {
     });
   });
 
-  // GET /api/security/events — SIEM dashboard (passphrase-gated)
+  // GET /api/security/events - SIEM dashboard (passphrase-gated)
   app.get("/api/security/events", (req: Request, res: Response) => {
     const passphrase = req.headers["x-sentinel-passphrase"] as
       | string
@@ -1906,7 +1906,7 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[Sentinel] Server          → http://localhost:${PORT}`);
+    console.log(`[Sentinel] Server          -> http://localhost:${PORT}`);
     console.log(
       `[Sentinel] Mode            : ${IS_PRODUCTION ? "production" : "development"}`,
     );
@@ -1930,12 +1930,12 @@ async function startServer() {
     );
     if (ALLOWED_OPERATORS.size === 0)
       console.warn(
-        `[Sentinel] ⚠ ALLOWED_OPERATORS is empty — every account will be denied. Set it in .env.`,
+        `[Sentinel] ! ALLOWED_OPERATORS is empty - every account will be denied. Set it in .env.`,
       );
     console.log(
       `[Sentinel] Public demo     : ${
         PUBLIC_DEMO
-          ? `ON — ${PUBLIC_MODEL}, $${PUBLIC_DAILY_BUDGET_USD.toFixed(2)}/day, ${PUBLIC_MAX_PAYLOAD.toLocaleString()} char cap`
+          ? `ON - ${PUBLIC_MODEL}, $${PUBLIC_DAILY_BUDGET_USD.toFixed(2)}/day, ${PUBLIC_MAX_PAYLOAD.toLocaleString()} char cap`
           : "off (login required)"
       }`,
     );
@@ -1946,7 +1946,7 @@ async function startServer() {
       `[Sentinel] CrowdSec        : ${process.env.CROWDSEC_API_KEY ? "active" : "disabled (no API key)"}`,
     );
     console.log(
-      `[Sentinel] Rate limits     : 10 audits/min · 20 exec/min · 30 webhook/min`,
+      `[Sentinel] Rate limits     : 10 audits/min | 20 exec/min | 30 webhook/min`,
     );
     console.log(
       `[Sentinel] Honeypot paths  : ${HONEYPOT_PATHS.size} traps armed`,
@@ -1975,7 +1975,7 @@ async function startServer() {
       `\n[Sentinel] Port ${PORT} is already in use.\n\n` +
         `  Almost always this is an older Sentinel still running. It is serving\n` +
         `  the code and the .env it read when IT started, so nothing you have\n` +
-        `  changed since is live — including anything this restart was meant to fix.\n\n` +
+        `  changed since is live - including anything this restart was meant to fix.\n\n` +
         `  Stop it, then start again:\n\n` +
         `    macOS / Linux:  lsof -ti tcp:${PORT} | xargs kill -9\n` +
         `    Windows:        netstat -ano | findstr :${PORT}   then  taskkill /PID <pid> /F\n\n` +
