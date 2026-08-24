@@ -1,0 +1,279 @@
+/**
+ * ===========================================================================
+ *  6.5  THE AUDIT CALL - the only place this app talks to an AI model
+ * ===========================================================================
+ *
+ *  WHAT IT DOES
+ *    Sends a payload to a model and returns a structured report, plus the
+ *    token counts the provider reported.
+ *
+ *  HOW THE ANSWER IS FORCED INTO A FIXED SHAPE
+ *    The model is handed a "tool" - a named function whose parameters are the
+ *    report schema (src/constants.ts) - and tool_choice REQUIRES it to reply
+ *    by calling that function. The answer arrives as arguments rather than
+ *    prose, so a program can read it.
+ *
+ *  THE TWO-ATTEMPT DESIGN - and why
+ *    Forced function calling is the cleanest way to get structured output and
+ *    also the part most likely to be refused by an OpenAI-compatible gateway.
+ *    Making the audit depend on it absolutely means one provider quirk takes
+ *    down the whole product. So:
+ *
+ *      Attempt 1   forced function call            (path: "tool")
+ *      Attempt 2   plain JSON mode, schema in the  (path: "json")
+ *                  prompt - ONLY if attempt 1 was
+ *                  refused for a SHAPE reason
+ *
+ *    Auth, model-name, quota, moderation and network failures are never
+ *    retried: asking differently cannot fix a wrong API key.
+ *
+ *  SCALE (5k users)
+ *    Every call is cold, resending the full ~5 KB system prompt. Two changes
+ *    cut cost hard at volume: prompt caching (~90% off the repeated prefix)
+ *    and dedup by content hash, so the same file audited twice is served from
+ *    a store rather than re-billed.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - you add a provider (add a toolCall + jsonMode pair and a dispatch arm)
+ *    - the report schema changes (that lives in src/constants.ts)
+ */
+import {
+  SYSTEM_INSTRUCTION,
+  AUDIT_RESPONSE_SCHEMA,
+} from "../../constants.js";
+import { providerFor } from "../01-config/env.js";
+import { anthropicClient, qwenClient } from "./providers.js";
+import { classifyAuditError, RECOVERABLE } from "./errors.js";
+import type { TokenUsage } from "./budget.js";
+
+export interface AuditOutcome {
+  report: unknown;
+  usage: TokenUsage;
+  /**
+   * Which request shape produced this report. "json" means forced function
+   * calling was rejected and the fallback carried the audit - a working result
+   * on a degraded path, which the operator should be able to see.
+   */
+  path: "tool" | "json";
+}
+
+// The schema is restated in the prompt for the JSON fallback, since that path
+// has no tool definition to carry it.
+const JSON_MODE_INSTRUCTION = `RESPONSE FORMAT
+Return ONLY a single JSON object conforming exactly to this JSON Schema. No prose, no explanation, no markdown code fences.
+
+${JSON.stringify(AUDIT_RESPONSE_SCHEMA)}`;
+
+const TOOL_NAME = "audit_report";
+const TOOL_DESCRIPTION = "Return the structured security audit report.";
+
+// ---------------------------------------------------------------------------
+// 6.5.1  Shared helpers
+// ---------------------------------------------------------------------------
+/**
+ * A report cut off at the token ceiling leaves truncated JSON, so parsing it
+ * fails with a SyntaxError that says nothing about the real cause. Name the
+ * actual problem instead - it is a settings issue, not a bug.
+ */
+function truncationError(maxTokens: number): Error {
+  return new Error(
+    `Report exceeded the ${maxTokens.toLocaleString()} output token limit and was truncated. ` +
+      `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
+  );
+}
+
+/** Signal that the request SHAPE was refused, so the fallback should run. */
+function shapeError(message: string): Error & { status: number } {
+  const err = new Error(message) as Error & { status: number };
+  err.status = 400;
+  return err;
+}
+
+/**
+ * Models asked for raw JSON still sometimes wrap it in a fence or add a
+ * sentence around it. Take the outermost object rather than failing on it.
+ */
+function parseJsonReport(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = (fenced ? fenced[1] : text).trim();
+  const first = body.indexOf("{");
+  const last = body.lastIndexOf("}");
+  if (first === -1 || last <= first)
+    throw new Error("Model returned no JSON report.");
+  try {
+    return JSON.parse(body.slice(first, last + 1));
+  } catch {
+    throw new Error("Model returned a malformed report.");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6.5.2  Entry point - dispatch, then fall back if the shape was refused
+// ---------------------------------------------------------------------------
+export async function runAudit(
+  payload: string,
+  model: string,
+  maxTokens: number,
+): Promise<AuditOutcome> {
+  const userMessage = `Audit the following payload:\n\n${payload}`;
+  const isQwen = providerFor(model) === "qwen";
+
+  if (isQwen && !qwenClient)
+    throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
+  if (!isQwen && !anthropicClient)
+    throw new Error(`No ANTHROPIC_API_KEY configured for model "${model}".`);
+
+  const toolCall = isQwen ? qwenToolCall : anthropicToolCall;
+  const jsonMode = isQwen ? qwenJsonMode : anthropicJsonMode;
+
+  try {
+    return await toolCall(model, maxTokens, userMessage);
+  } catch (err: any) {
+    const { kind, message } = classifyAuditError(err, model);
+    if (!RECOVERABLE.includes(kind)) throw err;
+    console.warn(
+      `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
+    );
+    return await jsonMode(model, maxTokens, userMessage);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6.5.3  Qwen (OpenAI-compatible wire format)
+// ---------------------------------------------------------------------------
+async function qwenToolCall(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await qwenClient!.chat.completions.create({
+    model,
+    max_tokens: maxTokens,
+    messages: [
+      { role: "system", content: SYSTEM_INSTRUCTION },
+      { role: "user", content: userMessage },
+    ],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: TOOL_NAME,
+          description: TOOL_DESCRIPTION,
+          parameters: AUDIT_RESPONSE_SCHEMA as any,
+        },
+      },
+    ],
+    // Not "you may use this tool" - "you MUST".
+    tool_choice: { type: "function", function: { name: TOOL_NAME } },
+  });
+
+  if (resp.choices[0]?.finish_reason === "length")
+    throw truncationError(maxTokens);
+
+  const call = resp.choices[0]?.message?.tool_calls?.[0];
+  // Some gateways accept the tool definition and then answer in prose anyway.
+  // Treat that as a refused shape so the fallback picks it up, rather than
+  // failing an audit the model was perfectly able to perform.
+  if (!call || call.type !== "function")
+    throw shapeError("Model accepted the tool definition but returned no tool call.");
+
+  let report;
+  try {
+    report = JSON.parse(call.function.arguments);
+  } catch {
+    throw new Error("Model returned a malformed report.");
+  }
+
+  return {
+    report,
+    usage: {
+      input_tokens: resp.usage?.prompt_tokens,
+      output_tokens: resp.usage?.completion_tokens,
+    },
+    path: "tool",
+  };
+}
+
+async function qwenJsonMode(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await qwenClient!.chat.completions.create({
+    model,
+    max_tokens: maxTokens,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}`,
+      },
+      { role: "user", content: userMessage },
+    ],
+  });
+
+  if (resp.choices[0]?.finish_reason === "length")
+    throw truncationError(maxTokens);
+
+  return {
+    report: parseJsonReport(resp.choices[0]?.message?.content ?? ""),
+    usage: {
+      input_tokens: resp.usage?.prompt_tokens,
+      output_tokens: resp.usage?.completion_tokens,
+    },
+    path: "json",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6.5.4  Anthropic
+// ---------------------------------------------------------------------------
+async function anthropicToolCall(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await anthropicClient!.messages.create({
+    model,
+    max_tokens: maxTokens,
+    system: SYSTEM_INSTRUCTION,
+    messages: [{ role: "user", content: userMessage }],
+    tools: [
+      {
+        name: TOOL_NAME,
+        description: TOOL_DESCRIPTION,
+        input_schema: AUDIT_RESPONSE_SCHEMA as any,
+      },
+    ],
+    tool_choice: { type: "tool", name: TOOL_NAME },
+  });
+
+  if (resp.stop_reason === "max_tokens") throw truncationError(maxTokens);
+
+  const block = resp.content.find((b) => b.type === "tool_use");
+  if (!block || block.type !== "tool_use")
+    throw shapeError("Model accepted the tool definition but returned no tool call.");
+
+  return { report: block.input, usage: resp.usage, path: "tool" };
+}
+
+async function anthropicJsonMode(
+  model: string,
+  maxTokens: number,
+  userMessage: string,
+): Promise<AuditOutcome> {
+  const resp = await anthropicClient!.messages.create({
+    model,
+    max_tokens: maxTokens,
+    system: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}`,
+    messages: [{ role: "user", content: userMessage }],
+  });
+
+  if (resp.stop_reason === "max_tokens") throw truncationError(maxTokens);
+
+  const text = resp.content
+    .filter((b) => b.type === "text")
+    .map((b: any) => b.text)
+    .join("");
+  return { report: parseJsonReport(text), usage: resp.usage, path: "json" };
+}

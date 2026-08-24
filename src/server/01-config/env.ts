@@ -1,0 +1,94 @@
+/**
+ * ===========================================================================
+ *  1.1  ENVIRONMENT - read settings, then refuse to start if they are wrong
+ * ===========================================================================
+ *
+ *  WHAT IT DOES
+ *    Loads .env, picks the AI provider, and validates that the settings the
+ *    server cannot run without are actually present.
+ *
+ *  WHY IT EXISTS
+ *    A missing setting should stop the server with a sentence naming the
+ *    setting - not crash later, deep inside a library, thousands of lines
+ *    from the real mistake. Everything here runs once, at import time.
+ *
+ *  WHY IT IS FIRST
+ *    Every other module reads its configuration from here, so this is the
+ *    root of the dependency tree. It must not import from anywhere else in
+ *    src/server, or the validation could run after the thing it validates.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - a new setting becomes mandatory (add it to REQUIRED_VARS)
+ *    - you add a third AI provider (extend AI_PROVIDERS and providerFor)
+ */
+import "dotenv/config";
+
+/** The providers this server knows how to talk to. */
+const AI_PROVIDERS = ["anthropic", "qwen"] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+function fatal(...lines: string[]): never {
+  for (const line of lines) console.error(`[Sentinel] ${line}`);
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
+// 1.1.1  Which provider is primary
+// ---------------------------------------------------------------------------
+// The audit is one structured-output call, so the provider is swappable. Qwen
+// is reached through its OpenAI-compatible endpoint, which supports the forced
+// function call the audit relies on. Which key is required depends on this.
+export const AI_PROVIDER = (
+  process.env.AI_PROVIDER ?? "qwen"
+).toLowerCase() as AiProvider;
+
+if (!AI_PROVIDERS.includes(AI_PROVIDER))
+  fatal(
+    `FATAL: AI_PROVIDER must be one of ${AI_PROVIDERS.join(" | ")}, got "${AI_PROVIDER}".`,
+  );
+
+/**
+ * Which provider serves a model, inferred from its name.
+ *
+ * Dispatching on the MODEL rather than on AI_PROVIDER is deliberate: the model
+ * ladder (6.1) can span both providers within one session, so a single global
+ * setting cannot answer "who serves this particular call".
+ */
+export function providerFor(model: string): AiProvider {
+  return model.startsWith("qwen") ? "qwen" : "anthropic";
+}
+
+// ---------------------------------------------------------------------------
+// 1.1.2  Which keys we actually have
+// ---------------------------------------------------------------------------
+export const hasQwenKey = Boolean(process.env.QWEN_API_KEY);
+export const hasAnthropicKey = Boolean(process.env.ANTHROPIC_API_KEY);
+
+// ---------------------------------------------------------------------------
+// 1.1.3  Fail fast, with the fix in the message
+// ---------------------------------------------------------------------------
+const REQUIRED_VARS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"] as const;
+
+const missing = REQUIRED_VARS.filter((k) => !process.env[k]);
+if (missing.length > 0)
+  fatal(
+    `FATAL: missing required environment variable(s): ${missing.join(", ")}.`,
+    `Copy .env.example to .env and fill these in before starting.`,
+  );
+
+// The ladder can span both providers, so what is actually required is ONE
+// usable key. Tiers whose provider has no key are dropped from the ladder
+// (see 6.1) rather than failing at request time.
+if (!hasQwenKey && !hasAnthropicKey)
+  fatal(
+    `FATAL: no AI provider key set. Provide QWEN_API_KEY or ANTHROPIC_API_KEY in .env.`,
+  );
+
+// ---------------------------------------------------------------------------
+// 1.1.4  Plain flags other modules read
+// ---------------------------------------------------------------------------
+export const IS_PRODUCTION = process.env.NODE_ENV === "production";
+export const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
+export const TRUST_PROXY_HOPS = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+export const CLI_EXECUTION_ENABLED =
+  process.env.ENABLE_CLI_EXECUTION === "true";

@@ -1,0 +1,161 @@
+/**
+ * ===========================================================================
+ *  8.1  THE ASSEMBLY - middleware order is the security design
+ * ===========================================================================
+ *
+ *  WHAT IT DOES
+ *    Builds the Express app: middleware first, in a deliberate order, then the
+ *    routes, then the front end.
+ *
+ *  READ THE ORDER BELOW AS A DESIGN DOCUMENT
+ *    Middleware runs top to bottom, and each layer can end the request. The
+ *    order is chosen so the CHEAPEST refusals happen first:
+ *
+ *      1. requestId     stamp it so every later log line ties together
+ *      2. headers       tell the browser what it may do
+ *      3. cors          answer preflights before doing any work
+ *      4. ipGuard       already blocked? Map lookup, microseconds
+ *      5. uaGuard       announces itself as a scanner? one regex
+ *      6. json parser   now, and only now, spend effort reading the body
+ *      7. honeypot      asked for a trap path? block outright
+ *      8. routes        the actual work
+ *
+ *    Moving the AI call earlier in that list would mean paying for requests
+ *    that layer 4 was about to reject.
+ *
+ *  THE ONE EXCEPTION - the webhook's raw body
+ *    Layer 6 SKIPS /api/webhook. That route verifies an HMAC over the exact
+ *    bytes GitHub signed, and a JSON parser would consume them first, leaving
+ *    a parsed object that cannot be re-hashed. This used to break every
+ *    webhook. See 7.4.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - you add a route (register it below, and pick its guards deliberately)
+ *    - you add middleware (think hard about WHERE in the order it belongs)
+ */
+import express, { type Request, type Response, type NextFunction } from "express";
+import path from "path";
+import crypto from "crypto";
+import { createServer as createViteServer } from "vite";
+
+import { IS_PRODUCTION, TRUST_PROXY_HOPS } from "../01-config/env.js";
+import { RATE_LIMITS } from "../01-config/limits.js";
+import { siem } from "../02-observability/siem.js";
+import { blockIP } from "../03-security/reputation.js";
+import { HONEYPOT_PATHS } from "../03-security/honeypot.js";
+import { attachRequestId, getIP, getRid } from "../04-http/request.js";
+import { securityHeaders } from "../04-http/headers.js";
+import { corsMiddleware } from "../04-http/cors.js";
+import { ipGuard, uaGuard } from "../04-http/guards.js";
+import { rateLimit } from "../04-http/rate-limit.js";
+import { allowAnalysis, requireOperator } from "../05-auth/access.js";
+
+import { auditRoute } from "../07-routes/audit.js";
+import { urlScanRoute } from "../07-routes/url-scan.js";
+import { executeRoute } from "../07-routes/execute.js";
+import { webhookRoute } from "../07-routes/webhook.js";
+import { runtimeRoute } from "../07-routes/runtime.js";
+import { eventsRoute } from "../07-routes/events.js";
+
+export async function createApp() {
+  const app = express();
+
+  // -------------------------------------------------------------------------
+  // 8.1.1  How many proxies to believe
+  // -------------------------------------------------------------------------
+  // Every IP-based control (rate limit, block list, honeypot) trusts req.ip,
+  // which is only correct when this matches the real number of proxy hops in
+  // front of the app. Trusting a hop that is not there lets a client set
+  // X-Forwarded-For and choose its own identity - defeating all of them at
+  // once. Default 0 (direct connection); deployments behind a proxy opt in.
+  app.set("trust proxy", TRUST_PROXY_HOPS);
+
+  // -------------------------------------------------------------------------
+  // 8.1.2  Middleware, cheapest refusal first
+  // -------------------------------------------------------------------------
+  app.use(attachRequestId);
+  app.use(securityHeaders);
+  app.use(corsMiddleware);
+  app.use(ipGuard);
+  app.use(uaGuard);
+
+  const jsonParser = express.json({ limit: "5mb" });
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    req.path === "/api/webhook" ? next() : jsonParser(req, res, next),
+  );
+
+  app.use(honeypotTrap);
+
+  // -------------------------------------------------------------------------
+  // 8.1.3  Routes - each with the guards it needs, and no more
+  // -------------------------------------------------------------------------
+  const [auditMax, auditWindow] = RATE_LIMITS.audit;
+  const [execMax, execWindow] = RATE_LIMITS.execute;
+  const [hookMax, hookWindow] = RATE_LIMITS.webhook;
+
+  // Analysis: operators always; anonymous visitors when PUBLIC_DEMO is on.
+  app.post("/api/audit", rateLimit(auditMax, auditWindow), allowAnalysis, auditRoute);
+  app.post("/api/url-scan", rateLimit(auditMax, auditWindow), allowAnalysis, urlScanRoute);
+
+  // Privileged: runs programs on the host. requireOperator, in EVERY mode.
+  app.post("/api/execute", rateLimit(execMax, execWindow), requireOperator, executeRoute);
+
+  // Machine-to-machine: authenticated by HMAC, so it needs the raw body.
+  app.post(
+    "/api/webhook",
+    express.raw({ type: "application/json" }),
+    rateLimit(hookMax, hookWindow),
+    webhookRoute,
+  );
+
+  // Read-only. Both decide internally how much to reveal to whom.
+  app.get("/api/runtime", runtimeRoute);
+  app.get("/api/security/events", eventsRoute);
+
+  // -------------------------------------------------------------------------
+  // 8.1.4  The front end
+  // -------------------------------------------------------------------------
+  if (!IS_PRODUCTION) {
+    // Vite in middleware mode gives hot reload without a second server.
+    const vite = await createViteServer({
+      server: { middlewareMode: true, allowedHosts: [".up.railway.app"] },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath, { dotfiles: "deny" }));
+    // Single-page app: any unmatched path returns index.html so client-side
+    // routing works on a hard refresh.
+    app.get("*", (_req: Request, res: Response) =>
+      res.sendFile(path.join(distPath, "index.html")),
+    );
+  }
+
+  return app;
+}
+
+// ---------------------------------------------------------------------------
+// 8.1.5  The honeypot trap
+// ---------------------------------------------------------------------------
+// Requesting one of these paths is not a mistake - see 3.8. Block first, then
+// answer with something plausible so the scanner logs a "success" and moves
+// on, rather than learning it has been detected.
+function honeypotTrap(req: Request, res: Response, next: NextFunction) {
+  if (!HONEYPOT_PATHS.has(req.path)) return next();
+
+  const ip = getIP(req);
+  const rid = getRid(req);
+  blockIP(ip, `Honeypot: ${req.path}`, rid);
+  siem("CRITICAL", "HONEYPOT_HIT", ip, rid, {
+    path: req.path,
+    method: req.method,
+    ua: req.headers["user-agent"]?.slice(0, 120),
+  });
+
+  res.status(200).json({
+    status: "ok",
+    _token: crypto.randomBytes(32).toString("hex"),
+    _note: "This endpoint is monitored.",
+  });
+}
