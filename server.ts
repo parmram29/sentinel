@@ -19,15 +19,16 @@
  *  START HERE:  src/server/README.md  is the map - which file owns what, and
  *  which one to open for a given change.
  *
- *  Import order below is load-bearing: 01-config/env validates the environment
- *  at import time and exits if it is wrong, so it must be first.
+ *  Validation is called explicitly below rather than happening when a module
+ *  is imported. Importing a file should not be able to kill the process - see
+ *  the header of 01-config/env.ts for the bug that taught us that.
  */
-import "./src/server/01-config/env.js";
-import { PORT } from "./src/server/01-config/env.js";
+import { PORT, validateEnvironment } from "./src/server/01-config/env.js";
 import { createApp } from "./src/server/08-app/create-app.js";
 import { listen } from "./src/server/08-app/listen.js";
 
 async function main() {
+  validateEnvironment();
   const app = await createApp();
   listen(app, PORT);
 }

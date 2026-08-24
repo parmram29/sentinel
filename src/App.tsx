@@ -238,33 +238,40 @@ export default function App() {
           ) : tab === "payload" ? (
             <div className="flex-1 flex flex-col gap-3 min-h-0">
               <FileExplorer
-                files={workspace.files}
-                activePath={workspace.activePath}
-                skippedCount={workspace.skippedCount}
-                showFileList={showFileList}
-                onToggleList={() => setShowFileList((v) => !v)}
-                onOpen={workspace.openFile}
-                onRemove={workspace.removeFile}
-                isOversized={workspace.isOversized}
-                batchCurrent={runner.batchCurrent}
-                batchStop={runner.batchStop}
-                onDismissBatchStop={() => runner.setBatchStop(null)}
-                maxPayload={config.maxPayload}
-                publicDemo={config.publicDemo}
-                showCost={cost.showCost}
-                rate={cost.rate}
-                maxOut={cost.maxOut}
-                pending={cost.pending}
-                oversized={cost.oversized}
-                pendingTokens={cost.pendingTokens}
-                pendingCost={cost.pendingCost}
-                budgetLeft={cost.budgetLeft}
-                affordable={cost.affordable}
-                spentUsd={runner.spentUsd}
-                runBudget={cost.runBudget}
-                ladderLabel={
-                  config.ladder?.map((t) => t.model).join(" -> ") ?? config.model
+                workspace={{
+                  files: workspace.files,
+                  activePath: workspace.activePath,
+                  skippedCount: workspace.skippedCount,
+                  isOversized: workspace.isOversized,
+                  onOpen: workspace.openFile,
+                  onRemove: workspace.removeFile,
+                }}
+                run={{
+                  current: runner.batchCurrent,
+                  stopReason: runner.batchStop,
+                  onDismissStop: () => runner.setBatchStop(null),
+                }}
+                cost={
+                  cost.showCost
+                    ? {
+                        rate: cost.rate,
+                        maxOut: cost.maxOut,
+                        pending: cost.pending,
+                        oversized: cost.oversized,
+                        pendingTokens: cost.pendingTokens,
+                        pendingCost: cost.pendingCost,
+                        budgetLeft: cost.budgetLeft,
+                        affordable: cost.affordable,
+                        spentUsd: runner.spentUsd,
+                        runBudget: cost.runBudget,
+                        ladderLabel:
+                          config.ladder?.map((t) => t.model).join(" -> ") ?? config.model,
+                      }
+                    : null
                 }
+                limits={{ maxPayload: config.maxPayload, publicDemo: config.publicDemo }}
+                expanded={showFileList}
+                onToggleExpanded={() => setShowFileList((v) => !v)}
               />
               <PayloadEditor
                 inputCode={editor.inputCode}

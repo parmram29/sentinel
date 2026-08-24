@@ -95,7 +95,7 @@ export async function requireOperator(
       .json({ error: "This account is not authorized for Sentinel." });
   }
 
-  (req as any).user = user;
+  req.user = user;
   next();
 }
 
@@ -116,8 +116,8 @@ export async function allowAnalysis(
 
   // Operators: full limits, cost detail visible.
   if (isOperatorEmail(user?.email)) {
-    (req as any).user = user;
-    (req as any).isPublic = false;
+    req.user = user;
+    req.isPublic = false;
     return next();
   }
 
@@ -151,7 +151,7 @@ export async function allowAnalysis(
     });
   }
 
-  (req as any).user = user ?? null;
-  (req as any).isPublic = true;
+  req.user = user ?? null;
+  req.isPublic = true;
   next();
 }

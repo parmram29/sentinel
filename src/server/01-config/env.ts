@@ -17,6 +17,18 @@
  *    root of the dependency tree. It must not import from anywhere else in
  *    src/server, or the validation could run after the thing it validates.
  *
+ *  WHY VALIDATION IS A FUNCTION, NOT AN IMPORT SIDE EFFECT
+ *    It used to run - and call process.exit(1) - the moment this module was
+ *    imported. That made the whole server untestable: importing ANY module,
+ *    however pure, transitively reached this one and killed the test process.
+ *
+ *    The test suite found that on its first run. It is a good example of a
+ *    general rule: a module that DOES something when you import it cannot be
+ *    reasoned about in isolation. Reading configuration at import time is
+ *    fine; acting on it is not. The entry point now calls
+ *    validateEnvironment() explicitly, so the exit is a decision the program
+ *    makes rather than a side effect of a file being loaded.
+ *
  *  EDIT THIS FILE WHEN
  *    - a new setting becomes mandatory (add it to REQUIRED_VARS)
  *    - you add a third AI provider (extend AI_PROVIDERS and providerFor)
@@ -42,11 +54,6 @@ export const AI_PROVIDER = (
   process.env.AI_PROVIDER ?? "qwen"
 ).toLowerCase() as AiProvider;
 
-if (!AI_PROVIDERS.includes(AI_PROVIDER))
-  fatal(
-    `FATAL: AI_PROVIDER must be one of ${AI_PROVIDERS.join(" | ")}, got "${AI_PROVIDER}".`,
-  );
-
 /**
  * Which provider serves a model, inferred from its name.
  *
@@ -69,20 +76,55 @@ export const hasAnthropicKey = Boolean(process.env.ANTHROPIC_API_KEY);
 // ---------------------------------------------------------------------------
 const REQUIRED_VARS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"] as const;
 
-const missing = REQUIRED_VARS.filter((k) => !process.env[k]);
-if (missing.length > 0)
-  fatal(
-    `FATAL: missing required environment variable(s): ${missing.join(", ")}.`,
-    `Copy .env.example to .env and fill these in before starting.`,
-  );
+/**
+ * Every reason this server must refuse to start, as a list of sentences.
+ *
+ * Pure: it reads process.env and returns problems. It never exits, never
+ * logs, and can therefore be tested. `validateEnvironment` below is the thin
+ * wrapper that turns those problems into an exit.
+ */
+export function environmentProblems(): string[] {
+  const problems: string[] = [];
 
-// The ladder can span both providers, so what is actually required is ONE
-// usable key. Tiers whose provider has no key are dropped from the ladder
-// (see 6.1) rather than failing at request time.
-if (!hasQwenKey && !hasAnthropicKey)
-  fatal(
-    `FATAL: no AI provider key set. Provide QWEN_API_KEY or ANTHROPIC_API_KEY in .env.`,
-  );
+  // Read process.env HERE rather than using the module-level constants above.
+  // Those are captured once at import, so a function that consulted them would
+  // return the same answer forever regardless of its input - which is not what
+  // "pure" means, and made this untestable. The constants stay for the rest of
+  // the app, which reads configuration once at startup by design.
+  const provider = (process.env.AI_PROVIDER ?? "qwen").toLowerCase();
+
+  if (!AI_PROVIDERS.includes(provider as AiProvider))
+    problems.push(
+      `AI_PROVIDER must be one of ${AI_PROVIDERS.join(" | ")}, got "${provider}".`,
+    );
+
+  const missing = REQUIRED_VARS.filter((k) => !process.env[k]);
+  if (missing.length > 0)
+    problems.push(
+      `Missing required environment variable(s): ${missing.join(", ")}. ` +
+        `Copy .env.example to .env and fill these in before starting.`,
+    );
+
+  // The ladder can span both providers, so what is actually required is ONE
+  // usable key. Tiers whose provider has no key are dropped from the ladder
+  // (see 6.1) rather than failing at request time.
+  if (!process.env.QWEN_API_KEY && !process.env.ANTHROPIC_API_KEY)
+    problems.push(
+      `No AI provider key set. Provide QWEN_API_KEY or ANTHROPIC_API_KEY in .env.`,
+    );
+
+  return problems;
+}
+
+/**
+ * Refuse to start if anything is wrong. Called once, explicitly, by the entry
+ * point - see the header for why this is not an import side effect.
+ */
+export function validateEnvironment(): void {
+  const problems = environmentProblems();
+  if (problems.length === 0) return;
+  fatal("FATAL: cannot start.", ...problems);
+}
 
 // ---------------------------------------------------------------------------
 // 1.1.4  Plain flags other modules read

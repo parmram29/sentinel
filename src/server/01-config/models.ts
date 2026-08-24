@@ -55,10 +55,17 @@ const MODEL_DEFAULTS: Record<string, { public: string; operator: string }> = {
   },
 };
 
-export const PUBLIC_MODEL =
-  process.env.PUBLIC_MODEL ?? MODEL_DEFAULTS[AI_PROVIDER].public;
-export const OPERATOR_MODEL =
-  process.env.AUDIT_MODEL ?? MODEL_DEFAULTS[AI_PROVIDER].operator;
+// An unrecognised AI_PROVIDER falls back to qwen's defaults rather than
+// crashing here on `undefined.public`. That is not tolerance for a bad
+// setting - validateEnvironment() (1.1) still refuses to start and names it.
+// It is so the operator sees THAT message instead of a TypeError thrown from
+// this line while the module was being imported. Same lesson as the lazy
+// Supabase client (5.1): a module should not be able to kill the process just
+// by being loaded.
+const defaults = MODEL_DEFAULTS[AI_PROVIDER] ?? MODEL_DEFAULTS.qwen;
+
+export const PUBLIC_MODEL = process.env.PUBLIC_MODEL ?? defaults.public;
+export const OPERATOR_MODEL = process.env.AUDIT_MODEL ?? defaults.operator;
 
 // ---------------------------------------------------------------------------
 // 1.3.3  Prices, in USD per million tokens

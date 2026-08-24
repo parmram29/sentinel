@@ -42,60 +42,90 @@ import {
   type ModelRate,
 } from "../../lib/estimate";
 
+/**
+ * Props are grouped rather than flat.
+ *
+ * This component took 25 positional props, which is a smell: it meant the
+ * boundary was wrong, and every new field had to be threaded through App.tsx by
+ * hand. Grouping them into three cohesive objects - the files, the run, the
+ * money - makes the component's actual dependencies legible, and means adding a
+ * cost field touches one type instead of three call sites.
+ */
 interface Props {
-  files: LoadedFile[];
-  activePath: string | null;
-  skippedCount: number;
-  showFileList: boolean;
-  onToggleList: () => void;
-  onOpen: (path: string) => void;
-  onRemove: (path: string) => void;
-  isOversized: (f: LoadedFile) => boolean;
-  batchCurrent: string | null;
-  batchStop: string | null;
-  onDismissBatchStop: () => void;
+  /** The uploaded files and what you can do to them. */
+  workspace: {
+    files: LoadedFile[];
+    activePath: string | null;
+    skippedCount: number;
+    isOversized: (f: LoadedFile) => boolean;
+    onOpen: (path: string) => void;
+    onRemove: (path: string) => void;
+  };
 
-  maxPayload: number;
-  publicDemo: boolean;
+  /** State of the current or last batch run. */
+  run: {
+    current: string | null;
+    stopReason: string | null;
+    onDismissStop: () => void;
+  };
 
-  // Cost preview (C4.3)
-  showCost: boolean;
-  rate: ModelRate;
-  maxOut: number;
-  pending: LoadedFile[];
-  oversized: LoadedFile[];
-  pendingTokens: number;
-  pendingCost: number;
-  budgetLeft: number;
-  affordable: number;
-  spentUsd: number;
-  runBudget: number;
-  ladderLabel?: string;
+  /** Everything priced. Null for non-operators - see C4.3. */
+  cost: {
+    rate: ModelRate;
+    maxOut: number;
+    pending: LoadedFile[];
+    oversized: LoadedFile[];
+    pendingTokens: number;
+    pendingCost: number;
+    budgetLeft: number;
+    affordable: number;
+    spentUsd: number;
+    runBudget: number;
+    ladderLabel?: string;
+  } | null;
+
+  /** Server-imposed limits the list has to explain. */
+  limits: { maxPayload: number; publicDemo: boolean };
+
+  expanded: boolean;
+  onToggleExpanded: () => void;
 }
 
-export default function FileExplorer(p: Props) {
-  if (p.files.length === 0) return null;
+export default function FileExplorer({
+  workspace,
+  run,
+  cost,
+  limits,
+  expanded,
+  onToggleExpanded,
+}: Props) {
+  const { files, activePath, skippedCount, isOversized } = workspace;
+  if (files.length === 0) return null;
 
-  const auditedCount = p.files.filter((f) => f.status === "done").length;
+  const auditedCount = files.filter((f) => f.status === "done").length;
+  // One flag, derived once: cost is shown only when the server sent pricing.
+  const showCost = cost !== null;
+  const pendingList = cost?.pending ?? files.filter((f) => f.status !== "done" && !isOversized(f));
+  const oversizedList = cost?.oversized ?? files.filter(isOversized);
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden shrink-0">
       {/* ---- header: counts, and the collapse toggle ---- */}
       <button
-        onClick={p.onToggleList}
+        onClick={onToggleExpanded}
         className="w-full px-3 py-2 flex items-center justify-between hover:bg-zinc-800/50 transition-colors"
       >
         <span className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-zinc-400">
-          {p.showFileList ? (
+          {expanded ? (
             <ChevronDown className="w-3.5 h-3.5" />
           ) : (
             <ChevronRight className="w-3.5 h-3.5" />
           )}
           <Files className="w-3.5 h-3.5" />
-          {p.files.length} file{p.files.length === 1 ? "" : "s"}
+          {files.length} file{files.length === 1 ? "" : "s"}
           <span className="text-emerald-500/70">{auditedCount} audited</span>
-          {p.skippedCount > 0 && (
-            <span className="text-zinc-600">- {p.skippedCount} skipped</span>
+          {skippedCount > 0 && (
+            <span className="text-zinc-600">- {skippedCount} skipped</span>
           )}
         </span>
       </button>
@@ -103,54 +133,54 @@ export default function FileExplorer(p: Props) {
       {/* ---- estimator: the budget, visible before committing to it ---- */}
       <div className="px-3 py-2 border-t border-zinc-800 bg-zinc-950/50 flex items-center gap-x-4 gap-y-1 flex-wrap text-[10px] font-mono">
         <span className="text-zinc-500">
-          {p.pending.length} pending
-          {p.showCost && <> | ~{formatTokens(p.pendingTokens)} tokens in</>}
+          {pendingList.length} pending
+          {showCost && <> | ~{formatTokens(cost!.pendingTokens)} tokens in</>}
         </span>
-        {p.showCost && (
+        {showCost && (
           <>
             <span className="text-zinc-400">
               est.{" "}
-              <span className={p.pendingCost > p.budgetLeft ? "text-amber-400" : "text-emerald-400"}>
-                {formatUsd(p.pendingCost)}
+              <span className={cost!.pendingCost > cost!.budgetLeft ? "text-amber-400" : "text-emerald-400"}>
+                {formatUsd(cost!.pendingCost)}
               </span>
             </span>
             <span className="text-zinc-500">
-              spent <span className="text-zinc-300">{formatUsd(p.spentUsd)}</span> of{" "}
-              {formatUsd(p.runBudget)}
+              spent <span className="text-zinc-300">{formatUsd(cost!.spentUsd)}</span> of{" "}
+              {formatUsd(cost!.runBudget)}
             </span>
             <span
               className="text-zinc-600 ml-auto"
               title="Model ladder picks the cheapest tier that suits each file"
             >
-              {p.ladderLabel}
+              {cost!.ladderLabel}
             </span>
           </>
         )}
       </div>
 
       {/* ---- warnings, each only when it applies ---- */}
-      {p.showCost && p.pendingCost > p.budgetLeft && p.pending.length > 0 && (
+      {showCost && cost!.pendingCost > cost!.budgetLeft && pendingList.length > 0 && (
         <div className="px-3 py-1.5 border-t border-amber-500/20 bg-amber-500/5 text-[10px] font-mono text-amber-400/90">
-          Budget covers {p.affordable} of {p.pending.length} files. The rest need a higher
+          Budget covers {cost!.affordable} of {pendingList.length} files. The rest need a higher
           AUDIT_RUN_BUDGET_USD.
         </div>
       )}
 
-      {p.oversized.length > 0 && (
+      {oversizedList.length > 0 && (
         <div className="px-3 py-1.5 border-t border-red-500/20 bg-red-500/5 text-[10px] font-mono text-red-400/90">
-          {p.oversized.length} file{p.oversized.length === 1 ? " is" : "s are"} over the{" "}
-          {p.maxPayload.toLocaleString()} character limit and cannot be audited
-          {p.publicDemo ? " in demo mode" : ""}. Split{" "}
-          {p.oversized.length === 1 ? "it" : "them"} or raise the limit.
+          {oversizedList.length} file{oversizedList.length === 1 ? " is" : "s are"} over the{" "}
+          {limits.maxPayload.toLocaleString()} character limit and cannot be audited
+          {limits.publicDemo ? " in demo mode" : ""}. Split{" "}
+          {oversizedList.length === 1 ? "it" : "them"} or raise the limit.
         </div>
       )}
 
-      {p.batchStop && (
+      {run.stopReason && (
         <div className="px-3 py-1.5 border-t border-amber-500/20 bg-amber-500/5 text-[10px] font-mono text-amber-400/90 flex items-start gap-2">
           <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
-          <span className="flex-1">{p.batchStop}</span>
+          <span className="flex-1">{run.stopReason}</span>
           <button
-            onClick={p.onDismissBatchStop}
+            onClick={run.onDismissStop}
             className="text-amber-400/60 hover:text-amber-300"
           >
             <X className="w-3 h-3" />
@@ -159,16 +189,23 @@ export default function FileExplorer(p: Props) {
       )}
 
       {/* ---- the list itself ---- */}
-      {p.showFileList && (
+      {expanded && (
         <div className="max-h-52 overflow-y-auto border-t border-zinc-800">
-          {p.files.map((f) => {
-            const over = p.isOversized(f);
+          {files.map((f) => {
+            const over = isOversized(f);
             return (
-              <div
+              // A clickable <div> cannot be tabbed to and is announced as
+              // nothing. A <button> is focusable, Enter/Space-activated and
+              // announced correctly, for free. The nested Remove control is why
+              // this needs stopPropagation rather than nesting a button in a
+              // button - see below.
+              <button
                 key={f.path}
-                onClick={() => p.onOpen(f.path)}
-                className={`group flex items-center gap-2 px-3 py-1.5 cursor-pointer border-l-2 transition-colors ${
-                  f.path === p.activePath
+                type="button"
+                onClick={() => workspace.onOpen(f.path)}
+                aria-current={f.path === activePath ? "true" : undefined}
+                className={`group w-full text-left flex items-center gap-2 px-3 py-1.5 cursor-pointer border-l-2 transition-colors ${
+                  f.path === activePath
                     ? "bg-zinc-800/70 border-emerald-500"
                     : "border-transparent hover:bg-zinc-800/40"
                 }`}
@@ -195,22 +232,22 @@ export default function FileExplorer(p: Props) {
                   className={`flex-1 truncate font-mono text-[11px] ${
                     over
                       ? "text-red-400/70 line-through"
-                      : f.path === p.activePath
+                      : f.path === activePath
                         ? "text-zinc-200"
                         : "text-zinc-400"
                   }`}
                   title={
                     over
-                      ? `${f.path} - ${f.content.length.toLocaleString()} chars, over the ${p.maxPayload.toLocaleString()} limit`
-                      : p.showCost
-                        ? `${f.path} - ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, p.maxOut, p.rate))}`
+                      ? `${f.path} - ${f.content.length.toLocaleString()} chars, over the ${limits.maxPayload.toLocaleString()} limit`
+                      : showCost
+                        ? `${f.path} - ~${formatTokens(estimateInputTokens(f.content.length))} tokens, est. ${formatUsd(estimateCost(f.content.length, cost!.maxOut, cost!.rate))}`
                         : f.path
                   }
                 >
                   {f.path}
                 </span>
 
-                {p.batchCurrent === f.path && (
+                {run.current === f.path && (
                   <span className="font-mono text-[9px] text-emerald-500 shrink-0">running</span>
                 )}
 
@@ -230,17 +267,26 @@ export default function FileExplorer(p: Props) {
                   {(f.size / 1024).toFixed(1)}kb
                 </span>
 
-                <button
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Remove ${f.path}`}
+                  title="Remove from list"
                   onClick={(e) => {
                     e.stopPropagation(); // do not also open the file
-                    p.onRemove(f.path);
+                    workspace.onRemove(f.path);
                   }}
-                  title="Remove from list"
-                  className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-opacity shrink-0"
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" && e.key !== " ") return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    workspace.onRemove(f.path);
+                  }}
+                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-zinc-600 hover:text-red-400 transition-opacity shrink-0"
                 >
                   <X className="w-3 h-3" />
-                </button>
-              </div>
+                </span>
+              </button>
             );
           })}
         </div>

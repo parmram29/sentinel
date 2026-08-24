@@ -32,13 +32,13 @@ export function attachRequestId(
   next: NextFunction,
 ) {
   const rid = crypto.randomUUID();
-  (req as any).rid = rid;
+  req.rid = rid;
   res.setHeader("X-Request-Id", rid);
   next();
 }
 
 export function getRid(req: Request): string {
-  return (req as any).rid ?? "no-rid";
+  return req.rid ?? "no-rid";
 }
 
 export function getIP(req: Request): string {
@@ -50,10 +50,10 @@ export function getIP(req: Request): string {
 
 /** True when the request was admitted as an anonymous demo visitor (5.2). */
 export function isPublicRequest(req: Request): boolean {
-  return (req as any).isPublic === true;
+  return req.isPublic === true;
 }
 
 /** The Supabase user attached by 5.2, or null for an anonymous visitor. */
-export function getUser(req: Request): { email?: string } | null {
-  return (req as any).user ?? null;
+export function getUser(req: Request) {
+  return req.user ?? null;
 }

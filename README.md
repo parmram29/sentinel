@@ -226,6 +226,32 @@ an old process cannot see a `.env` edited after it booted.
 
 **You edited `.env.example` instead of `.env`.** Only `.env` is read.
 
+## Tests
+
+```bash
+npm test
+```
+
+150 tests, all of them over **pure** logic - no network, no database, no
+Express. That is a consequence of the module layout rather than a coincidence:
+this logic used to live inside two files of 1,988 and 1,146 lines, where it
+could not be reached.
+
+What is covered, and why those things:
+
+| Area | Why it is tested |
+| --- | --- |
+| SSRF address classification | 14 blocked ranges and 8 public ones, including the boundaries either side of each private range |
+| Command allowlist | Every shell-injection shape that defeated the original `startsWith` check |
+| Error classification | That each provider failure is named correctly, and that **only** a rejected request shape is retried |
+| Cost estimator | Boundary behaviour, and that a real cost can never exceed the estimate that admitted it |
+| Upload filter | That `.env`, key material and binaries are excluded - **and that ordinary source is not** |
+| Startup | That importing a module cannot exit the process or build a client |
+
+The false-positive cases matter as much as the true positives. A filter that
+rejects everything is broken, not secure, so roughly a third of the assertions
+check that legitimate input still passes.
+
 ## Security notes
 
 - **Access is allowlist-based.** A Supabase session proves someone registered, not that they are permitted. `ALLOWED_OPERATORS` is the actual authorization boundary.
@@ -265,6 +291,9 @@ src/client/               THE FRONT END - see src/client/README.md
   07-screens/             full-page states
   08-components/          the panels
 
+src/server/__tests__/     Tests for the security, cost and startup logic
+src/client/__tests__/     Tests for the upload filter
+
 src/constants.ts          Audit system prompt and response schema
 src/lib/estimate.ts       Token and cost maths - shared by server AND UI
 src/types.ts              Shared type definitions
@@ -285,5 +314,8 @@ file exists because of a specific bug, the header describes that bug.
 | `npm run build` | Production bundle into `dist/` |
 | `npm start` | Serves the built bundle |
 | `npm run lint` | Type-check (`tsc --noEmit`) |
-| `npm run check` | Type-check and build - run before pushing |
+| `npm test` | Run the test suite (150 tests) |
+| `npm run test:watch` | Tests, re-running on change |
+| `npm run test:coverage` | Tests with a coverage report |
+| `npm run check` | Type-check, test, and build - run before pushing |
 | `npm run doctor` | Preflight: verify `.env` and reach the AI provider |

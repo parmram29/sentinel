@@ -14,16 +14,38 @@
  *    SUPABASE_SERVICE_ROLE_KEY bypasses every row-level security rule in the
  *    database. It must never be prefixed VITE_ (Vite would inline it into the
  *    public bundle) and never sent to the browser.
+ *
+ *  WHY THE CLIENT IS BUILT LAZILY
+ *    It used to be constructed at import time. When environment validation
+ *    moved out of import time (see 1.1), that turned into a regression: this
+ *    module still ran on import, createClient threw
+ *
+ *        Error: supabaseUrl is required.
+ *
+ *    ...from deep inside a library, BEFORE validateEnvironment() could print
+ *    the actionable message. The exact confusing failure the validation exists
+ *    to prevent.
+ *
+ *    Building it on first use fixes it and follows the same rule that caused
+ *    it: importing a module should not DO anything. Read configuration at
+ *    import time if you like; act on it only when someone asks.
  */
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Request } from "express";
 import { strike } from "../03-security/reputation.js";
 import { getIP, getRid } from "../04-http/request.js";
 
-export const supabaseAdmin = createClient(
-  process.env.SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-);
+let client: SupabaseClient | null = null;
+
+/** The admin client, built on first use. See the header for why not sooner. */
+export function supabaseAdmin(): SupabaseClient {
+  if (!client)
+    client = createClient(
+      process.env.SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    );
+  return client;
+}
 
 /**
  * Resolve a bearer token to a Supabase user.
@@ -40,7 +62,7 @@ export async function resolveUser(req: Request) {
   const {
     data: { user },
     error,
-  } = await supabaseAdmin.auth.getUser(authHeader.slice(7));
+  } = await supabaseAdmin().auth.getUser(authHeader.slice(7));
 
   if (error || !user) {
     strike(getIP(req), "Invalid auth token", getRid(req));
