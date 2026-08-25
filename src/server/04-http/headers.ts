@@ -27,7 +27,18 @@
 import type { Request, Response, NextFunction } from "express";
 import { IS_PRODUCTION } from "../01-config/env.js";
 
-const CSP_DIRECTIVES = () => [
+/**
+ * Is this request actually arriving over TLS?
+ *
+ * Behind a proxy the socket is plain HTTP and only X-Forwarded-Proto says
+ * otherwise - which Express exposes as req.secure once "trust proxy" is set
+ * correctly (8.1). Both checks are needed: neither is sufficient alone.
+ */
+function isSecureRequest(req: Request): boolean {
+  return req.secure || req.protocol === "https";
+}
+
+const CSP_DIRECTIVES = (secure: boolean) => [
   "default-src 'self'",
   IS_PRODUCTION ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
@@ -38,11 +49,14 @@ const CSP_DIRECTIVES = () => [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  "upgrade-insecure-requests",
+  // Same reasoning as HSTS above: this instructs the browser to rewrite every
+  // http:// subresource to https://. On a plain-HTTP origin that is a
+  // guaranteed way to break your own page.
+  ...(secure ? ["upgrade-insecure-requests"] : []),
 ];
 
 export function securityHeaders(
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) {
@@ -51,10 +65,27 @@ export function securityHeaders(
   // Refuse to be embedded in a frame (defeats clickjacking).
   res.setHeader("X-Frame-Options", "DENY");
   // Always use HTTPS for this host, for the next two years.
-  res.setHeader(
-    "Strict-Transport-Security",
-    "max-age=63072000; includeSubDomains; preload",
-  );
+  //
+  // ONLY over a connection that is already HTTPS. This header used to be sent
+  // unconditionally, including on http://localhost, and it broke development
+  // in Safari completely:
+  //
+  //   1. Safari recorded the HSTS entry for "localhost".
+  //   2. Every later visit was force-upgraded to https://localhost:3000.
+  //   3. The server speaks plain HTTP, so the JS and CSS failed with
+  //      "An SSL error has occurred", and the page rendered BLANK.
+  //   4. The entry persists for two years, so it kept happening after a
+  //      rebuild, a restart, and a cache clear.
+  //
+  // The RFC says a user agent must ignore HSTS received over a non-secure
+  // transport, but browsers with HTTPS-first upgrading do not all behave that
+  // way - and relying on every browser to protect you from a header you should
+  // not have sent is not a plan. Send it only where it is meaningful.
+  if (isSecureRequest(req))
+    res.setHeader(
+      "Strict-Transport-Security",
+      "max-age=63072000; includeSubDomains; preload",
+    );
   // Do not leak the full URL to other sites in the Referer header.
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   // This page needs none of these devices - refuse them all.
@@ -67,7 +98,10 @@ export function securityHeaders(
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
 
-  res.setHeader("Content-Security-Policy", CSP_DIRECTIVES().join("; "));
+  res.setHeader(
+    "Content-Security-Policy",
+    CSP_DIRECTIVES(isSecureRequest(req)).join("; "),
+  );
 
   // Do not advertise the framework - free reconnaissance for an attacker.
   res.removeHeader("X-Powered-By");

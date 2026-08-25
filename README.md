@@ -208,6 +208,31 @@ succeeds on the fallback path; `X-Audit-Path: json` on the response and a line i
 the server log say it happened. Key, model-name, quota, and network failures are
 never retried - asking differently cannot fix those.
 
+### Blank page in Safari, "An SSL error has occurred"
+
+Safari force-upgrading `http://localhost:3000` to `https://`. If an earlier
+build sent an HSTS header over plain HTTP, Safari recorded it for `localhost`
+and will keep upgrading for **two years** - surviving rebuilds, restarts and
+cache clears.
+
+Two fixes:
+
+```bash
+http://127.0.0.1:3000     # different host, no HSTS entry - works immediately
+```
+
+To clear the entry properly: quit Safari, then
+
+```bash
+rm ~/Library/Cookies/HSTS.plist
+```
+
+and reopen it. (This clears HSTS for every site, which is harmless - real
+HTTPS sites re-send the header on your next visit.)
+
+Current versions never send HSTS or `upgrade-insecure-requests` over a
+non-HTTPS connection, so this cannot recur.
+
 ### "Nothing I change takes effect"
 
 Two causes, both of which make a fix you already applied look like it failed:
