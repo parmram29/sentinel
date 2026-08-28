@@ -18,6 +18,9 @@ answerable without reading the whole codebase.
 | Add a required setting | `01-config/env.ts` |
 | Update model prices, or add a model | `01-config/models.ts` |
 | Change what gets logged | `02-observability/siem.ts` |
+| Tune the database pool | `02-data/pool.ts` |
+| Change how migrations are applied | `02-data/migrate.ts` |
+| Change the schema itself | `db/migrations/` - a **new** numbered file |
 | Tune blocking / strikes | `03-security/reputation.ts` |
 | Allow or block an IP range for URL scans | `03-security/ssrf.ts` |
 | Permit another CLI scanner | `03-security/commands.ts` |
@@ -126,3 +129,24 @@ so you can jump between files without a search.
 
 Renumbering is deliberately awkward. If you add a file, give it the next number
 in its section rather than inserting one in the middle.
+
+---
+
+## Two directories share the number 02
+
+`02-observability` and `02-data` sit at the same layer, and that is deliberate
+rather than an accident of naming.
+
+The rule is that layer N may import 1..N and never N+1. Two directories can
+share a number as long as **neither imports the other**, and these do not:
+`02-data/pool.ts` never calls `siem()`. A pool hands out connections and
+reports failures; deciding that a failure is a security event is a judgement
+made one layer up, by the code that asked for the connection.
+
+Keeping that decision out of the pool is what lets both live at layer 2. It
+also means the pool can be tested without a logger, and the logger without a
+database.
+
+The alternative was renumbering `03-security` through `08-app` to make room,
+which would have touched every file in the tree to express something the
+import graph already says.
