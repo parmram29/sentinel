@@ -49,12 +49,18 @@ import { corsMiddleware } from "../04-http/cors.js";
 import { ipGuard, uaGuard } from "../04-http/guards.js";
 import { rateLimit } from "../04-http/rate-limit.js";
 import { allowAnalysis, requireOperator } from "../05-auth/access.js";
+import {
+  bearerAuth,
+  rejectBearer,
+  requireScopeOrSession,
+} from "../05-auth/bearer.js";
 
 import { auditRoute } from "../07-routes/audit.js";
 import { urlScanRoute } from "../07-routes/url-scan.js";
 import { executeRoute } from "../07-routes/execute.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
+import { budgetRoute } from "../07-routes/budget.js";
 import { eventsRoute } from "../07-routes/events.js";
 
 export async function createApp() {
@@ -93,12 +99,53 @@ export async function createApp() {
   const [execMax, execWindow] = RATE_LIMITS.execute;
   const [hookMax, hookWindow] = RATE_LIMITS.webhook;
 
-  // Analysis: operators always; anonymous visitors when PUBLIC_DEMO is on.
-  app.post("/api/audit", rateLimit(auditMax, auditWindow), allowAnalysis, auditRoute);
-  app.post("/api/url-scan", rateLimit(auditMax, auditWindow), allowAnalysis, urlScanRoute);
+  // Resolve a service token (5.4) before any gate runs, so each gate below
+  // knows whether it is looking at a program or a person. An absent token is
+  // not an error here; an INVALID one is refused immediately, because a
+  // revoked token silently falling back to demo limits would make revocation
+  // look broken to the operator who performed it.
+  app.use("/api", bearerAuth);
 
-  // Privileged: runs programs on the host. requireOperator, in EVERY mode.
-  app.post("/api/execute", rateLimit(execMax, execWindow), requireOperator, executeRoute);
+  // Analysis: a scoped token, or an operator, or - when PUBLIC_DEMO is on -
+  // an anonymous visitor on the smaller limits.
+  app.post(
+    "/api/audit",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:run"),
+    auditRoute,
+  );
+  app.post(
+    "/api/url-scan",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("scan:url"),
+    urlScanRoute,
+  );
+
+  // Budget position. Read-only, and cheap, but it reports spend, so it is
+  // scoped rather than public.
+  app.get(
+    "/api/budget",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:read"),
+    budgetRoute,
+  );
+
+  // Privileged: runs programs on the host.
+  //
+  // rejectBearer comes FIRST and refuses any service token outright. No scope
+  // permits command execution (5.3) and migration 140 will not store a token
+  // claiming one - this is the third lock, at the door, because the cost of
+  // the other two being wrong is remote code execution and the cost of this
+  // line is nothing.
+  //
+  // requireOperator then demands a human session, in EVERY mode.
+  app.post(
+    "/api/execute",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    executeRoute,
+  );
 
   // Machine-to-machine: authenticated by HMAC, so it needs the raw body.
   app.post(

@@ -26,6 +26,8 @@
  */
 import type { User } from "@supabase/supabase-js";
 
+import type { TokenIdentity } from "../05-auth/token.js";
+
 declare global {
   namespace Express {
     interface Request {
@@ -38,6 +40,8 @@ declare global {
        * Routes use it to pick the smaller limits and to withhold cost detail.
        */
       isPublic?: boolean;
+      /** A verified service token (5.4), when the caller is a program. */
+      token?: TokenIdentity;
     }
   }
 }

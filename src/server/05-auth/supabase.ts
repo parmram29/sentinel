@@ -59,6 +59,16 @@ export async function resolveUser(req: Request) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) return null;
 
+  // A service token is not a session, and must not be treated as a failed
+  // one. Without this guard the token below goes to Supabase, is rejected,
+  // and earns the caller an IP STRIKE (3.1) - so an MCP client using a
+  // perfectly valid token would block its own address on the third request.
+  //
+  // Recognising the `snt_` marker and declining to answer is the whole fix:
+  // "this is not a session" is a different answer from "this session is bad",
+  // and only the second one deserves a strike. See 5.4.
+  if (authHeader.slice(7).startsWith("snt_")) return null;
+
   const {
     data: { user },
     error,
