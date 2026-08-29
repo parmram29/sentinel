@@ -16,6 +16,8 @@
     "check": "npm run lint && npm run test && npm run build",
     "doctor": "tsx scripts/doctor.ts",
     "migrate": "tsx scripts/migrate.ts",
+    "token": "tsx scripts/token.ts",
+    "mcp": "tsx src/mcp/index.ts",
     "model": "tsx scripts/model.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -23,6 +25,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "@supabase/supabase-js": "^2.49.4",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
@@ -33,7 +36,8 @@
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.1",
-    "tsx": "^4.21.0"
+    "tsx": "^4.21.0",
+    "zod": "^4.5.4"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
