@@ -21,8 +21,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { environmentProblems } from "../01-config/env.js";
 
 const KEYS = [
-  "SUPABASE_URL",
-  "SUPABASE_SERVICE_ROLE_KEY",
   "QWEN_API_KEY",
   "ANTHROPIC_API_KEY",
   "PUBLIC_MODEL",
@@ -32,8 +30,6 @@ const KEYS = [
 
 /** A valid Qwen-only environment, as the starting point for each case. */
 function qwenOnly() {
-  process.env.SUPABASE_URL = "https://x.supabase.co";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
   process.env.QWEN_API_KEY = "k";
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.PUBLIC_MODEL;
@@ -58,30 +54,31 @@ describe("1.1 environmentProblems", () => {
   it("is PURE - it reports problems, it does not exit", () => {
     // The whole point. If this ever calls process.exit again, every other test
     // file in this suite stops working.
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     expect(() => environmentProblems()).not.toThrow();
     expect(Array.isArray(environmentProblems())).toBe(true);
   });
 
-  it("names every missing required variable in one message", () => {
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const problems = environmentProblems().join(" ");
-    expect(problems).toContain("SUPABASE_URL");
-    expect(problems).toContain("SUPABASE_SERVICE_ROLE_KEY");
+  it("demands nothing unconditionally - Supabase is gone entirely", () => {
+    // Authentication is argon2id plus a sessions table this project owns, so
+    // no third-party service is part of starting up any more.
+    for (const k of KEYS) delete process.env[k];
+    expect(environmentProblems()).toEqual([]);
   });
 
-  it("tells the operator what to DO, not just what is wrong", () => {
-    delete process.env.SUPABASE_URL;
-    // An error message's job is to name the thing you should change.
-    expect(environmentProblems().join(" ")).toMatch(/\.env\.example/);
+  it("starts without any provider key at all", () => {
+    // This USED to be fatal. It stopped making sense once authentication,
+    // history, budgets, tokens and the event log all worked without ever
+    // contacting a model provider - refusing to boot punished the operator
+    // for a capability most requests never touch, and blocked development
+    // entirely while a key was being rotated.
+    //
+    // Audits now refuse at CALL time, naming the missing variable.
+    delete process.env.QWEN_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    expect(environmentProblems()).toEqual([]);
   });
 
-  it("requires ONE provider key, not a specific one", () => {
-    process.env.SUPABASE_URL = "https://x.supabase.co";
-    process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
-
+  it("accepts either provider key", () => {
     process.env.QWEN_API_KEY = "k";
     delete process.env.ANTHROPIC_API_KEY;
     expect(environmentProblems()).toEqual([]);
@@ -91,20 +88,14 @@ describe("1.1 environmentProblems", () => {
     expect(environmentProblems()).toEqual([]);
   });
 
-  it("refuses when NEITHER provider key is set", () => {
-    process.env.SUPABASE_URL = "https://x.supabase.co";
-    process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
+  it("hasAnyProviderKey reports whether audits are possible", async () => {
+    const { hasAnyProviderKey } = await import("../01-config/env.js");
     delete process.env.QWEN_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
+    expect(hasAnyProviderKey()).toBe(false);
 
-    expect(environmentProblems().join(" ")).toMatch(/QWEN_API_KEY or ANTHROPIC_API_KEY/);
-  });
-
-  it("returns an empty list when the environment is fine", () => {
-    process.env.SUPABASE_URL = "https://x.supabase.co";
-    process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
     process.env.QWEN_API_KEY = "k";
-    expect(environmentProblems()).toEqual([]);
+    expect(hasAnyProviderKey()).toBe(true);
   });
 });
 
@@ -112,22 +103,34 @@ describe("1.1 importing must have no side effects", () => {
   it("importing a pure security module does not need any configuration", async () => {
     // If any of these transitively trigger validation, construct a client, or
     // read a required variable at import time, this import throws or exits.
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-
     await expect(import("../03-security/ssrf.js")).resolves.toBeDefined();
     await expect(import("../03-security/commands.js")).resolves.toBeDefined();
     await expect(import("../03-security/threats.js")).resolves.toBeDefined();
     await expect(import("../06-ai/errors.js")).resolves.toBeDefined();
   });
 
-  it("importing the auth module does not build a Supabase client", async () => {
-    // THE REGRESSION: createClient used to run here and throw
-    // "supabaseUrl is required." before validation could print anything useful.
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  it("importing the auth modules builds no client and reads no configuration", async () => {
+    // THE ORIGINAL REGRESSION: createClient used to run at import and throw
+    // "supabaseUrl is required." before validation could print anything
+    // useful. Supabase is gone, but the RULE it taught is what is pinned
+    // here - importing a module must not do anything.
+    await expect(import("../05-auth/password.js")).resolves.toBeDefined();
+    await expect(import("../05-auth/session.js")).resolves.toBeDefined();
+    await expect(import("../05-auth/token.js")).resolves.toBeDefined();
+  });
 
-    await expect(import("../05-auth/supabase.js")).resolves.toBeDefined();
+  it("the provider clients are built lazily, not at import", async () => {
+    // Found by an end-to-end test that set QWEN_BASE_URL to a mock and got a
+    // 403 from the real Alibaba endpoint, because the client had been built
+    // when the module first loaded.
+    delete process.env.QWEN_API_KEY;
+    const providers = await import("../06-ai/providers.js");
+    providers.resetProviders();
+    expect(providers.qwenClient()).toBeNull();
+
+    process.env.QWEN_API_KEY = "set-after-import";
+    expect(providers.qwenClient()).not.toBeNull();
+    providers.resetProviders();
   });
 });
 

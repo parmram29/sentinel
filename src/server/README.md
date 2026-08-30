@@ -28,6 +28,10 @@ answerable without reading the whole codebase.
 | Change a security header or the CSP | `04-http/headers.ts` |
 | Let a new origin call the API | `04-http/cors.ts` |
 | Change who is allowed to do what | `05-auth/access.ts` |
+| Change password hashing cost | `05-auth/password.ts` |
+| Change session lifetime or cookie flags | `05-auth/session.ts` |
+| Change what a service token may do | `05-auth/token.ts` **and** a new migration |
+| Create or manage an account | `npm run analyst` |
 | Change how a model is chosen | `06-ai/ladder.ts` |
 | Change how budget is enforced | `06-ai/budget.ts` |
 | Make a provider error clearer | `06-ai/errors.ts` |

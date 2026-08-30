@@ -5,8 +5,14 @@
  *
  *  THE DISTINCTION THIS FILE EXISTS TO ENFORCE
  *
- *    AUTHENTICATION  "Who are you?"          Supabase answers this (5.1).
+ *    AUTHENTICATION  "Who are you?"          A session cookie answers this (5.6).
  *    AUTHORISATION   "What may you do?"      ALLOWED_OPERATORS answers this.
+ *
+ *  SUPABASE IS GONE
+ *    Authentication used to be a third-party service. It is now argon2id
+ *    (5.5) plus a sessions table (5.6) this project designed. The
+ *    authorisation boundary below is unchanged, because it was never the part
+ *    Supabase was doing.
  *
  *  THE BUG THAT MADE IT MATTER (MUST-FIX severity)
  *    The original code accepted ANY valid Supabase session as full access. But
@@ -36,7 +42,8 @@ import type { Request, Response, NextFunction } from "express";
 import { siem } from "../02-observability/siem.js";
 import { getIP, getRid } from "../04-http/request.js";
 import { envList } from "../01-config/env.js";
-import { resolveUser } from "./supabase.js";
+import { resolveSession, sessionTokenFrom } from "./session.js";
+import { hasDatabase } from "../02-data/pool.js";
 import {
   PUBLIC_DEMO,
   PUBLIC_DAILY_BUDGET_USD,
@@ -57,13 +64,31 @@ export function isOperatorEmail(email: string | undefined | null): boolean {
   return Boolean(email && ALLOWED_OPERATORS.has(email.toLowerCase()));
 }
 
+/**
+ * Resolve the caller from their session cookie. Never throws.
+ *
+ * WHAT REPLACED WHAT
+ *   This used to ask Supabase. It now reads access_grant (5.6), which means
+ *   the identity, the authorisation list and the revocation are all things
+ *   this project owns and can explain.
+ */
+export async function resolveUser(
+  req: Request,
+): Promise<{ email: string; duty: string } | null> {
+  if (!hasDatabase()) return null;
+  const token = sessionTokenFrom(req);
+  if (!token) return null;
+  const identity = await resolveSession(token);
+  return identity ? { email: identity.email, duty: identity.duty } : null;
+}
+
 /** Resolve the caller and say whether they are an operator. Never throws. */
 export async function operatorStatus(req: Request): Promise<boolean> {
   try {
     const user = await resolveUser(req);
     return isOperatorEmail(user?.email);
   } catch {
-    return false; // an invalid token is simply not an operator here
+    return false; // an unreadable session is simply not an operator here
   }
 }
 
@@ -75,12 +100,7 @@ export async function requireOperator(
   res: Response,
   next: NextFunction,
 ) {
-  let user;
-  try {
-    user = await resolveUser(req);
-  } catch (e: any) {
-    return res.status(401).json({ error: e.message });
-  }
+  const user = await resolveUser(req);
   if (!user) return res.status(401).json({ error: "Authentication required." });
 
   if (!isOperatorEmail(user.email)) {
@@ -93,7 +113,7 @@ export async function requireOperator(
       .json({ error: "This account is not authorized for Sentinel." });
   }
 
-  req.user = user;
+  req.user = user as never;
   next();
 }
 
@@ -105,16 +125,11 @@ export async function allowAnalysis(
   res: Response,
   next: NextFunction,
 ) {
-  let user;
-  try {
-    user = await resolveUser(req);
-  } catch (e: any) {
-    return res.status(401).json({ error: e.message });
-  }
+  const user = await resolveUser(req);
 
   // Operators: full limits, cost detail visible.
   if (isOperatorEmail(user?.email)) {
-    req.user = user;
+    req.user = user as never;
     req.isPublic = false;
     return next();
   }
@@ -149,7 +164,7 @@ export async function allowAnalysis(
     });
   }
 
-  req.user = user ?? null;
+  req.user = (user ?? null) as never;
   req.isPublic = true;
   next();
 }

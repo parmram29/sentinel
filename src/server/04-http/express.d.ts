@@ -24,7 +24,18 @@
  *  EDIT THIS FILE WHEN
  *    - middleware starts attaching something new to the request
  */
-import type { User } from "@supabase/supabase-js";
+/**
+ * The signed-in analyst, as this project defines one.
+ *
+ * This used to be Supabase's User type. Authentication is now argon2id plus a
+ * sessions table this project owns (5.5, 5.6), so the shape is ours too - and
+ * it is deliberately small: an email and a role, which is all any route here
+ * has ever actually used.
+ */
+interface AnalystUser {
+  email: string;
+  duty: string;
+}
 
 import type { TokenIdentity } from "../05-auth/token.js";
 
@@ -34,7 +45,7 @@ declare global {
       /** Correlation id stamped by attachRequestId (4.1). */
       rid?: string;
       /** The Supabase user, when one was resolved (5.1 / 5.2). */
-      user?: User | null;
+      user?: AnalystUser | null;
       /**
        * True when this request was admitted as an ANONYMOUS demo visitor.
        * Routes use it to pick the smaller limits and to withhold cost detail.

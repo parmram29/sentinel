@@ -65,6 +65,7 @@ import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
 import { historyItemRoute, historyRoute } from "../07-routes/history.js";
+import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
 import { eventsRoute } from "../07-routes/events.js";
 
 export async function createApp() {
@@ -138,6 +139,12 @@ export async function createApp() {
     requireScopeOrSession("audit:read"),
     budgetRoute,
   );
+
+  // Authentication. Login is rate limited hard: it is the one endpoint where
+  // guessing is the attack, and every failure also earns a strike (3.1).
+  app.post("/api/auth/login", rateLimit(execMax, execWindow), loginRoute);
+  app.post("/api/auth/logout", logoutRoute);
+  app.get("/api/auth/me", meRoute);
 
   // History. Read-only and scoped: past findings are the product, not a demo.
   app.get(

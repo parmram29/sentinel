@@ -1,63 +1,71 @@
 /**
  * ===========================================================================
- *  C2.1  AUTH SESSION - who is signed in, if anyone
+ *  C2.1  AUTH SESSION - who is signed in, from the server's point of view
  * ===========================================================================
  *
- *  WHAT IT DOES
- *    Tracks the Supabase session and exposes whether the login screen should
- *    be shown.
+ *  WHAT CHANGED
+ *    This used to hold a Supabase session object and subscribe to that
+ *    library's auth state. It now asks the server, once, and remembers the
+ *    answer.
  *
- *  THE BLANK-PAGE BUG THIS GUARDS AGAINST
- *    When VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are missing from a build,
- *    there is no Supabase client at all. Touching it here would throw AFTER
- *    render, which unmounts the whole React tree and replaces the explanatory
- *    screen with a completely blank page.
+ *  WHY THERE IS NO TOKEN IN THIS FILE
+ *    There cannot be. The session lives in an HttpOnly cookie, which
+ *    JavaScript is forbidden to read - so an attacker who gets a script onto
+ *    the page cannot steal it either. See src/lib/auth-client.ts.
  *
- *    The first fix only added the explanation screen and STILL went blank,
- *    because this effect ran anyway. Both guards are required: the screen, and
- *    the early return below. A fix that is almost right can look identical to
- *    no fix at all.
+ *    That is a real trade: no token also means no client-side expiry check,
+ *    so the interface learns a session has ended by being told 401. That is
+ *    handled where requests are made, not guessed at here.
  *
- *  REMEMBER
- *    VITE_ variables are inlined at BUILD time. Setting them and restarting
- *    does nothing - the bundle has to be rebuilt.
+ *  WHY THERE IS NO onAuthStateChange EQUIVALENT
+ *    Supabase pushed changes; this polls once on mount and after sign in or
+ *    out. Sessions last eight hours and change only when this tab causes it,
+ *    so a subscription would be machinery for an event that does not happen.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - a second factor is added to the sign-in flow
+ *    - the interface needs to react to a session ending mid-use
  */
-import { useEffect, useState } from "react";
-import { supabase, supabaseConfigured } from "../../lib/supabase";
+import { useCallback, useEffect, useState } from "react";
+import {
+  currentIdentity,
+  signOut as apiSignOut,
+  type AuthIdentity,
+} from "../../lib/auth-client";
 
 export function useAuthSession() {
-  const [session, setSession] = useState<any>(null);
+  const [session, setSession] = useState<AuthIdentity | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [showLogin, setShowLogin] = useState(false);
 
-  useEffect(() => {
-    // See the header: without a client there is nothing to ask.
-    if (!supabaseConfigured) {
-      setAuthLoading(false);
-      return;
-    }
+  const refresh = useCallback(async () => {
+    const identity = await currentIdentity();
+    setSession(identity);
+    return identity;
+  }, []);
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
+  useEffect(() => {
+    let cancelled = false;
+
+    currentIdentity().then((identity) => {
+      // A resolved promise after unmount would set state on a dead component.
+      if (cancelled) return;
+      setSession(identity);
       setAuthLoading(false);
     });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) =>
-      setSession(session),
-    );
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const logout = async () => {
-    await supabase.auth.signOut();
+  const logout = useCallback(async () => {
+    // Clear locally FIRST. The server call is what actually revokes the
+    // session, but the interface should not sit on a signed-in screen waiting
+    // for a network round trip to tell it something it already decided.
     setSession(null);
-  };
-
-  /** Re-read the session after the login form reports success. */
-  const refresh = () =>
-    supabase.auth.getSession().then(({ data: { session } }) => setSession(session));
+    await apiSignOut();
+  }, []);
 
   return { session, authLoading, showLogin, setShowLogin, logout, refresh };
 }

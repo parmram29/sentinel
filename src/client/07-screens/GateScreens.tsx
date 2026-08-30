@@ -8,44 +8,27 @@
  *    They live together because they share that property, and because seeing
  *    all three in one file makes the startup sequence obvious:
  *
- *      no client config  ->  explain, and stop            (unrecoverable here)
  *      still loading     ->  spinner                      (transient)
  *      login required    ->  AuthGate                     (handled in App)
  *
- *  WHY ConfigMissingScreen IS SO WORDY
- *    Because this failure used to be a BLANK WHITE PAGE with the cause visible
- *    only in the browser console. The variables are inlined at BUILD time, so
- *    the fix is a rebuild rather than a restart - which is not something anyone
- *    guesses. The screen says it outright, with the commands.
+ *  ONE SCREEN WAS DELETED HERE, AND THAT IS THE INTERESTING PART
+ *    ConfigMissingScreen used to explain, at length, that the bundle had been
+ *    built without VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY - and that
+ *    setting them now would not help, because VITE_ variables are inlined at
+ *    BUILD time and the app had to be rebuilt. It existed because that
+ *    failure was otherwise a BLANK WHITE PAGE with the cause visible only in
+ *    a console nobody had open.
+ *
+ *    It is gone because the situation it explained can no longer arise. With
+ *    Supabase retired, the client has NO build-time configuration at all: it
+ *    talks to /api/auth on its own origin, and the session is a cookie the
+ *    browser manages.
+ *
+ *    Deleting a screen because a whole class of failure stopped existing is a
+ *    better outcome than writing a clearer version of it. The best error
+ *    message is the one that can never be shown.
  */
 import { AlertTriangle, Loader2 } from "lucide-react";
-
-export function ConfigMissingScreen() {
-  return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center px-4">
-      <div className="max-w-lg rounded-lg border border-amber-500/30 bg-amber-500/5 p-6">
-        <h1 className="flex items-center gap-2 font-mono text-sm text-amber-400 mb-3">
-          <AlertTriangle className="w-4 h-4" />
-          Client configuration missing
-        </h1>
-        <p className="text-xs text-zinc-400 font-mono leading-relaxed mb-3">
-          This build has no <code className="text-zinc-200">VITE_SUPABASE_URL</code> or{" "}
-          <code className="text-zinc-200">VITE_SUPABASE_ANON_KEY</code>. They are inlined
-          when the bundle is built, so setting them now is not enough - the app has to be
-          rebuilt.
-        </p>
-        <pre className="text-[11px] font-mono bg-zinc-950 border border-zinc-800 rounded p-3 text-zinc-400 overflow-x-auto">
-{`# add both to .env, then
-npm run build
-npm start`}
-        </pre>
-        <p className="text-[11px] text-zinc-500 font-mono mt-3">
-          Run <code className="text-zinc-300">npm run doctor</code> to check the rest of the setup.
-        </p>
-      </div>
-    </div>
-  );
-}
 
 export function LoadingScreen() {
   return (

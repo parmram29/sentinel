@@ -130,10 +130,20 @@ export function providerFor(model: string): AiProvider {
 export const hasQwenKey = () => Boolean(process.env.QWEN_API_KEY?.trim());
 export const hasAnthropicKey = () => Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 
+/** Can this server run an audit at all? Reported at startup, enforced at call time. */
+export const hasAnyProviderKey = () => hasQwenKey() || hasAnthropicKey();
+
 // ---------------------------------------------------------------------------
 // 1.1.3  Fail fast, with the fix in the message
 // ---------------------------------------------------------------------------
-const REQUIRED_VARS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"] as const;
+/**
+ * Nothing is unconditionally required any more.
+ *
+ * SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY used to be. Authentication is
+ * now argon2id plus a sessions table this project owns (5.5, 5.6), so a
+ * third-party service is no longer part of starting up.
+ */
+const REQUIRED_VARS: readonly string[] = [];
 
 /**
  * Every reason this server must refuse to start, as a list of sentences.
@@ -164,13 +174,22 @@ export function environmentProblems(): string[] {
         `Copy .env.example to .env and fill these in before starting.`,
     );
 
-  // The ladder can span both providers, so what is actually required is ONE
-  // usable key. Tiers whose provider has no key are dropped from the ladder
-  // (see 6.1) rather than failing at request time.
-  if (!process.env.QWEN_API_KEY && !process.env.ANTHROPIC_API_KEY)
-    problems.push(
-      `No AI provider key set. Provide QWEN_API_KEY or ANTHROPIC_API_KEY in .env.`,
-    );
+  // A MISSING PROVIDER KEY IS NO LONGER FATAL, and that is a deliberate
+  // change rather than a relaxation of standards.
+  //
+  // This check made sense when calling a model was the whole of the backend.
+  // It is not any more: authentication, history, budgets, tokens, the event
+  // log and every database route work without ever contacting a provider. So
+  // refusing to boot punished the operator for a capability most requests
+  // never touch - and blocked development entirely whenever a key was being
+  // rotated.
+  //
+  // Audits now refuse at CALL time, with a message naming the missing
+  // variable, which is where the problem actually is. Startup says so once,
+  // loudly, in the banner (8.2), so nobody is surprised later.
+  //
+  // The general rule: fail fast on what makes the service WRONG, not on what
+  // makes one feature unavailable.
 
   // A model name is only usable if ITS provider has a key.
   //

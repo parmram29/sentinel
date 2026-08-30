@@ -29,7 +29,6 @@
 import { useState } from "react";
 import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 
-import { supabaseConfigured } from "./lib/supabase";
 import { exportReport } from "./utils/exportUtils";
 import type { HistoryEntry } from "./types";
 import AuthGate from "./components/AuthGate";
@@ -44,7 +43,7 @@ import { useAuditHistory } from "./client/05-history/useAuditHistory";
 import { useUrlScan } from "./client/06-tools/useUrlScan";
 import { useCliRunner } from "./client/06-tools/useCliRunner";
 
-import { ConfigMissingScreen, LoadingScreen } from "./client/07-screens/GateScreens";
+import { LoadingScreen } from "./client/07-screens/GateScreens";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
 import PayloadEditor from "./client/08-components/PayloadEditor";
@@ -105,7 +104,6 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Gate 1: no client config. See C7.1 - this used to be a blank white page.
   // -------------------------------------------------------------------------
-  if (!supabaseConfigured) return <ConfigMissingScreen />;
 
   // -------------------------------------------------------------------------
   // Gate 2: still finding out who we are and what we may do.
@@ -163,7 +161,7 @@ export default function App() {
         isDevMode={isDevMode}
         onToggleDevMode={() => setIsDevMode((d) => !d)}
         isDemoVisitor={isDemoVisitor}
-        userEmail={auth.session?.user?.email}
+        userEmail={auth.session?.email}
         historyCount={history.history.length}
         rightView={rightView}
         onToggleHistory={() =>

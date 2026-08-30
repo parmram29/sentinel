@@ -22,7 +22,6 @@
  *    a public demo should not publish what it costs its owner to run.
  */
 import { useEffect, useState } from "react";
-import { supabase, supabaseConfigured } from "../../lib/supabase";
 import type { ModelRate } from "../../lib/estimate";
 
 export interface RuntimeConfig {
@@ -48,14 +47,11 @@ export function useRuntimeConfig(session: unknown): RuntimeConfig | null {
     let cancelled = false;
 
     (async () => {
+      // No Authorization header. The session is an HttpOnly cookie the
+      // browser attaches on its own, once credentials are asked for.
       const headers: Record<string, string> = {};
-      if (supabaseConfigured) {
-        const { data } = await supabase.auth.getSession();
-        const token = data.session?.access_token;
-        if (token) headers.Authorization = `Bearer ${token}`;
-      }
       try {
-        const r = await fetch("/api/runtime", { headers });
+        const r = await fetch("/api/runtime", { headers, credentials: "same-origin" });
         if (!cancelled) setConfig(r.ok ? await r.json() : null);
       } catch {
         if (!cancelled) setConfig(null);
