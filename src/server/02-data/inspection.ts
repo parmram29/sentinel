@@ -1,0 +1,385 @@
+/**
+ * ===========================================================================
+ *  2.5  INSPECTIONS AND WEAKNESSES - the audit trail, as rows
+ * ===========================================================================
+ *
+ *  WHAT CHANGES HERE
+ *    An audit stops being a JSON blob returned once and forgotten, and
+ *    becomes a row in `inspection` with its findings as rows in `weakness`.
+ *
+ *    That is the difference between a shoebox of receipts and a spreadsheet.
+ *    Both hold the same information; only one can answer a question.
+ *
+ *  WHAT IT MAKES POSSIBLE, IMMEDIATELY
+ *    - history that follows the analyst instead of living in one browser
+ *    - "every critical weakness ever found", as one query
+ *    - the content-addressed cache: same code, same model, already answered
+ *    - severity-first triage, because gravity_order is sortable
+ *
+ *  WHAT IS DELIBERATELY NOT STORED
+ *    The submitted source. Only its SHA-256 digest.
+ *
+ *    People send their private code to a security tool. Every byte kept is a
+ *    byte that can leak, and a digest answers the only question the system
+ *    needs to ask of it: have I seen this exact content before?
+ *
+ *    The one exception is `weakness.offending_code`, a fragment the model
+ *    quoted back. That is why the weakness_digest view (migration 120.1)
+ *    exists and why most screens read it rather than the table.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - the report shape changes (src/constants.ts is the schema)
+ *    - history needs different fields
+ */
+import { createHash } from "node:crypto";
+import type { AuditResult, Finding } from "../../types.js";
+import { hasDatabase, query, transaction } from "./pool.js";
+
+/** Severity word to sort order. The reason weakness stores both. */
+const GRAVITY_ORDER: Record<string, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+  INFO: 4,
+};
+
+/**
+ * Sorting by the severity WORD gives CRITICAL, HIGH, INFO, LOW, MEDIUM -
+ * alphabetical order, with INFO above MEDIUM. In a security tool that buries
+ * the dangerous findings under the harmless ones, silently, because the sort
+ * did exactly what it was asked.
+ *
+ * An unknown severity maps to INFO rather than to 0. Guessing high would let
+ * a malformed model response push itself to the top of every report.
+ */
+function gravityOrder(severity: string): number {
+  return GRAVITY_ORDER[severity?.toUpperCase()] ?? 4;
+}
+
+/** Normalise to one of the five the CHECK constraint permits. */
+function gravity(severity: string): string {
+  const upper = severity?.toUpperCase();
+  return upper in GRAVITY_ORDER ? upper : "INFO";
+}
+
+export function contentDigest(payload: string): Buffer {
+  return createHash("sha256").update(payload, "utf8").digest();
+}
+
+export interface RecordInspection {
+  engagementRef?: string | null;
+  analystId?: number | null;
+  payload: string;
+  sourceLabel?: string | null;
+  provider: string;
+  model: string;
+  replyRoute: "tool" | "json";
+  report: AuditResult;
+  tokensSent: number;
+  tokensReturned: number;
+  costUsd: number;
+}
+
+export interface StoredInspection {
+  inspectionId: number;
+  publicRef: string;
+}
+
+/**
+ * Store one completed inspection and its weaknesses.
+ *
+ * WHY THIS IS ONE TRANSACTION
+ *   An inspection with no weaknesses is indistinguishable from a clean
+ *   result. If the inspection row committed and the weakness rows failed,
+ *   the system would report "no problems found" for an audit that found
+ *   several - the worst possible failure for a security tool, because it is
+ *   silent and it is reassuring.
+ *
+ *   Either the whole report is recorded or none of it is.
+ */
+export async function recordInspection(
+  input: RecordInspection,
+): Promise<StoredInspection | null> {
+  if (!hasDatabase()) return null;
+
+  return transaction(async (client) => {
+    const engagementId = input.engagementRef
+      ? await resolveEngagement(client, input.engagementRef, input.analystId ?? null)
+      : null;
+
+    const inspection = await client.query<{
+      inspection_id: string;
+      public_ref: string;
+    }>(
+      `INSERT INTO inspection
+         (engagement_id, analyst_id, content_digest, content_bytes, source_label,
+          provider, model_name, reply_route, run_state, verdict, clean_result,
+          tokens_sent, tokens_returned, cost_usd, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'succeeded', $9, $10, $11, $12, $13, now())
+       RETURNING inspection_id, public_ref`,
+      [
+        engagementId,
+        input.analystId ?? null,
+        contentDigest(input.payload),
+        Buffer.byteLength(input.payload, "utf8"),
+        input.sourceLabel ?? null,
+        input.provider,
+        input.model,
+        input.replyRoute,
+        input.report.managementSummary?.complianceStatus ?? null,
+        input.report.isSecure ?? null,
+        input.tokensSent,
+        input.tokensReturned,
+        input.costUsd,
+      ],
+    );
+
+    const inspectionId = Number(inspection.rows[0].inspection_id);
+    const findings: Finding[] = input.report.findings ?? [];
+
+    for (let i = 0; i < findings.length; i++) {
+      const f = findings[i];
+      await client.query(
+        `INSERT INTO weakness
+           (inspection_id, position_in_run, gravity, gravity_order,
+            category, summary, remedy, offending_code, remedy_steps)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          inspectionId,
+          // 1-based, and it is the MODEL's order, not a re-sort. Rows in a
+          // table have no inherent order, so the sequence the model chose is
+          // information that would otherwise be lost.
+          i + 1,
+          gravity(f.severity),
+          gravityOrder(f.severity),
+          f.domain || "uncategorised",
+          f.finding,
+          f.remediation,
+          f.affectedCode ?? null,
+          f.detailedSteps ?? null,
+        ],
+      );
+    }
+
+    return {
+      inspectionId,
+      publicRef: inspection.rows[0].public_ref,
+    };
+  });
+}
+
+/** Find or open an engagement by its public reference. */
+async function resolveEngagement(
+  client: { query: (t: string, v?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> },
+  ref: string,
+  analystId: number | null,
+): Promise<number | null> {
+  // A reference that looks nothing like a uuid is not worth a round trip, and
+  // passing it to a uuid column would throw rather than return no rows.
+  if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
+
+  const found = await client.query(
+    "SELECT engagement_id FROM engagement WHERE public_ref = $1",
+    [ref],
+  );
+  if (found.rows.length > 0) return Number(found.rows[0].engagement_id);
+
+  const created = await client.query(
+    `INSERT INTO engagement (public_ref, analyst_id)
+     VALUES ($1, $2)
+     RETURNING engagement_id`,
+    [ref, analystId],
+  );
+  return Number(created.rows[0].engagement_id);
+}
+
+/**
+ * Has this exact content already been audited by this exact model?
+ *
+ * WHY THE MODEL IS PART OF THE KEY
+ *   The same code analysed by a small fast model and a large careful one
+ *   gives different answers. Serving the cheap one to somebody who asked for
+ *   the good one would be quietly wrong.
+ *
+ * The partial unique index (migration 090) only covers succeeded rows, so a
+ * failure can never be served as a cached answer.
+ */
+export async function cachedInspection(
+  payload: string,
+  model: string,
+): Promise<{ publicRef: string; report: AuditResult } | null> {
+  if (!hasDatabase()) return null;
+
+  const rows = await query<{
+    inspection_id: string;
+    public_ref: string;
+    verdict: string | null;
+    clean_result: boolean | null;
+  }>(
+    `SELECT inspection_id, public_ref, verdict, clean_result
+       FROM inspection
+      WHERE content_digest = $1
+        AND model_name = $2
+        AND run_state = 'succeeded'
+      LIMIT 1`,
+    [contentDigest(payload), model],
+  );
+  if (rows.length === 0) return null;
+
+  const findings = await weaknessesFor(Number(rows[0].inspection_id));
+  return {
+    publicRef: rows[0].public_ref,
+    report: {
+      isSecure: rows[0].clean_result ?? findings.length === 0,
+      Secure: rows[0].clean_result ?? findings.length === 0,
+      findings,
+      seniorDeveloperTips: [],
+      managementSummary: {
+        complianceStatus: rows[0].verdict ?? "UNKNOWN",
+        legalJurisdiction: "",
+        executiveActionRequired: "",
+        auditTrailId: rows[0].public_ref,
+      },
+    },
+  };
+}
+
+/** Findings for one inspection, worst first. */
+export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
+  const rows = await query<{
+    gravity: string;
+    category: string;
+    summary: string;
+    remedy: string;
+    offending_code: string | null;
+    remedy_steps: string[] | null;
+  }>(
+    `SELECT gravity, category, summary, remedy, offending_code, remedy_steps
+       FROM weakness
+      WHERE inspection_id = $1
+      ORDER BY gravity_order, position_in_run`,
+    [inspectionId],
+  );
+
+  return rows.map((r) => ({
+    severity: r.gravity,
+    domain: r.category,
+    finding: r.summary,
+    remediation: r.remedy,
+    affectedCode: r.offending_code ?? undefined,
+    detailedSteps: r.remedy_steps ?? undefined,
+  }));
+}
+
+/**
+ * History, newest first, WITHOUT the submitted code fragments.
+ *
+ * Reads weakness_digest (migration 120.1) rather than the table, so the most
+ * sensitive column cannot reach a history screen even by accident. A leak
+ * would take deliberately changing this query, not forgetting a column.
+ */
+export async function inspectionHistory(
+  analystId: number | null,
+  limit: number,
+  offset = 0,
+): Promise<{
+  total: number;
+  items: Array<{
+    ref: string;
+    startedAt: string;
+    sourceLabel: string | null;
+    verdict: string | null;
+    clean: boolean | null;
+    weaknessCount: number;
+    criticalCount: number;
+    costUsd: number | null;
+  }>;
+}> {
+  const totalRows = await query<{ n: string }>(
+    `SELECT count(*)::text AS n
+       FROM inspection
+      WHERE run_state = 'succeeded'
+        AND ($1::bigint IS NULL OR analyst_id = $1)`,
+    [analystId],
+  );
+
+  const rows = await query<{
+    public_ref: string;
+    started_at: Date;
+    source_label: string | null;
+    verdict: string | null;
+    clean_result: boolean | null;
+    cost_usd: string | null;
+    weakness_count: string;
+    critical_count: string;
+  }>(
+    `SELECT i.public_ref
+          , i.started_at
+          , i.source_label
+          , i.verdict
+          , i.clean_result
+          , i.cost_usd
+          , count(w.weakness_id)::text                                   AS weakness_count
+          , count(w.weakness_id) FILTER (WHERE w.gravity_order = 0)::text AS critical_count
+       FROM inspection AS i
+       LEFT JOIN weakness AS w ON w.inspection_id = i.inspection_id
+      WHERE i.run_state = 'succeeded'
+        AND ($1::bigint IS NULL OR i.analyst_id = $1)
+      GROUP BY i.inspection_id
+      ORDER BY i.started_at DESC
+      LIMIT $2 OFFSET $3`,
+    [analystId, limit, offset],
+  );
+
+  return {
+    total: Number(totalRows[0]?.n ?? 0),
+    items: rows.map((r) => ({
+      ref: r.public_ref,
+      startedAt: r.started_at.toISOString(),
+      sourceLabel: r.source_label,
+      verdict: r.verdict,
+      clean: r.clean_result,
+      weaknessCount: Number(r.weakness_count),
+      criticalCount: Number(r.critical_count),
+      costUsd: r.cost_usd === null ? null : Number(r.cost_usd),
+    })),
+  };
+}
+
+/** One full report by its public reference. */
+export async function inspectionByRef(
+  ref: string,
+): Promise<{ ref: string; report: AuditResult } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
+
+  const rows = await query<{
+    inspection_id: string;
+    public_ref: string;
+    verdict: string | null;
+    clean_result: boolean | null;
+  }>(
+    `SELECT inspection_id, public_ref, verdict, clean_result
+       FROM inspection
+      WHERE public_ref = $1`,
+    [ref],
+  );
+  if (rows.length === 0) return null;
+
+  const findings = await weaknessesFor(Number(rows[0].inspection_id));
+  return {
+    ref: rows[0].public_ref,
+    report: {
+      isSecure: rows[0].clean_result ?? findings.length === 0,
+      Secure: rows[0].clean_result ?? findings.length === 0,
+      findings,
+      seniorDeveloperTips: [],
+      managementSummary: {
+        complianceStatus: rows[0].verdict ?? "UNKNOWN",
+        legalJurisdiction: "",
+        executiveActionRequired: "",
+        auditTrailId: rows[0].public_ref,
+      },
+    },
+  };
+}

@@ -64,7 +64,7 @@ Return ONLY a single JSON object conforming exactly to this JSON Schema. No pros
 
 ${JSON.stringify(AUDIT_RESPONSE_SCHEMA)}`;
 
-const TOOL_NAME = "audit_report";
+export const TOOL_NAME = "audit_report";
 const TOOL_DESCRIPTION = "Return the structured security audit report.";
 
 // ---------------------------------------------------------------------------
@@ -118,9 +118,9 @@ export async function runAudit(
   const userMessage = `Audit the following payload:\n\n${payload}`;
   const isQwen = providerFor(model) === "qwen";
 
-  if (isQwen && !qwenClient)
+  if (isQwen && !qwenClient())
     throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
-  if (!isQwen && !anthropicClient)
+  if (!isQwen && !anthropicClient())
     throw new Error(`No ANTHROPIC_API_KEY configured for model "${model}".`);
 
   const toolCall = isQwen ? qwenToolCall : anthropicToolCall;
@@ -146,7 +146,7 @@ async function qwenToolCall(
   maxTokens: number,
   userMessage: string,
 ): Promise<AuditOutcome> {
-  const resp = await qwenClient!.chat.completions.create({
+  const resp = await qwenClient()!.chat.completions.create({
     model,
     max_tokens: maxTokens,
     messages: [
@@ -199,7 +199,7 @@ async function qwenJsonMode(
   maxTokens: number,
   userMessage: string,
 ): Promise<AuditOutcome> {
-  const resp = await qwenClient!.chat.completions.create({
+  const resp = await qwenClient()!.chat.completions.create({
     model,
     max_tokens: maxTokens,
     response_format: { type: "json_object" },
@@ -233,7 +233,7 @@ async function anthropicToolCall(
   maxTokens: number,
   userMessage: string,
 ): Promise<AuditOutcome> {
-  const resp = await anthropicClient!.messages.create({
+  const resp = await anthropicClient()!.messages.create({
     model,
     max_tokens: maxTokens,
     system: SYSTEM_INSTRUCTION,
@@ -262,7 +262,7 @@ async function anthropicJsonMode(
   maxTokens: number,
   userMessage: string,
 ): Promise<AuditOutcome> {
-  const resp = await anthropicClient!.messages.create({
+  const resp = await anthropicClient()!.messages.create({
     model,
     max_tokens: maxTokens,
     system: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}`,

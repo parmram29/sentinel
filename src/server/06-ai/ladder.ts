@@ -54,7 +54,7 @@ export const MODEL_LADDER = envList("MODEL_LADDER", "qwen-flash,qwen-plus")
   // Apply the region suffix - see the bug described in 1.3.
   .map(withRegion)
   // A tier whose provider has no key would fail every request that reached it.
-  .filter((m) => (providerFor(m) === "qwen" ? hasQwenKey : hasAnthropicKey));
+  .filter((m) => (providerFor(m) === "qwen" ? hasQwenKey() : hasAnthropicKey()));
 
 export const LADDER_BASE_CHARS = envNum("LADDER_BASE_CHARS", 2000);
 

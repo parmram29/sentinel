@@ -31,7 +31,7 @@ export async function ipGuard(
   const ip = getIP(req);
   const rid = getRid(req);
 
-  if (isBlocked(ip)) {
+  if (await isBlocked(ip)) {
     siem("WARN", "BLOCKED_IP_HIT", ip, rid, {
       path: req.path,
       method: req.method,

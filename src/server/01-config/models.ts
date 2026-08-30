@@ -29,18 +29,38 @@ import type { ModelRate } from "../../lib/estimate.js";
 // ---------------------------------------------------------------------------
 // 1.3.1  Region, and the suffix it implies
 // ---------------------------------------------------------------------------
-export const QWEN_BASE_URL = envStr(
-  "QWEN_BASE_URL",
-  "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-);
+/**
+ * A FUNCTION, not a constant, and the reason is a bug this codebase has now
+ * produced three times.
+ *
+ * As a module-level const, this froze the moment 01-config was first imported
+ * - which is nearly the first thing that happens. An end-to-end test that
+ * pointed QWEN_BASE_URL at a mock provider in its setup got a client aimed at
+ * the REAL Alibaba endpoint, and failed with a 403 from a host it had never
+ * meant to contact.
+ *
+ * The same shape as hasQwenKey (1.1) and the eager provider clients (6.4):
+ * READ CONFIGURATION WHEN SOMEONE ASKS, NOT WHEN THE FILE LOADS. Import-time
+ * work looks harmless in production, where nothing changes after startup, and
+ * it is exactly what makes a module impossible to test.
+ */
+export function qwenBaseUrl(): string {
+  return envStr(
+    "QWEN_BASE_URL",
+    "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+  );
+}
 
-const QWEN_SUFFIX = /dashscope-us\./.test(QWEN_BASE_URL) ? "-us" : "";
+function qwenSuffix(): string {
+  return /dashscope-us\./.test(qwenBaseUrl()) ? "-us" : "";
+}
 
 /** Apply the region suffix to a Qwen model name that is missing it. */
 export function withRegion(model: string): string {
+  const suffix = qwenSuffix();
   const needsSuffix =
-    providerFor(model) === "qwen" && QWEN_SUFFIX && !model.endsWith(QWEN_SUFFIX);
-  return needsSuffix ? `${model}${QWEN_SUFFIX}` : model;
+    providerFor(model) === "qwen" && suffix && !model.endsWith(suffix);
+  return needsSuffix ? `${model}${suffix}` : model;
 }
 
 // ---------------------------------------------------------------------------

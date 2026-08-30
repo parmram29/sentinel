@@ -54,6 +54,9 @@ import {
   rejectBearer,
   requireScopeOrSession,
 } from "../05-auth/bearer.js";
+import { registerSink } from "../02-observability/siem.js";
+import { guardEventSink } from "../02-data/guard-event.js";
+import { hasDatabase } from "../02-data/pool.js";
 
 import { auditRoute } from "../07-routes/audit.js";
 import { urlScanRoute } from "../07-routes/url-scan.js";
@@ -61,6 +64,7 @@ import { executeRoute } from "../07-routes/execute.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
+import { historyItemRoute, historyRoute } from "../07-routes/history.js";
 import { eventsRoute } from "../07-routes/events.js";
 
 export async function createApp() {
@@ -79,6 +83,11 @@ export async function createApp() {
   // -------------------------------------------------------------------------
   // 8.1.2  Middleware, cheapest refusal first
   // -------------------------------------------------------------------------
+  // Wire the durable event sink. 02-observability and 02-data are siblings
+  // and neither imports the other, so this - the top layer, whose job is
+  // composing the pieces - is where they meet.
+  if (hasDatabase()) registerSink(guardEventSink);
+
   app.use(attachRequestId);
   app.use(securityHeaders);
   app.use(corsMiddleware);
@@ -128,6 +137,20 @@ export async function createApp() {
     rateLimit(auditMax, auditWindow),
     requireScopeOrSession("audit:read"),
     budgetRoute,
+  );
+
+  // History. Read-only and scoped: past findings are the product, not a demo.
+  app.get(
+    "/api/history",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:read"),
+    historyRoute,
+  );
+  app.get(
+    "/api/history/:ref",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:read"),
+    historyItemRoute,
   );
 
   // Privileged: runs programs on the host.

@@ -33,11 +33,18 @@
  *    INSURANCE, not an optimisation - it earns its keep when the price spread
  *    is wide (restore Opus and it stops one call eating a fifth of the month).
  *
- *  SCALE (5k users)
- *    Both counters live in THIS process's memory, so they are per-instance and
- *    reset on deploy - meaning N instances can spend N times the cap. Move to
- *    Redis (INCRBYFLOAT on a `spend:YYYY-MM` key) or a Postgres row updated in
- *    the same transaction as the audit record, keyed per tenant.
+ *  THE SCALE NOTE THIS FILE USED TO CARRY, NOW ACTED ON
+ *    "Both counters live in THIS process's memory, so they are per-instance
+ *     and reset on deploy - meaning N instances can spend N times the cap."
+ *
+ *    With DATABASE_URL set, admission goes through acquireBudget() below,
+ *    which claims money with the single atomic statement in 6.3. The counters
+ *    here remain as the no-database fallback.
+ *
+ *    It was worse than the note said. The cap was breakable by ONE instance:
+ *    read-then-write let simultaneous requests all read the same total and
+ *    all decide they fitted. Twenty claims of $0.10 against a $1.00 ceiling
+ *    reached $2.00. See db/verify/budget-race.sh.
  *
  *  EDIT THIS FILE WHEN
  *    - you move spend tracking to a shared store
@@ -51,6 +58,12 @@ import {
   PUBLIC_MAX_TOKENS,
 } from "../01-config/limits.js";
 import { MODEL_LADDER, selectModel } from "./ladder.js";
+import {
+  chargeSpend,
+  holdSpend,
+  releaseSpend,
+  type BudgetHold,
+} from "./budget-store.js";
 
 export interface TokenUsage {
   input_tokens?: number;
@@ -165,4 +178,104 @@ export function governBudget(chars: number, maxTokens: number): BudgetDecision {
     worstCase: estimateCost(chars, maxTokens, rateFor(MODEL_LADDER[0])),
     remaining,
   };
+}
+
+// ---------------------------------------------------------------------------
+// 6.2.4  Durable admission
+// ---------------------------------------------------------------------------
+
+/** A granted claim: which model, and the hold that must be settled. */
+export interface AcquiredBudget {
+  model: string;
+  downgradedFrom?: string;
+  worstCase: number;
+  holds: BudgetHold[];
+}
+
+/**
+ * Pick a model AND claim the money for it, atomically.
+ *
+ * WHY THE LADDER IS WALKED AGAIN HERE INSTEAD OF TRUSTING governBudget
+ *   governBudget reads the remaining budget and then chooses. Between those
+ *   two moments another request may have taken the money - which is the exact
+ *   race this whole change exists to close, so its answer is a PREFERENCE,
+ *   not a decision.
+ *
+ *   holdSpend is the authority. If a hold fails, the money went to someone
+ *   else in the meantime, so this steps DOWN the ladder and tries again with
+ *   a cheaper model. A cheaper report beats no report; that was already the
+ *   governor's policy, and this makes it true under concurrency rather than
+ *   only when nobody else is asking.
+ *
+ *   This is optimistic concurrency: assume it will work, detect that it did
+ *   not, retry with less. No locks held across the model choice, and no
+ *   possibility of two requests both being told yes.
+ *
+ * WHY PUBLIC REQUESTS TAKE TWO HOLDS
+ *   A demo visitor spends against both the daily public budget and the
+ *   overall monthly one. Both must be claimed, and if the second fails the
+ *   first is RELEASED before refusing - otherwise a refused request would
+ *   quietly consume daily budget it never used.
+ */
+export async function acquireBudget(
+  chars: number,
+  maxTokens: number,
+  isPublic: boolean,
+): Promise<AcquiredBudget | null> {
+  const preferred = selectModel(chars);
+  const startIndex = Math.max(MODEL_LADDER.indexOf(preferred), 0);
+
+  for (let i = startIndex; i >= 0; i--) {
+    const model = MODEL_LADDER[i] ?? preferred;
+    const worstCase = estimateCost(chars, maxTokens, rateFor(model));
+    const holds: BudgetHold[] = [];
+
+    const monthly = await holdSpend("service_monthly", worstCase);
+    if (!monthly) continue; // too expensive right now - try a cheaper tier
+    holds.push(monthly);
+
+    if (isPublic) {
+      const daily = await holdSpend("public_daily", worstCase);
+      if (!daily) {
+        // Give back what we already took. A refusal must cost nothing.
+        await releaseSpend(monthly);
+        continue;
+      }
+      holds.push(daily);
+    }
+
+    return {
+      model,
+      downgradedFrom: model === preferred ? undefined : preferred,
+      worstCase,
+      holds,
+    };
+  }
+
+  return null; // even the cheapest tier does not fit
+}
+
+/** Settle every hold from an acquisition with what the call actually cost. */
+export async function settleBudget(
+  acquired: AcquiredBudget,
+  model: string,
+  usage: TokenUsage | undefined,
+  inspectionId?: number,
+): Promise<number> {
+  const actual = actualCost(
+    usage?.input_tokens ?? 0,
+    usage?.output_tokens ?? 0,
+    rateFor(model),
+  );
+  for (const hold of acquired.holds) {
+    await chargeSpend(hold, actual, inspectionId);
+  }
+  return actual;
+}
+
+/** Return every hold. For the path where the call failed and cost nothing. */
+export async function abandonBudget(acquired: AcquiredBudget): Promise<void> {
+  for (const hold of acquired.holds) {
+    await releaseSpend(hold);
+  }
 }

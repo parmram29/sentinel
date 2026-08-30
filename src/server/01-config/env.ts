@@ -109,8 +109,26 @@ export function providerFor(model: string): AiProvider {
 // ---------------------------------------------------------------------------
 // 1.1.2  Which keys we actually have
 // ---------------------------------------------------------------------------
-export const hasQwenKey = Boolean(process.env.QWEN_API_KEY);
-export const hasAnthropicKey = Boolean(process.env.ANTHROPIC_API_KEY);
+/**
+ * FUNCTIONS, NOT CONSTANTS - and the bug that made the difference matter.
+ *
+ * These used to be `const hasQwenKey = Boolean(process.env.QWEN_API_KEY)`,
+ * evaluated the instant this module was imported. Anything that reached
+ * 01-config transitively - which is nearly everything - froze the answer
+ * before a caller had a chance to set the variable.
+ *
+ * That is the SAME mistake environmentProblems() made and this file already
+ * documents: reading configuration at import time rather than when someone
+ * asks. It was found by an end-to-end test that set QWEN_API_KEY in its
+ * setup, after the import graph had already been walked, and got "No
+ * QWEN_API_KEY configured" from a process where the variable was plainly set.
+ *
+ * In production it looks harmless because nothing changes the environment
+ * after startup. It is still the wrong shape, and the wrong shape is what
+ * makes a thing untestable.
+ */
+export const hasQwenKey = () => Boolean(process.env.QWEN_API_KEY?.trim());
+export const hasAnthropicKey = () => Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 
 // ---------------------------------------------------------------------------
 // 1.1.3  Fail fast, with the fix in the message
