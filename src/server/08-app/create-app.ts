@@ -64,8 +64,14 @@ import { executeRoute } from "../07-routes/execute.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
-import { historyItemRoute, historyRoute } from "../07-routes/history.js";
+import {
+  historyItemRoute,
+  historyRoute,
+  searchRoute,
+} from "../07-routes/history.js";
 import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
+import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
+import { startAuditWorker } from "../06-ai/worker.js";
 import { eventsRoute } from "../07-routes/events.js";
 
 export async function createApp() {
@@ -88,6 +94,23 @@ export async function createApp() {
   // and neither imports the other, so this - the top layer, whose job is
   // composing the pieces - is where they meet.
   if (hasDatabase()) registerSink(guardEventSink);
+
+  // Start consuming queued audits. Failing to start the worker must NOT stop
+  // the server: synchronous audits, history, search and everything else keep
+  // working, and only the batch endpoint is affected. A queue is a feature,
+  // not a prerequisite.
+  if (hasDatabase()) {
+    startAuditWorker()
+      .then((started) => {
+        if (!started) console.error("[app] audit worker did not start");
+      })
+      .catch((err) =>
+        console.error(
+          "[app] audit worker failed to start:",
+          err instanceof Error ? err.message : err,
+        ),
+      );
+  }
 
   app.use(attachRequestId);
   app.use(securityHeaders);
@@ -131,6 +154,20 @@ export async function createApp() {
     urlScanRoute,
   );
 
+  // Batch: accepted and queued, never performed inline. See 7.10.
+  app.post(
+    "/api/audit/batch",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:run"),
+    batchRoute,
+  );
+  app.get(
+    "/api/audit/batch/status",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:read"),
+    batchStatusRoute,
+  );
+
   // Budget position. Read-only, and cheap, but it reports spend, so it is
   // scoped rather than public.
   app.get(
@@ -152,6 +189,12 @@ export async function createApp() {
     rateLimit(auditMax, auditWindow),
     requireScopeOrSession("audit:read"),
     historyRoute,
+  );
+  app.get(
+    "/api/weaknesses/search",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:read"),
+    searchRoute,
   );
   app.get(
     "/api/history/:ref",

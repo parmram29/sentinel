@@ -31,7 +31,12 @@
  */
 import type { Request, Response } from "express";
 import { hasDatabase } from "../02-data/pool.js";
-import { inspectionByRef, inspectionHistory } from "../02-data/inspection.js";
+import {
+  inspectionByRef,
+  inspectionHistory,
+  searchWeaknesses,
+  weaknessCategories,
+} from "../02-data/inspection.js";
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -101,4 +106,55 @@ export async function historyItemRoute(req: Request, res: Response) {
   }
 
   res.json({ ref: found.ref, ...found.report });
+}
+
+// ---------------------------------------------------------------------------
+//  7.8.3  GET /api/weaknesses/search
+// ---------------------------------------------------------------------------
+/**
+ * Search past findings.
+ *
+ * WHY THE QUERY IS A PARAMETER AND NOT INTERPOLATED
+ *   It arrives from a query string, which is the textbook shape of an
+ *   injection. Shipping one in a tool that FINDS injections would be an
+ *   awkward thing to explain, so the search text is bound, never concatenated
+ *   - and websearch_to_tsquery is chosen partly because it cannot throw on
+ *   malformed input, so a stray parenthesis is an empty result rather than a
+ *   500.
+ */
+export async function searchRoute(req: Request, res: Response) {
+  if (!hasDatabase()) {
+    return res.status(503).json({ error: "Search requires a database." });
+  }
+
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (!q) {
+    // Not an error - an empty box is the normal first state. Hand back the
+    // categories so the interface can offer real starting points instead of
+    // making the reader guess what is in there.
+    return res.json({
+      total: 0,
+      items: [],
+      categories: await weaknessCategories(),
+      query: "",
+    });
+  }
+
+  // A query long enough to be pathological is not a real search.
+  if (q.length > 200) {
+    return res.status(400).json({ error: "Search text is too long." });
+  }
+
+  const limit = readLimit(req.query.limit);
+  const offset = readOffset(req.query.offset);
+  const page = await searchWeaknesses(q, limit, offset);
+
+  res.json({
+    ...page,
+    query: q,
+    limit,
+    offset,
+    hasMore: offset + page.items.length < page.total,
+    nextOffset: offset + page.items.length,
+  });
 }

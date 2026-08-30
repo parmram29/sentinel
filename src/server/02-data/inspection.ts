@@ -33,7 +33,7 @@
  */
 import { createHash } from "node:crypto";
 import type { AuditResult, Finding } from "../../types.js";
-import { hasDatabase, query, transaction } from "./pool.js";
+import { hasDatabase, query as query_, transaction } from "./pool.js";
 
 /** Severity word to sort order. The reason weakness stores both. */
 const GRAVITY_ORDER: Record<string, number> = {
@@ -211,7 +211,7 @@ export async function cachedInspection(
 ): Promise<{ publicRef: string; report: AuditResult } | null> {
   if (!hasDatabase()) return null;
 
-  const rows = await query<{
+  const rows = await query_<{
     inspection_id: string;
     public_ref: string;
     verdict: string | null;
@@ -247,7 +247,7 @@ export async function cachedInspection(
 
 /** Findings for one inspection, worst first. */
 export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
-  const rows = await query<{
+  const rows = await query_<{
     gravity: string;
     category: string;
     summary: string;
@@ -296,7 +296,7 @@ export async function inspectionHistory(
     costUsd: number | null;
   }>;
 }> {
-  const totalRows = await query<{ n: string }>(
+  const totalRows = await query_<{ n: string }>(
     `SELECT count(*)::text AS n
        FROM inspection
       WHERE run_state = 'succeeded'
@@ -304,7 +304,7 @@ export async function inspectionHistory(
     [analystId],
   );
 
-  const rows = await query<{
+  const rows = await query_<{
     public_ref: string;
     started_at: Date;
     source_label: string | null;
@@ -353,7 +353,7 @@ export async function inspectionByRef(
 ): Promise<{ ref: string; report: AuditResult } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
 
-  const rows = await query<{
+  const rows = await query_<{
     inspection_id: string;
     public_ref: string;
     verdict: string | null;
@@ -382,4 +382,121 @@ export async function inspectionByRef(
       },
     },
   };
+}
+
+/**
+ * Search past findings.
+ *
+ * WHY websearch_to_tsquery AND NOT plainto_tsquery
+ *   plainto_tsquery ANDs every word, so a two-word query silently becomes a
+ *   demand that both appear - and a user typing a phrase gets nothing back
+ *   with no clue why.
+ *
+ *   websearch_to_tsquery understands what people actually type into a search
+ *   box: quoted phrases, OR, and a leading minus to exclude. It also never
+ *   throws on malformed input, which matters because this string comes
+ *   straight from a query parameter. to_tsquery WOULD throw on a stray
+ *   parenthesis, turning a typo into a 500.
+ *
+ * WHY ts_rank READS THE WEIGHTS
+ *   Migration 160 weights the summary above the category above the remedy, so
+ *   a finding whose REMEDY mentions "injection" in passing cannot outrank one
+ *   that actually is an injection.
+ *
+ * WHY ts_headline
+ *   It returns the matching fragment with the hit marked, so a result list
+ *   shows WHY each row matched rather than making the reader guess.
+ */
+export interface WeaknessHit {
+  inspectionRef: string;
+  sourceLabel: string | null;
+  foundAt: string;
+  gravity: string;
+  category: string;
+  summary: string;
+  highlight: string;
+  rank: number;
+}
+
+export async function searchWeaknesses(
+  query: string,
+  limit = 25,
+  offset = 0,
+): Promise<{ total: number; items: WeaknessHit[] }> {
+  if (!hasDatabase() || !query.trim()) return { total: 0, items: [] };
+
+  const totals = await query_(
+    `SELECT count(*)::text AS n
+       FROM weakness
+      WHERE search @@ websearch_to_tsquery('english', $1)`,
+    [query],
+  );
+
+  const rows = await query_<{
+    public_ref: string;
+    source_label: string | null;
+    started_at: Date;
+    gravity: string;
+    category: string;
+    summary: string;
+    highlight: string;
+    rank: number;
+  }>(
+    `SELECT i.public_ref
+          , i.source_label
+          , i.started_at
+          , w.gravity
+          , w.category
+          , w.summary
+          , ts_headline('english', w.summary,
+              websearch_to_tsquery('english', $1),
+              'StartSel=<mark>, StopSel=</mark>, MaxWords=24, MinWords=8')  AS highlight
+          , ts_rank(w.search, websearch_to_tsquery('english', $1))          AS rank
+       FROM weakness   AS w
+       JOIN inspection AS i ON i.inspection_id = w.inspection_id
+      WHERE w.search @@ websearch_to_tsquery('english', $1)
+      ORDER BY rank DESC, w.gravity_order, i.started_at DESC
+      LIMIT $2 OFFSET $3`,
+    [query, limit, offset],
+  );
+
+  return {
+    total: Number((totals[0] as { n: string })?.n ?? 0),
+    items: rows.map((r) => ({
+      inspectionRef: r.public_ref,
+      sourceLabel: r.source_label,
+      foundAt: r.started_at.toISOString(),
+      gravity: r.gravity,
+      category: r.category,
+      summary: r.summary,
+      highlight: r.highlight,
+      rank: Number(r.rank),
+    })),
+  };
+}
+
+/**
+ * The categories seen so far, most common first.
+ *
+ * A search box with no idea what is in the corpus is a guessing game. This is
+ * what lets the interface offer real starting points instead.
+ */
+export async function weaknessCategories(): Promise<
+  Array<{ category: string; count: number; criticalCount: number }>
+> {
+  if (!hasDatabase()) return [];
+  const rows = await query_<{ category: string; n: string; crit: string }>(
+    `SELECT category
+          , count(*)::text                                  AS n
+          , count(*) FILTER (WHERE gravity_order = 0)::text  AS crit
+       FROM weakness
+      GROUP BY category
+      ORDER BY count(*) DESC
+      LIMIT 40`,
+  );
+  return rows.map((r) => ({
+    category: r.category,
+    count: Number(r.n),
+    criticalCount: Number(r.crit),
+  }));
 }

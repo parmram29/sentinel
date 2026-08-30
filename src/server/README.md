@@ -20,6 +20,9 @@ answerable without reading the whole codebase.
 | Change what gets logged | `02-observability/siem.ts` |
 | Tune the database pool | `02-data/pool.ts` |
 | Change how migrations are applied | `02-data/migrate.ts` |
+| Tune queue retries or concurrency | `02-data/queue.ts` |
+| Change what a queued audit does | `06-ai/worker.ts` |
+| Change search ranking | `db/migrations/160_*.sql` (the weights) |
 | Change the schema itself | `db/migrations/` - a **new** numbered file |
 | Tune blocking / strikes | `03-security/reputation.ts` |
 | Allow or block an IP range for URL scans | `03-security/ssrf.ts` |
