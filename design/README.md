@@ -76,14 +76,24 @@ tool looks like every other one.
 
 ### The mark
 
-A black jaguar in the shield. Silhouette and two glowing eyes - nothing else.
+A black jaguar in the shield, matching the reference: the face **emerges from
+darkness** rather than being drawn on it.
 
-The silhouette has to carry the species on its own, so the proportions are the
-whole design: broader than tall, small rounded ears set low and wide, heavy
-jaw. Eyes are a flat almond with a vertical slit; round eyes read as a pet.
+**There is no outline anywhere.** Light falls from above, the brow catches it,
+and the jaw falls away to pure black. The eyes are the only real light source
+in the entire interface, with a little of their own glow spilling onto the
+muzzle.
 
-At 16px the head drops out and what survives is shield plus two eyes. That is
-the honest floor and it is still recognisable.
+Three earlier attempts and what each got wrong:
+
+1. **Rim-lit outline.** Read as a drawing of a cat, not a cat in the dark.
+2. **Broad radial glow.** Read as fog - a soft blob with no form in it.
+3. **Directional falloff.** Correct. A head is legible because light has a
+   direction, and a purely radial glow has none.
+
+At 16px the head is gone entirely and what survives is the shield and two
+eyes. That is the honest floor, and it is still recognisable - which is also
+what the reference does at small sizes.
 
 Vector rather than a photograph, and not as a compromise: a photograph cannot
 be a favicon, cannot sit inside a shield outline, and cannot hold up at 16px.
