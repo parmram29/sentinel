@@ -1,0 +1,12 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 1440, "h": 940, "title": "SIEM / Watch" },
+    { "file": "Triage.dc.html", "x": 1560, "y": 0, "w": 1440, "h": 940, "title": "Findings / Triage" },
+    { "file": "Mark.dc.html", "x": 3120, "y": 0, "w": 880, "h": 620, "title": "Identity" }
+  ],
+  "annotations": [
+    { "id": "note-direction", "x": 0, "y": -150, "w": 520, "text": "Kanaima on Sentinel.\n\nMoving off zinc/emerald: warm near-black ground, bone text, and amber used ONLY for attention and the jaguar's eyeshine. Editorial serif for headings against a real mono for data - most security tools are all-mono, which is why they all look alike." },
+    { "id": "note-siem", "x": 1560, "y": -150, "w": 520, "text": "Findings sort by gravity_order, never by the severity word - sorting alphabetically puts INFO above MEDIUM and buries the dangerous ones.\n\nThe corroboration panel is Phase 5: a finding two sources agree on is evidence; one the model reports alone is a lead." }
+  ],
+  "launch": { "view": "canvas" }
+}

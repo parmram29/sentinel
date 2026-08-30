@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+  <style>
+    body { margin: 0; }
+    a { color: #E8A33D; } a:hover { color: #F2BC66; }
+  </style>
+</helmet>
+
+<div style="width: 880px; height: 620px; background: #0B0A09; color: #F5F1EA; font-family: Archivo, 'Helvetica Neue', sans-serif; padding: 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 40px;">
+
+  <div style="display: flex; flex-direction: column; gap: 6px;">
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.18em; color: #8C857B; text-transform: uppercase;">Identity</div>
+    <div style="font-family: 'Instrument Serif', Georgia, serif; font-size: 40px; line-height: 1; color: #F5F1EA;">The mark</div>
+  </div>
+
+  <div style="display: flex; gap: 56px; align-items: flex-start;">
+
+    <!-- PRIMARY LOCKUP -->
+    <div style="display: flex; flex-direction: column; gap: 20px; align-items: center;">
+      <svg width="180" height="180" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="shieldFace" x1="60" y1="8" x2="60" y2="112" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#1F1B17"/>
+            <stop offset="1" stop-color="#0D0B09"/>
+          </linearGradient>
+          <radialGradient id="eyeGlow" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0" stop-color="#FFD27A"/>
+            <stop offset="1" stop-color="#E8A33D"/>
+          </radialGradient>
+        </defs>
+
+        <!-- shield -->
+        <path d="M60 6 L106 20 V60 C106 86 86 105 60 114 C34 105 14 86 14 60 V20 Z" fill="url(#shieldFace)" stroke="#E8A33D" stroke-width="2.5"/>
+        <path d="M60 13 L99 25 V60 C99 82 82 99 60 107 C38 99 21 82 21 60 V25 Z" fill="none" stroke="#3A342C" stroke-width="1"/>
+
+        <!-- GHOST ROSETTES: a melanistic jaguar's markings are there whether
+             or not the light shows them. Barely above the ground colour. -->
+        <g stroke="#241F1A" stroke-width="1.6" fill="none">
+          <path d="M36 40 a5 4.5 0 1 0 0.1 0"/>
+          <path d="M84 44 a4.5 4 0 1 0 0.1 0"/>
+          <path d="M31 66 a4 3.5 0 1 0 0.1 0"/>
+          <path d="M88 70 a4.5 4 0 1 0 0.1 0"/>
+          <path d="M46 88 a4 3.5 0 1 0 0.1 0"/>
+          <path d="M74 90 a3.5 3 0 1 0 0.1 0"/>
+        </g>
+
+        <!-- jaguar head, front on -->
+        <g transform="translate(28 32) scale(1.0)">
+          <!-- ears -->
+          <path d="M12 18 C7.5 12 6.5 6 8.5 3 C13 4.5 18.5 9 20.5 14.5 Z" fill="#17130F"/>
+          <path d="M52 18 C56.5 12 57.5 6 55.5 3 C51 4.5 45.5 9 43.5 14.5 Z" fill="#17130F"/>
+          <path d="M13.5 16 C10.5 12 10 8.5 11 6.5 C14 8 17.5 11 19 14.5 Z" fill="#2E2620"/>
+          <path d="M50.5 16 C53.5 12 54 8.5 53 6.5 C50 8 46.5 11 45 14.5 Z" fill="#2E2620"/>
+
+          <!-- skull: broad, squared jaw - jaguar, not leopard -->
+          <path d="M32 6 C43 6 52.5 13 55 24 C57.5 34 55 43 48 49 C42 54 37 56.5 32 56.5 C27 56.5 22 54 16 49 C9 43 6.5 34 9 24 C11.5 13 21 6 32 6 Z" fill="#17130F"/>
+
+          <!-- ghost rosettes on the head itself -->
+          <g stroke="#241F1A" stroke-width="1.1" fill="none">
+            <path d="M17 22 a3 2.6 0 1 0 0.1 0"/>
+            <path d="M47 22 a3 2.6 0 1 0 0.1 0"/>
+            <path d="M13 34 a2.6 2.2 0 1 0 0.1 0"/>
+            <path d="M51 34 a2.6 2.2 0 1 0 0.1 0"/>
+            <path d="M32 12 a2.4 2 0 1 0 0.1 0"/>
+          </g>
+
+          <!-- brow ridge -->
+          <path d="M14 26 C19 22.5 25 22 29 24" stroke="#2E2620" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+          <path d="M50 26 C45 22.5 39 22 35 24" stroke="#2E2620" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+
+          <!-- EYES: the eyeshine. The only warm thing in the mark. -->
+          <path d="M15 31 C18.5 27.5 24 27.5 27.5 31 C24 34.5 18.5 34.5 15 31 Z" fill="url(#eyeGlow)"/>
+          <path d="M36.5 31 C40 27.5 45.5 27.5 49 31 C45.5 34.5 40 34.5 36.5 31 Z" fill="url(#eyeGlow)"/>
+          <ellipse cx="21.2" cy="31" rx="1.7" ry="2.9" fill="#0B0A09"/>
+          <ellipse cx="42.8" cy="31" rx="1.7" ry="2.9" fill="#0B0A09"/>
+
+          <!-- muzzle + nose -->
+          <path d="M32 38 C36 38 38.5 40 38.5 42.5 C38.5 45.5 35.5 47.5 32 47.5 C28.5 47.5 25.5 45.5 25.5 42.5 C25.5 40 28 38 32 38 Z" fill="#241F1A"/>
+          <path d="M32 39 L28.6 42.2 C28.6 44 30.2 45.2 32 45.2 C33.8 45.2 35.4 44 35.4 42.2 Z" fill="#4A3F35"/>
+          <path d="M32 45.2 V49" stroke="#2E2620" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M32 49 C29.5 51.5 26.5 51.5 24.5 50" stroke="#2E2620" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+          <path d="M32 49 C34.5 51.5 37.5 51.5 39.5 50" stroke="#2E2620" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+        </g>
+      </svg>
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <div style="font-family: 'Instrument Serif', Georgia, serif; font-size: 30px; letter-spacing: 0.02em; line-height: 1;">Kanaima</div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.3em; color: #8C857B; text-transform: uppercase;">on Sentinel</div>
+      </div>
+    </div>
+
+    <!-- SCALE + RATIONALE -->
+    <div style="display: flex; flex-direction: column; gap: 26px; flex-grow: 1;">
+
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.18em; color: #8C857B; text-transform: uppercase;">Holds at every size</div>
+        <div style="display: flex; align-items: flex-end; gap: 22px;">
+          <svg width="64" height="64" viewBox="0 0 120 120" fill="none"><path d="M60 6 L106 20 V60 C106 86 86 105 60 114 C34 105 14 86 14 60 V20 Z" fill="#17130F" stroke="#E8A33D" stroke-width="4"/><g transform="translate(28 32)"><path d="M12 18 C7.5 12 6.5 6 8.5 3 C13 4.5 18.5 9 20.5 14.5 Z" fill="#0B0A09"/><path d="M52 18 C56.5 12 57.5 6 55.5 3 C51 4.5 45.5 9 43.5 14.5 Z" fill="#0B0A09"/><path d="M32 6 C43 6 52.5 13 55 24 C57.5 34 55 43 48 49 C42 54 37 56.5 32 56.5 C27 56.5 22 54 16 49 C9 43 6.5 34 9 24 C11.5 13 21 6 32 6 Z" fill="#0B0A09"/><path d="M15 31 C18.5 27.5 24 27.5 27.5 31 C24 34.5 18.5 34.5 15 31 Z" fill="#E8A33D"/><path d="M36.5 31 C40 27.5 45.5 27.5 49 31 C45.5 34.5 40 34.5 36.5 31 Z" fill="#E8A33D"/></g></svg>
+          <svg width="32" height="32" viewBox="0 0 120 120" fill="none"><path d="M60 6 L106 20 V60 C106 86 86 105 60 114 C34 105 14 86 14 60 V20 Z" fill="#17130F" stroke="#E8A33D" stroke-width="6"/><g transform="translate(28 32)"><path d="M32 6 C43 6 52.5 13 55 24 C57.5 34 55 43 48 49 C42 54 37 56.5 32 56.5 C27 56.5 22 54 16 49 C9 43 6.5 34 9 24 C11.5 13 21 6 32 6 Z" fill="#0B0A09"/><path d="M12 18 C7.5 12 6.5 6 8.5 3 C13 4.5 18.5 9 20.5 14.5 Z" fill="#0B0A09"/><path d="M52 18 C56.5 12 57.5 6 55.5 3 C51 4.5 45.5 9 43.5 14.5 Z" fill="#0B0A09"/><path d="M15 31 C18.5 27.5 24 27.5 27.5 31 C24 34.5 18.5 34.5 15 31 Z" fill="#E8A33D"/><path d="M36.5 31 C40 27.5 45.5 27.5 49 31 C45.5 34.5 40 34.5 36.5 31 Z" fill="#E8A33D"/></g></svg>
+          <svg width="16" height="16" viewBox="0 0 120 120" fill="none"><path d="M60 6 L106 20 V60 C106 86 86 105 60 114 C34 105 14 86 14 60 V20 Z" fill="#17130F" stroke="#E8A33D" stroke-width="9"/><g transform="translate(28 32)"><path d="M32 6 C43 6 52.5 13 55 24 C57.5 34 55 43 48 49 C42 54 37 56.5 32 56.5 C27 56.5 22 54 16 49 C9 43 6.5 34 9 24 C11.5 13 21 6 32 6 Z" fill="#0B0A09"/><path d="M15 31 C18.5 27.5 24 27.5 27.5 31 C24 34.5 18.5 34.5 15 31 Z" fill="#E8A33D"/><path d="M36.5 31 C40 27.5 45.5 27.5 49 31 C45.5 34.5 40 34.5 36.5 31 Z" fill="#E8A33D"/></g></svg>
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #8C857B; padding-bottom: 3px;">64 / 32 / 16 px</div>
+        </div>
+        <div style="font-size: 12.5px; line-height: 1.6; color: #A39C92; max-width: 400px;">Detail drops out in stages as it shrinks. At 16px only the shield, the skull and the two eyes survive, which is all a browser tab needs.</div>
+      </div>
+
+      <div style="height: 1px; background: #2A2724;"></div>
+
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.18em; color: #8C857B; text-transform: uppercase;">Why it looks like this</div>
+        <div style="display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; line-height: 1.6; color: #A39C92; max-width: 400px;">
+          <div><span style="color: #F5F1EA;">Ghost rosettes.</span> A melanistic jaguar's markings are still there, visible only when the light catches them. Barely above the ground colour here, on purpose.</div>
+          <div><span style="color: #F5F1EA;">The eyes are the only warm thing.</span> Everything else in the interface is bone and ash, so amber always means attention.</div>
+          <div><span style="color: #F5F1EA;">The shield stays.</span> Sentinel is the platform; Kanaima is what watches from inside it.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 10px; margin-top: auto;">
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #0B0A09; border: 1px solid #2A2724;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#0B0A09 night</div></div>
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #1C1917;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#1C1917 surface</div></div>
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #F5F1EA;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#F5F1EA bone</div></div>
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #E8A33D;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#E8A33D eyeshine</div></div>
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #E2483A;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#E2483A critical</div></div>
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #7E9E86;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#7E9E86 low</div></div>
+    <div style="display: flex; flex-direction: column; gap: 6px;"><div style="width: 84px; height: 40px; background: #6B7B8C;"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #8C857B;">#6B7B8C info</div></div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>
