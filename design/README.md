@@ -13,6 +13,27 @@ Working files for the Kanaima identity and the SIEM centre.
 Edit the `.dc.html` files, re-seed, republish. Editing the assembled file
 directly is the one thing that does not survive the next regeneration.
 
+## Revision, after the first pass was rejected
+
+The first version used an editorial serif and a jaguar carrying rosettes,
+muzzle and whiskers. Both were wrong: the serif read soft where it needed to
+read severe, and the detail made the mark fussy.
+
+What replaced it, and what rendering it in a browser caught:
+
+1. **The mark did not render at all.** Black head, black shield - the
+   silhouette had no edge and only the eyes appeared. Pure black on pure black
+   is invisible; it now carries a rim light from above, which is how a black
+   animal reads in any real photograph.
+2. **Then it read as a house cat.** Tall pointed ears, narrow skull. A
+   jaguar's head is BROADER THAN IT IS TALL with small rounded ears set low
+   and wide - and with no interior detail the proportions are the only thing
+   carrying the species. Two further passes.
+3. **The SIEM had 350px of dead space** below the last row.
+4. **The sparkline was too faint to read.**
+
+None of those were visible from the source. Rendering it is what found them.
+
 ## The direction, in short
 
 **Sentinel is the platform. Kanaima is the intelligence inside it.**
@@ -29,13 +50,13 @@ internet looks like.
 
 | Token | Value | Where |
 | --- | --- | --- |
-| night | `#0B0A09` | page ground. Warm near-black, not blue-black |
-| surface | `#1C1917` | raised panels |
-| border | `#2A2724` | every rule and edge |
+| black | `#000000` | page ground |
+| surface | `#121110` | raised panels |
+| border | `#262320` | every rule and edge |
 | bone | `#F5F1EA` | primary text |
 | ash | `#A39C92` | secondary text |
 | muted | `#8C857B` | labels and metadata |
-| eyeshine | `#E8A33D` | the accent, and the jaguar's eyes |
+| eyeshine | `#FFC24D` | the accent, and the jaguar's eyes |
 
 Severity, worst to least: `#E2483A` `#E8913D` `#D4B95F` `#7E9E86` `#6B7B8C`.
 
@@ -44,23 +65,25 @@ bone and ash, which is what makes it mean something when it shows up.
 
 ### Type
 
-- **Instrument Serif** - headings and figures
-- **Archivo** - interface text
+- **Archivo Black** - the wordmark, headings and figures. Uppercase, tight
+  tracking. Heavy and blunt, like the animal.
+- **Archivo** - interface text, same family so the system stays coherent
 - **JetBrains Mono** - data, addresses, timestamps, code
 
-An editorial serif in a security tool is the deliberate departure. Nearly
-every SIEM is monospace throughout, which is exactly why they are hard to tell
-apart. Mono on data reads as precision; mono on prose reads as costume.
+Two families rather than three. Mono stays on data, where it reads as
+precision; on prose it reads as costume, which is why every all-mono security
+tool looks like every other one.
 
 ### The mark
 
-A melanistic jaguar in the shield, carrying **ghost rosettes** - a black
-jaguar's markings are still there, showing only when the light catches them.
-Rendered barely above the ground colour on purpose.
+A black jaguar in the shield. Silhouette and two glowing eyes - nothing else.
 
-It degrades in stages: 64px keeps rosettes and muzzle, 32px keeps skull and
-ears, 16px keeps shield, skull and eyes. That last one is what a browser tab
-gets.
+The silhouette has to carry the species on its own, so the proportions are the
+whole design: broader than tall, small rounded ears set low and wide, heavy
+jaw. Eyes are a flat almond with a vertical slit; round eyes read as a pet.
+
+At 16px the head drops out and what survives is shield plus two eyes. That is
+the honest floor and it is still recognisable.
 
 Vector rather than a photograph, and not as a compromise: a photograph cannot
 be a favicon, cannot sit inside a shield outline, and cannot hold up at 16px.
