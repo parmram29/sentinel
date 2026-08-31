@@ -7,6 +7,7 @@
  *    npm run evaluate              score the deterministic detectors only
  *    npm run evaluate -- --model   also run the language model (costs money)
  *    npm run evaluate -- --verbose list every miss and every false positive
+ *    npm run evaluate -- --model --no-rules   the same, with the rule pack off
  *
  *  WHY THE DEFAULT EXCLUDES THE MODEL
  *    Three reasons, and they are all about what a number is worth.
@@ -43,6 +44,18 @@ import type { Finding } from "../src/types.js";
 const WITH_MODEL = process.argv.includes("--model");
 const VERBOSE = process.argv.includes("--verbose");
 
+// THE A AND B SWITCH FOR THE RULE PACK (6.9).
+//   The pack is meant to raise precision by telling the model when something
+//   is NOT a finding. That is a claim, and a claim about accuracy that is
+//   never measured is a claim nobody can defend. Run the corpus twice:
+//
+//     npm run evaluate -- --model               with the pack
+//     npm run evaluate -- --model --no-rules    without it
+//
+//   and compare. If precision does not move, the pack is costing tokens for
+//   nothing and should be cut rather than kept out of sentiment.
+if (process.argv.includes("--no-rules")) process.env.RULEPACK = "false";
+
 /** Detect everything that needs no provider. */
 function deterministic(kase: Case): Finding[] {
   return scanForSecrets(kase.source, { sourceLabel: kase.name });
@@ -53,7 +66,10 @@ async function withModel(kase: Case): Promise<Finding[]> {
   const { MAX_TOKENS } = await import("../src/server/01-config/limits.js");
   const { OPERATOR_MODEL } = await import("../src/server/01-config/models.js");
 
-  const outcome = await runAudit(kase.source, OPERATOR_MODEL, MAX_TOKENS);
+  // The source label is passed so the rule pack selects by language, exactly
+  // as it would in a real audit. Evaluating a configuration the product never
+  // runs would measure the wrong thing.
+  const outcome = await runAudit(kase.source, OPERATOR_MODEL, MAX_TOKENS, kase.name);
   const report = outcome.report as { findings?: Finding[] };
   return report.findings ?? [];
 }
@@ -81,6 +97,10 @@ async function main() {
   console.log(`\n  Sentinel evaluation`);
   console.log(`  corpus     ${cases.length} files`);
   console.log(`  detectors  ${[...active].join(", ")}`);
+  if (WITH_MODEL)
+    console.log(
+      `  rule pack  ${process.env.RULEPACK === "false" ? "OFF (--no-rules)" : "on"}`,
+    );
   if (!WITH_MODEL)
     console.log(`             (model excluded; pass --model to include it)`);
   console.log();

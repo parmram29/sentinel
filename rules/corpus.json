@@ -1,0 +1,356 @@
+{
+  "$comment": [
+    "THE RULE CORPUS.",
+    "",
+    "Each rule carries four fields, and the third is the one that matters most.",
+    "",
+    "  suspect     what to look at",
+    "  confirm     what must be true before it is reported",
+    "  notFinding  when it is NOT a finding, stated explicitly",
+    "  fix         what to change",
+    "",
+    "notFinding exists because the model's weakness is over-reporting, not",
+    "failing to look. It already knows what SQL injection is. What it does not",
+    "reliably know is that a parameterised query is the fix rather than the",
+    "bug, that SHA-256 over a server-generated token is correct, or that a",
+    "handler with no inline guard usually has one applied centrally where the",
+    "excerpt cannot show it.",
+    "",
+    "Every notFinding line here corresponds to a false positive that is cheap",
+    "to produce and expensive to receive.",
+    "",
+    "To add a rule: append an entry, run npm run evaluate, and check the",
+    "numbers moved the right way. A rule that does not improve them is a rule",
+    "that costs tokens for nothing."
+  ],
+  "rules": [
+    {
+      "id": "SQLI-CONCAT",
+      "cwe": "CWE-89",
+      "title": "SQL assembled by concatenation or interpolation",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "php",
+        "go",
+        "rb",
+        "cs"
+      ],
+      "suspect": "A query string built with +, template interpolation, f-strings, or .format(), where any part comes from a request, a file, or an argument.",
+      "confirm": "The interpolated value can be influenced by a caller. A query built entirely from literals and constants is not injectable.",
+      "notFinding": "Parameterised queries ($1, ?, :name) with the value passed separately. An ORM query builder. Interpolation of a value the code itself just derived from a fixed allowlist. A table or column name interpolated from a hardcoded constant.",
+      "fix": "Pass the value as a parameter. Where an identifier genuinely must be dynamic, check it against an allowlist rather than escaping it."
+    },
+    {
+      "id": "CMDI-SHELL",
+      "cwe": "CWE-78",
+      "title": "Shell invoked with a constructed command",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "go",
+        "rb",
+        "php",
+        "java"
+      ],
+      "suspect": "os.system, exec, execSync, subprocess with shell=True, backticks, or Runtime.exec on a string that was assembled rather than fixed.",
+      "confirm": "A shell is genuinely involved AND part of the command line came from outside the function.",
+      "notFinding": "An argument array with no shell (execFile, spawn without shell, subprocess.run([...], shell=False)). A fully literal command. A value validated against an allowlist immediately above the call.",
+      "fix": "Pass arguments as a list and do not invoke a shell. If a shell is unavoidable, validate against an allowlist rather than escaping."
+    },
+    {
+      "id": "PATH-TRAVERSAL",
+      "cwe": "CWE-22",
+      "title": "A path built from input that is never constrained",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "path.join, os.path.join or string concatenation placing a caller-supplied name under a base directory, then opening it.",
+      "confirm": "Nothing between the input and the open confines the result to the base directory. Note that path.join does NOT do this: joining '../..' escapes.",
+      "notFinding": "A resolved path checked with startsWith against the resolved base. A basename-only extraction. A lookup that maps an opaque id to a stored path rather than using the input as a path.",
+      "fix": "Resolve the joined path and reject it unless it is still inside the resolved base directory."
+    },
+    {
+      "id": "WEAK-HASH-PASSWORD",
+      "cwe": "CWE-327",
+      "title": "A fast hash used for passwords",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "md5, sha1, sha256 or sha512 applied to something named password, passwd, pwd or secret.",
+      "confirm": "The value being hashed is a human-chosen password being stored or compared for authentication.",
+      "notFinding": "SHA-256 over a high-entropy token the server generated, which is correct and deliberate. A content digest, a cache key, an ETag, a file checksum, or an HMAC.",
+      "fix": "Use argon2id, scrypt or bcrypt. Memory hardness is the point: a fast hash is a bad password hash."
+    },
+    {
+      "id": "WEAK-RANDOM",
+      "cwe": "CWE-338",
+      "title": "A predictable source used for a security value",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "Math.random, random.random, rand() or similar feeding a token, session id, password reset link, nonce, or salt.",
+      "confirm": "The value is security-bearing: guessing it grants something.",
+      "notFinding": "Jitter on a retry delay, a sample for a UI animation, test data, load balancing, or any value where a guess gains nothing.",
+      "fix": "Use the platform's cryptographic source: crypto.randomBytes, secrets.token_bytes, SecureRandom."
+    },
+    {
+      "id": "UNSAFE-DESERIALIZE",
+      "cwe": "CWE-502",
+      "title": "Untrusted data deserialised into objects",
+      "languages": [
+        "py",
+        "java",
+        "rb",
+        "php",
+        "cs"
+      ],
+      "suspect": "pickle.loads, yaml.load without SafeLoader, Marshal.load, unserialize, or a binary formatter, applied to data that arrived over the network.",
+      "confirm": "The bytes originate outside the process: a request body, a cookie, a queue message, an uploaded file.",
+      "notFinding": "Deserialising a file the application itself wrote in the same run, from a location no caller controls. yaml.safe_load. JSON parsing, which does not construct arbitrary objects.",
+      "fix": "Use a data-only format. For YAML use safe_load. Never unpickle anything a caller can influence."
+    },
+    {
+      "id": "HARDCODED-SECRET",
+      "cwe": "CWE-798",
+      "title": "A credential written into source",
+      "languages": [
+        "*"
+      ],
+      "suspect": "A string literal assigned to a name suggesting a key, token, password or secret, or matching a known issuer prefix.",
+      "confirm": "The value is real. Length and entropy consistent with a genuine credential, and not an obvious stand-in.",
+      "notFinding": "Reading from the environment, which is the recommended fix and must never be flagged. Placeholders such as your-key-here, changeme, or runs of x. Test keys with a documented test prefix. A public identifier such as a client id, a project id or a publishable key.",
+      "fix": "Revoke the credential first, before removing it: deleting the line leaves it live in git history. Then supply it through the environment."
+    },
+    {
+      "id": "MISSING-AUTHZ",
+      "cwe": "CWE-862",
+      "title": "A handler with no authorisation check where its siblings have one",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "A route or handler that reads or mutates something belonging to a user, with no guard, while neighbouring handlers in the same file are guarded.",
+      "confirm": "The contrast is visible IN THIS FILE. Guards applied by middleware, a decorator, or a framework convention are frequently not in the excerpt.",
+      "notFinding": "A handler in a file where no handler has an inline guard, which usually means the guard is applied centrally where you cannot see it. A deliberately public endpoint such as health, login or a static asset.",
+      "fix": "Apply the same guard the sibling handlers use, and prefer a default-deny router so a new handler is protected by omission rather than by memory."
+    },
+    {
+      "id": "JWT-UNVERIFIED",
+      "cwe": "CWE-347",
+      "title": "A token read without verifying its signature",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "jwt.decode without a key, verify set to false, algorithms including none, or a manual base64 decode of the payload used for a decision.",
+      "confirm": "The decoded content is then trusted: a user id, a role, an expiry.",
+      "notFinding": "Decoding without verification purely to read a non-sensitive claim for logging or routing, where the comment or surrounding code makes that explicit and no decision follows.",
+      "fix": "Verify with the expected key and pin the algorithm. Never accept the algorithm the token itself names."
+    },
+    {
+      "id": "TLS-DISABLED",
+      "cwe": "CWE-295",
+      "title": "Certificate verification switched off",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "rejectUnauthorized false, verify False, InsecureSkipVerify true, CURLOPT_SSL_VERIFYPEER 0, or a trust-all certificate handler.",
+      "confirm": "It applies to a connection that leaves the machine.",
+      "notFinding": "A test fixture connecting to a local server with a self-signed certificate, where the file is clearly a test.",
+      "fix": "Leave verification on. For an internal certificate authority, add its root to the trust store rather than disabling the check."
+    },
+    {
+      "id": "TIMING-COMPARE",
+      "cwe": "CWE-208",
+      "title": "A secret compared with an ordinary equality operator",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "==, ===, .equals or strcmp comparing a token, signature, API key or password hash.",
+      "confirm": "The comparison decides authentication or authorisation, and the attacker can retry.",
+      "notFinding": "Comparing non-secret values. Comparing lengths. A comparison inside a library that already documents constant-time behaviour.",
+      "fix": "Use a constant-time comparison: crypto.timingSafeEqual, hmac.compare_digest, subtle.ConstantTimeCompare."
+    },
+    {
+      "id": "SSRF-USER-URL",
+      "cwe": "CWE-918",
+      "title": "A request sent to a URL the caller supplied",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "fetch, requests.get, http.Get or similar with a URL that came from a request parameter.",
+      "confirm": "The host is not constrained. Internal addresses, link-local metadata endpoints and localhost are reachable from the server.",
+      "notFinding": "A URL built from a fixed base with only a path segment supplied, where that segment is escaped. A host checked against an allowlist before the call.",
+      "fix": "Allowlist the host, resolve it, and reject private, loopback and link-local ranges. Re-check after redirects."
+    },
+    {
+      "id": "ASSERT-AS-CONTROL",
+      "cwe": "CWE-617",
+      "title": "assert used to enforce a security condition",
+      "languages": [
+        "py"
+      ],
+      "suspect": "An assert statement checking permission, ownership or validity.",
+      "confirm": "Failure of the assertion is what stops an unauthorised action.",
+      "notFinding": "An assert inside a test. An assert documenting an internal invariant that no caller can violate.",
+      "fix": "Raise an explicit exception. Assertions are removed when Python runs with -O, so the check silently disappears in production."
+    },
+    {
+      "id": "LOGGED-SECRET",
+      "cwe": "CWE-532",
+      "title": "Sensitive material written to a log",
+      "languages": [
+        "*"
+      ],
+      "suspect": "A log or print call whose argument is a token, password, key, full request body, or an entire user object.",
+      "confirm": "The value is genuinely sensitive and the sink is a persisted log rather than a debugger.",
+      "notFinding": "Logging an identifier, a redacted or truncated value, or an error class name. Logging in a test.",
+      "fix": "Log an identifier rather than the value. Redact at the logging boundary so a future caller cannot reintroduce it."
+    },
+    {
+      "id": "ERROR-DETAIL-LEAK",
+      "cwe": "CWE-209",
+      "title": "Internal detail returned to the caller",
+      "languages": [
+        "*"
+      ],
+      "suspect": "A catch block that sends err.message, a stack trace, or a driver error straight into the response.",
+      "confirm": "The response reaches an untrusted caller.",
+      "notFinding": "A detailed message behind an authenticated operator route, or one written to a log while the response stays generic.",
+      "fix": "Return a generic message and a correlation id. Log the detail against that id."
+    },
+    {
+      "id": "DOCKER-ROOT",
+      "cwe": "CWE-250",
+      "title": "A container image that runs as root",
+      "languages": [
+        "dockerfile"
+      ],
+      "suspect": "A Dockerfile with no USER instruction, or USER root as the last one.",
+      "confirm": "The final stage is the one that runs.",
+      "notFinding": "A build stage that needs root and is not the final stage. An image whose process genuinely requires a privileged capability, where that is stated.",
+      "fix": "Add a USER with an unprivileged uid in the final stage."
+    },
+    {
+      "id": "CLEARTEXT-TRANSPORT",
+      "cwe": "CWE-319",
+      "title": "An unencrypted protocol where an encrypted one exists",
+      "languages": [
+        "*"
+      ],
+      "suspect": "http://, ftp://, telnet, or a database connection string with TLS disabled, pointing at something remote.",
+      "confirm": "The endpoint is not on the same host. Credentials or personal data cross the link.",
+      "notFinding": "http://localhost or 127.0.0.1. A URL in a comment, a documentation link, or an XML namespace, none of which are fetched.",
+      "fix": "Use the encrypted scheme and require certificate verification."
+    },
+    {
+      "id": "MASS-ASSIGNMENT",
+      "cwe": "CWE-915",
+      "title": "A request body spread straight into a record",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "rb",
+        "php"
+      ],
+      "suspect": "Spreading or merging req.body into an object that is then persisted, or passing it whole to an ORM create or update.",
+      "confirm": "The target has fields a caller should not set: role, isAdmin, ownerId, balance.",
+      "notFinding": "A body validated against a schema that names its fields. An explicit pick of allowed keys.",
+      "fix": "Name the fields you accept. An allowlist stays correct when a privileged column is added later; a denylist does not."
+    },
+    {
+      "id": "XSS-INNERHTML",
+      "cwe": "CWE-79",
+      "title": "Untrusted content written as markup",
+      "languages": [
+        "js",
+        "ts",
+        "jsx",
+        "tsx",
+        "php"
+      ],
+      "suspect": "innerHTML, outerHTML, document.write, dangerouslySetInnerHTML, or echoing a value into a template without escaping.",
+      "confirm": "The value can carry caller-supplied text.",
+      "notFinding": "Assigning to textContent or innerText, which do not parse markup. A framework's default interpolation, which escapes. Content passed through a sanitiser immediately above.",
+      "fix": "Use textContent, or sanitise with a maintained library before assigning markup."
+    },
+    {
+      "id": "OPEN-REDIRECT",
+      "cwe": "CWE-601",
+      "title": "A redirect to a location the caller chose",
+      "languages": [
+        "js",
+        "ts",
+        "py",
+        "java",
+        "go",
+        "php",
+        "rb",
+        "cs"
+      ],
+      "suspect": "A redirect whose target comes from a query parameter, often called next, url or returnTo.",
+      "confirm": "An absolute URL to another origin is accepted.",
+      "notFinding": "A target checked to be a relative path, or matched against an allowlist of known destinations.",
+      "fix": "Accept only relative paths, or match against an allowlist. Reject anything with a scheme or a host."
+    }
+  ]
+}

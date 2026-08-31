@@ -47,6 +47,7 @@ import { classifyAuditError, RECOVERABLE } from "./errors.js";
 import type { TokenUsage } from "./budget.js";
 import { scanForSecrets } from "../03-detect/secret.js";
 import { scanDependencies } from "../03-detect/dependency.js";
+import { rulePackFor } from "./rules.js";
 import type { AuditResult, Finding } from "../../types.js";
 
 export interface AuditOutcome {
@@ -131,6 +132,17 @@ export async function runAudit(
   const userMessage = `Audit the following payload:\n\n${payload}`;
   const isQwen = providerFor(model) === "qwen";
 
+  // THE RULE PACK GOES IN THE SYSTEM INSTRUCTION, NOT THE USER MESSAGE.
+  //   It is the same text on every call for a given language, so it belongs
+  //   in the stable prefix where prompt caching can absorb it. Putting it
+  //   beside the payload would make the prefix differ on every request and
+  //   pay full price for the repetition every time.
+  //
+  //   6.9 explains why the whole pack is sent rather than retrieved: at
+  //   roughly 2,450 tokens it is 2.4% of a 100k context, and retrieval that
+  //   misses a rule loses a finding silently.
+  const rules = rulePackFor(sourceLabel);
+
   if (isQwen && !qwenClient())
     throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
   if (!isQwen && !anthropicClient())
@@ -141,14 +153,14 @@ export async function runAudit(
 
   let outcome: AuditOutcome;
   try {
-    outcome = await toolCall(model, maxTokens, userMessage);
+    outcome = await toolCall(model, maxTokens, userMessage, rules);
   } catch (err: any) {
     const { kind, message } = classifyAuditError(err, model);
     if (!RECOVERABLE.includes(kind)) throw err;
     console.warn(
       `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
     );
-    outcome = await jsonMode(model, maxTokens, userMessage);
+    outcome = await jsonMode(model, maxTokens, userMessage, rules);
   }
 
   // Deterministic detectors run alongside the model, not instead of it.
@@ -229,12 +241,13 @@ async function qwenToolCall(
   model: string,
   maxTokens: number,
   userMessage: string,
+  rules = "",
 ): Promise<AuditOutcome> {
   const resp = await qwenClient()!.chat.completions.create({
     model,
     max_tokens: maxTokens,
     messages: [
-      { role: "system", content: SYSTEM_INSTRUCTION },
+      { role: "system", content: SYSTEM_INSTRUCTION + rules },
       { role: "user", content: userMessage },
     ],
     tools: [
@@ -282,6 +295,7 @@ async function qwenJsonMode(
   model: string,
   maxTokens: number,
   userMessage: string,
+  rules = "",
 ): Promise<AuditOutcome> {
   const resp = await qwenClient()!.chat.completions.create({
     model,
@@ -290,7 +304,7 @@ async function qwenJsonMode(
     messages: [
       {
         role: "system",
-        content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}`,
+        content: `${SYSTEM_INSTRUCTION}${rules}\n\n${JSON_MODE_INSTRUCTION}`,
       },
       { role: "user", content: userMessage },
     ],
@@ -316,11 +330,12 @@ async function anthropicToolCall(
   model: string,
   maxTokens: number,
   userMessage: string,
+  rules = "",
 ): Promise<AuditOutcome> {
   const resp = await anthropicClient()!.messages.create({
     model,
     max_tokens: maxTokens,
-    system: SYSTEM_INSTRUCTION,
+    system: SYSTEM_INSTRUCTION + rules,
     messages: [{ role: "user", content: userMessage }],
     tools: [
       {
@@ -345,11 +360,12 @@ async function anthropicJsonMode(
   model: string,
   maxTokens: number,
   userMessage: string,
+  rules = "",
 ): Promise<AuditOutcome> {
   const resp = await anthropicClient()!.messages.create({
     model,
     max_tokens: maxTokens,
-    system: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}`,
+    system: `${SYSTEM_INSTRUCTION}${rules}\n\n${JSON_MODE_INSTRUCTION}`,
     messages: [{ role: "user", content: userMessage }],
   });
 
