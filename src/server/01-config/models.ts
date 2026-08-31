@@ -19,9 +19,72 @@
  *    preflight that tests it, stayed correct. withRegion() now applies the
  *    same rule everywhere.
  *
+ *  ===========================================================================
+ *  HOW TO CHANGE WHICH MODEL RUNS - START HERE
+ *  ===========================================================================
+ *
+ *  MOST CHANGES NEED NO CODE AT ALL. Edit .env and restart:
+ *
+ *      AI_PROVIDER=anthropic          which vendor is primary
+ *      AUDIT_MODEL=claude-sonnet-4-6  what a logged-in operator gets
+ *      PUBLIC_MODEL=claude-haiku-4-5  what an anonymous visitor gets
+ *      MODEL_LADDER=...               see 6.1 for the escalation rule
+ *
+ *  Leave any of them BLANK to use the defaults in 1.3.2 below. Blank means
+ *  absent here, deliberately: see envStr in 1.1 for the bug that taught us.
+ *
+ *  ---------------------------------------------------------------------
+ *  ADDING A MODEL THIS FILE HAS NEVER HEARD OF
+ *  ---------------------------------------------------------------------
+ *  Two steps, and only the second one is easy to forget:
+ *
+ *    1. Put its name in AUDIT_MODEL or PUBLIC_MODEL in .env.
+ *
+ *    2. ADD IT TO THE PRICING TABLE in 1.3.3. If you skip this it still
+ *       runs, but it is priced at FALLBACK_RATE, which is deliberately the
+ *       most expensive rate in the table. Your budget will then be consumed
+ *       several times faster than the real cost, and audits will start being
+ *       refused for a ceiling you have not actually reached.
+ *
+ *       That is the safe direction to be wrong in - an untabulated model
+ *       must never UNDER-charge a budget - but it is still wrong, so add the
+ *       real numbers. Prices are USD per MILLION tokens, from the vendor's
+ *       own pricing page.
+ *
+ *  ---------------------------------------------------------------------
+ *  SWITCHING TO A PROVIDER THIS CODE DOES NOT KNOW
+ *  ---------------------------------------------------------------------
+ *  Anything speaking the OpenAI wire format - Ollama, LM Studio, vLLM,
+ *  OpenRouter, DeepSeek, Together - works through the existing Qwen path,
+ *  because that path IS an OpenAI-compatible client. Point it somewhere else:
+ *
+ *      AI_PROVIDER=qwen
+ *      QWEN_BASE_URL=http://localhost:11434/v1     Ollama on this machine
+ *      QWEN_API_KEY=ollama                         any non-empty string
+ *      AUDIT_MODEL=qwen2.5-coder:14b               whatever `ollama list` says
+ *
+ *  Then add that model to PRICING with input 0 and output 0 if it is running
+ *  locally, since local inference costs no money and a budget that charges
+ *  for it will refuse audits for no reason.
+ *
+ *  A provider that does NOT speak the OpenAI format (Gemini, Bedrock) needs
+ *  a new client in 6.4 and a dispatch arm in 6.5. That is a real change, not
+ *  a setting.
+ *
+ *  ---------------------------------------------------------------------
+ *  WHY providerFor() DISPATCHES ON THE MODEL NAME, NOT ON AI_PROVIDER
+ *  ---------------------------------------------------------------------
+ *  Because the ladder (6.1) can escalate across vendors within one session,
+ *  so a single global setting cannot answer "who serves THIS call". Anything
+ *  starting with "qwen" goes to the OpenAI-compatible client; everything
+ *  else goes to Anthropic. If you point QWEN_BASE_URL at Ollama and your
+ *  model is not called qwen-something, name it with a qwen prefix or extend
+ *  providerFor in 1.1.
+ *
  *  EDIT THIS FILE WHEN
- *    - a provider changes its prices (PRICING)
+ *    - a provider changes its prices (PRICING, 1.3.3)
  *    - you add a model (add it to PRICING, or it prices at FALLBACK_RATE)
+ *    - you change what a role gets by default (MODEL_DEFAULTS, 1.3.2)
  */
 import { AI_PROVIDER, envStr, providerFor } from "./env.js";
 import type { ModelRate } from "../../lib/estimate.js";

@@ -4,8 +4,9 @@
  * ===========================================================================
  *
  *  WHAT IT DOES
- *    GitHub calls this on every push. The route verifies the signature, pulls
- *    the changed source files, and audits them in the background.
+ *    GitHub calls this on a push or a pull request. The route verifies the
+ *    signature, then dispatches: a pull request is audited and reviewed
+ *    (6.8), a push is queued.
  *
  *  WHY THE RAW BODY MATTERS (a real bug)
  *    The signature is an HMAC over the EXACT BYTES GitHub sent. A global JSON
@@ -26,14 +27,17 @@
  *    that runs an audit asynchronously, so there is one place where the
  *    hold, the settle and the persistence live.
  *
- *  WHAT THIS ROUTE STILL DOES NOT DO
- *    It tells GitHub nothing. Results go to the SIEM feed and the database,
- *    so nobody reviewing the pull request sees them. It also audits whole
- *    files on a push rather than the diff of a pull request, which means it
- *    re-reports findings the author did not introduce. Both are Phase 7.
+ *  TWO EVENTS, AND THEY ARE HANDLED DIFFERENTLY ON PURPOSE
+ *    pull_request  the valuable one. Audited before the merge, on the diff,
+ *                  with comments on the changed lines and a commit status.
+ *                  Runs inline (6.8), because somebody is waiting: a pull
+ *                  request with no result yet gets merged without one.
+ *
+ *    push          after the merge. Still worth recording, nobody is
+ *                  waiting, so it is queued and the worker spreads it out.
  *
  *  EDIT THIS ROUTE WHEN
- *    - you want to handle events other than "push"
+ *    - you want to handle events other than push and pull_request
  *    - the auditable file extensions change
  */
 import type { Request, Response } from "express";
@@ -43,6 +47,7 @@ import { getIP, getRid } from "../04-http/request.js";
 import { strike } from "../03-security/reputation.js";
 import { timingSafeCompare } from "../03-security/compare.js";
 import { enqueueAudit } from "../02-data/queue.js";
+import { auditPullRequest, shouldAudit } from "../06-github/pull-request.js";
 
 const AUDITABLE = /\.(ts|tsx|js|jsx|py|go|rb|java|cs|php|tf|yaml|yml|json|toml|sh)$/i;
 const MAX_FILES = 10;
@@ -72,8 +77,47 @@ export async function webhookRoute(req: Request, res: Response) {
     return res.status(401).json({ error: "Invalid signature." });
   }
 
-  // --- 2. Only pushes are interesting ------------------------------------
+  // --- 2. Which event is this? -------------------------------------------
   const event = req.headers["x-github-event"] as string;
+
+  // PULL REQUESTS ARE THE VALUABLE ONES.
+  //   A push on the default branch arrives after the merge. Reporting a
+  //   committed credential then is still worth doing, but the moment to have
+  //   said it was while somebody could decide not to merge. 6.8 audits the
+  //   pull request and comments on the changed lines.
+  if (event === "pull_request") {
+    let pr: any;
+    try {
+      pr = JSON.parse(req.body.toString());
+    } catch {
+      return res.status(400).json({ error: "Invalid JSON payload." });
+    }
+
+    if (!shouldAudit(pr.action))
+      return res.json({ message: `Action '${pr.action}' needs no audit.` });
+
+    const detail = {
+      action: pr.action as string,
+      repo: pr.repository?.full_name as string,
+      pullNumber: pr.number as number,
+      headSha: pr.pull_request?.head?.sha as string,
+    };
+
+    if (!detail.repo || !detail.pullNumber || !detail.headSha)
+      return res.status(400).json({ error: "Incomplete pull_request payload." });
+
+    // Acknowledge inside GitHub's ten second timeout, then do the work.
+    res.json({ message: "Pull request audit started.", ...detail });
+
+    auditPullRequest(detail).catch((err) =>
+      siem("HIGH", "PR_AUDIT_FAILED", ip, rid, {
+        repo: detail.repo,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return;
+  }
+
   if (event !== "push")
     return res.status(200).json({ message: `Event '${event}' acknowledged.` });
 
