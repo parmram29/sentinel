@@ -1,3 +1,17 @@
+/** Who produced a finding. See migration 180 for why this is recorded. */
+export type Detector = "model" | "dependency" | "secret";
+
+/**
+ * How much the finding can be relied on.
+ *
+ *   certain   mechanically verifiable - a known key prefix, a lockfile
+ *             version inside a published affected range. No judgement.
+ *   probable  a considered opinion that could be wrong.
+ *
+ * Everything the model produces is probable, however confident it sounded.
+ */
+export type Confidence = "certain" | "probable";
+
 export interface Finding {
   finding: string;
   domain: string;
@@ -5,6 +19,14 @@ export interface Finding {
   remediation: string;
   affectedCode?: string;
   detailedSteps?: string[];
+
+  /** 1-based, inclusive. Absent when the detector cannot place it. */
+  lineStart?: number;
+  lineEnd?: number;
+
+  /** Defaults to "model" / "probable" when a producer does not say. */
+  detector?: Detector;
+  confidence?: Confidence;
 }
 
 export interface ManagementSummary {

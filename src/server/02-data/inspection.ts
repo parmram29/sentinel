@@ -34,6 +34,8 @@
 import { createHash } from "node:crypto";
 import type { AuditResult, Finding } from "../../types.js";
 import { hasDatabase, query as query_, transaction } from "./pool.js";
+import { fingerprintOf } from "./fingerprint.js";
+import type { PoolClient } from "pg";
 
 /** Severity word to sort order. The reason weakness stores both. */
 const GRAVITY_ORDER: Record<string, number> = {
@@ -147,11 +149,28 @@ export async function recordInspection(
 
     for (let i = 0; i < findings.length; i++) {
       const f = findings[i];
+      const category = f.domain || "uncategorised";
+
+      // Identity BEFORE the sighting, so the sighting can point at it.
+      const identityId = await upsertIdentity(client, {
+        fingerprint: fingerprintOf({
+          category,
+          offendingCode: f.affectedCode,
+          sourceLabel: input.sourceLabel,
+          summary: f.finding,
+        }),
+        category,
+        gravity: gravity(f.severity),
+        gravityOrder: gravityOrder(f.severity),
+        sourceLabel: input.sourceLabel ?? null,
+      });
+
       await client.query(
         `INSERT INTO weakness
            (inspection_id, position_in_run, gravity, gravity_order,
-            category, summary, remedy, offending_code, remedy_steps)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            category, summary, remedy, offending_code, remedy_steps,
+            weakness_identity_id, line_start, line_end, detector, confidence)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           inspectionId,
           // 1-based, and it is the MODEL's order, not a re-sort. Rows in a
@@ -160,11 +179,19 @@ export async function recordInspection(
           i + 1,
           gravity(f.severity),
           gravityOrder(f.severity),
-          f.domain || "uncategorised",
+          category,
           f.finding,
           f.remediation,
           f.affectedCode ?? null,
           f.detailedSteps ?? null,
+          identityId,
+          f.lineStart ?? null,
+          f.lineEnd ?? null,
+          // Everything the model produces is 'probable', however sure it
+          // sounded. Its confidence in itself is not evidence. Only the
+          // mechanical detectors in 03-detect earn 'certain'.
+          f.detector ?? "model",
+          f.confidence ?? "probable",
         ],
       );
     }
@@ -177,6 +204,69 @@ export async function recordInspection(
 }
 
 /** Find or open an engagement by its public reference. */
+/**
+ * Find or create the identity for a finding, and record that it was seen.
+ *
+ * WHY THIS IS ONE STATEMENT AND NOT AN IF
+ *   The obvious version reads, decides, then writes:
+ *
+ *       SELECT ... WHERE fingerprint = $1     -- is it known?
+ *       if (found) UPDATE ... else INSERT
+ *
+ *   That is the budget race from migration 110, wearing different clothes.
+ *   Two audits of the same file running a millisecond apart both SELECT, both
+ *   find nothing, and both INSERT. One of them violates
+ *   uq_weakness_identity_fp and the whole transaction dies - so an audit
+ *   fails for no reason the user did anything to cause, and it only happens
+ *   under concurrency, which is exactly when it is hardest to reproduce.
+ *
+ *   ON CONFLICT makes the check and the write the same statement. PostgreSQL
+ *   resolves the collision internally: the loser of the race does not fail,
+ *   it takes the DO UPDATE branch. There is no window between deciding and
+ *   acting because there is no separate decision.
+ *
+ * WHAT THE UPDATE BRANCH DELIBERATELY DOES NOT TOUCH
+ *   `triage`. If a person marked this finding as a false positive, seeing it
+ *   again does not overrule them - it is still a false positive, and their
+ *   decision survives every subsequent audit. Resetting it to 'open' here
+ *   would mean the dismiss button silently stops working after the next run,
+ *   which is the kind of bug that destroys trust in a tool.
+ *
+ *   Gravity IS updated: if the model now considers it CRITICAL rather than
+ *   HIGH, that is new information about the same problem, not a new problem.
+ */
+async function upsertIdentity(
+  client: PoolClient,
+  input: {
+    fingerprint: Buffer;
+    category: string;
+    gravity: string;
+    gravityOrder: number;
+    sourceLabel: string | null;
+  },
+): Promise<number> {
+  const res = await client.query<{ weakness_identity_id: string }>(
+    `INSERT INTO weakness_identity
+       (fingerprint, category, gravity, gravity_order, source_label)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT ON CONSTRAINT uq_weakness_identity_fp DO UPDATE
+        SET last_seen_at  = now()
+          , sightings     = weakness_identity.sightings + 1
+          , gravity       = EXCLUDED.gravity
+          , gravity_order = EXCLUDED.gravity_order
+     RETURNING weakness_identity_id`,
+    [
+      input.fingerprint,
+      input.category,
+      input.gravity,
+      input.gravityOrder,
+      input.sourceLabel,
+    ],
+  );
+
+  return Number(res.rows[0].weakness_identity_id);
+}
+
 async function resolveEngagement(
   client: { query: (t: string, v?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> },
   ref: string,
