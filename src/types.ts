@@ -24,6 +24,17 @@ export interface Finding {
   lineStart?: number;
   lineEnd?: number;
 
+  /**
+   * MITRE CWE identifier, "CWE-89" form.
+   *
+   * The public catalogue, so a finding can be cross-referenced against
+   * another tool or a labelled corpus instead of only against itself. The
+   * previous instruction forbade naming any taxonomy and asked for opaque
+   * section numbers, which made findings uncheckable and made measuring
+   * accuracy impossible.
+   */
+  cwe?: string;
+
   /** Defaults to "model" / "probable" when a producer does not say. */
   detector?: Detector;
   confidence?: Confidence;

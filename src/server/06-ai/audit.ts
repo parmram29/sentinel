@@ -45,6 +45,8 @@ import { providerFor } from "../01-config/env.js";
 import { anthropicClient, qwenClient } from "./providers.js";
 import { classifyAuditError, RECOVERABLE } from "./errors.js";
 import type { TokenUsage } from "./budget.js";
+import { scanForSecrets } from "../03-detect/secret.js";
+import type { AuditResult, Finding } from "../../types.js";
 
 export interface AuditOutcome {
   report: unknown;
@@ -126,16 +128,77 @@ export async function runAudit(
   const toolCall = isQwen ? qwenToolCall : anthropicToolCall;
   const jsonMode = isQwen ? qwenJsonMode : anthropicJsonMode;
 
+  let outcome: AuditOutcome;
   try {
-    return await toolCall(model, maxTokens, userMessage);
+    outcome = await toolCall(model, maxTokens, userMessage);
   } catch (err: any) {
     const { kind, message } = classifyAuditError(err, model);
     if (!RECOVERABLE.includes(kind)) throw err;
     console.warn(
       `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
     );
-    return await jsonMode(model, maxTokens, userMessage);
+    outcome = await jsonMode(model, maxTokens, userMessage);
   }
+
+  return { ...outcome, report: withSecrets(outcome.report, payload) };
+}
+
+/**
+ * Merge the deterministic secret findings into the model's report.
+ *
+ * WHY HERE, AND NOT IN THE ROUTE
+ *   Four callers reach runAudit: the audit route, the queue worker, the
+ *   batch endpoint and the GitHub webhook. Merging in the route would give
+ *   secret detection to one of them, and the other three would silently lack
+ *   it - a gap nobody would notice until a webhook missed a committed key.
+ *   One place, every caller.
+ *
+ * WHY THE SCAN READS THE WHOLE PAYLOAD
+ *   The model receives a truncated excerpt when a file is large. This does
+ *   not: it costs nothing to read every byte, so a key on line 4000 is found
+ *   even though the model never saw it.
+ *
+ * ON DUPLICATES
+ *   The model finds some of these too, and its version is an opinion with
+ *   the secret quoted in full. The deterministic version supersedes it: same
+ *   credential, higher confidence, redacted value. Dropping the model's
+ *   overlapping finding stops the same key appearing twice at two
+ *   confidences, which would leave a reader unsure whether it is one problem
+ *   or two.
+ */
+function withSecrets(report: unknown, payload: string): unknown {
+  if (!report || typeof report !== "object") return report;
+  const result = report as AuditResult;
+
+  const secrets = scanForSecrets(payload);
+  if (secrets.length === 0) return result;
+
+  // The model's own secret findings, identified by it having quoted the
+  // credential this scanner already found. Comparing on the raw value works
+  // because the scanner redacts and the model does not.
+  const raw = new Set(
+    secrets
+      .map((s) => s.affectedCode?.split(/\*/)[0]?.trim())
+      .filter((v): v is string => Boolean(v) && v!.length >= 4),
+  );
+
+  const modelFindings: Finding[] = (result.findings ?? []).filter((f) => {
+    const code = f.affectedCode ?? "";
+    return !Array.from(raw).some((prefix) => code.includes(prefix));
+  });
+
+  return {
+    ...result,
+    // A payload with a committed credential is not secure, whatever the
+    // model concluded about the rest of it. Leaving isSecure true beside a
+    // Critical finding would be the single most misleading thing this system
+    // could render.
+    isSecure: false,
+    Secure: false,
+    // Secrets first: they are Critical, certain, and the only findings here
+    // that are live until somebody acts on them.
+    findings: [...secrets, ...modelFindings],
+  };
 }
 
 // ---------------------------------------------------------------------------

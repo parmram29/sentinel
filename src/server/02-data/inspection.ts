@@ -65,6 +65,32 @@ function gravity(severity: string): string {
   return upper in GRAVITY_ORDER ? upper : "INFO";
 }
 
+/**
+ * Coerce whatever the model said into the one form ck_weakness_cwe permits,
+ * or into NULL.
+ *
+ * WHY THIS FUNCTION EXISTS RATHER THAN TRUSTING THE INSTRUCTION
+ *   The prompt asks for "CWE-89". Models comply approximately: "cwe-89",
+ *   "CWE 89", "89", "CWE-89: SQL Injection". Every one of those means the
+ *   same thing and none of them equals another, so a column holding them raw
+ *   could not be grouped, counted, or joined against a labelled corpus - the
+ *   exact things the column was added for.
+ *
+ *   The alternative is a CHECK constraint that rejects them, which would
+ *   throw inside recordInspection's transaction and lose the ENTIRE audit
+ *   because one finding had a stray colon. Cleaning at the boundary keeps
+ *   the guarantee without making a formatting slip destroy real findings.
+ *
+ *   Anything unrecognisable becomes NULL. Not 'CWE-0' - that means "the
+ *   model considered the catalogue and none applied", which is a claim. NULL
+ *   means "no usable identifier was given", which is the truth here.
+ */
+export function normaliseCwe(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const match = /(?:cwe[\s_-]*)?(\d{1,5})/i.exec(raw.trim());
+  return match ? `CWE-${Number(match[1])}` : null;
+}
+
 export function contentDigest(payload: string): Buffer {
   return createHash("sha256").update(payload, "utf8").digest();
 }
@@ -169,8 +195,10 @@ export async function recordInspection(
         `INSERT INTO weakness
            (inspection_id, position_in_run, gravity, gravity_order,
             category, summary, remedy, offending_code, remedy_steps,
-            weakness_identity_id, line_start, line_end, detector, confidence)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+            weakness_identity_id, line_start, line_end, detector, confidence,
+            cwe)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+                 $15)`,
         [
           inspectionId,
           // 1-based, and it is the MODEL's order, not a re-sort. Rows in a
@@ -192,6 +220,7 @@ export async function recordInspection(
           // mechanical detectors in 03-detect earn 'certain'.
           f.detector ?? "model",
           f.confidence ?? "probable",
+          normaliseCwe(f.cwe),
         ],
       );
     }

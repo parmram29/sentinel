@@ -301,3 +301,75 @@ describeDb("7.1 history is served from the server", () => {
     expect(res.status).toBe(404);
   });
 });
+
+/**
+ * Fixture credentials are joined at runtime, never written as literals.
+ * GitHub push protection rejects a commit containing one - correctly - and
+ * clicking its override link is the habit that eventually lets a real key
+ * through. See the note at the top of secret.test.ts.
+ */
+const fake = (...parts: string[]) => parts.join("");
+
+describeDb("3.9 the deterministic layer, end to end", () => {
+  // The mock provider always returns the same two findings and never
+  // mentions a credential. Anything about a secret in these results came
+  // from the scanner, not the model, which is what makes this a real test
+  // of the merge rather than of the fixture.
+
+  it("finds a committed key the model was never going to mention", async () => {
+    const res = await audit(`const k = "${fake("AKIA", "IOSFODNN7EXAMPLE")}";`);
+    const body = await res.json();
+
+    const secret = body.findings.find((f: any) => f.detector === "secret");
+    expect(secret).toBeDefined();
+    expect(secret.confidence).toBe("certain");
+    expect(secret.severity).toBe("Critical");
+    expect(secret.cwe).toBe("CWE-798");
+  });
+
+  it("never puts the credential itself in the response", async () => {
+    // The report is rendered, pasted into tickets, and stored in a database
+    // that gets backed up. Quoting a live key copies it into all of those.
+    const res = await audit(`const k = "${fake("AKIA", "IOSFODNN7EXAMPLE")}";`);
+    expect(await res.text()).not.toContain(fake("AKIA", "IOSFODNN7EXAMPLE"));
+  });
+
+  it("refuses to call a payload secure when it contains a live credential", async () => {
+    const res = await audit(`const k = "${fake("ghp", "_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8")}";`);
+    const body = await res.json();
+    expect(body.isSecure).toBe(false);
+  });
+
+  it("puts the certain finding above the model's opinions", async () => {
+    const res = await audit(`const k = "${fake("AKIA", "IOSFODNN7EXAMPLE")}";`);
+    const body = await res.json();
+    expect(body.findings[0].detector).toBe("secret");
+  });
+
+  it("stores the detector and confidence as rows", async () => {
+    await audit(`const k = "${fake("AKIA", "IOSFODNN7EXAMPLE")}";`);
+
+    const rows = await query<{ detector: string; confidence: string; cwe: string }>(
+      `SELECT detector, confidence, cwe FROM weakness
+        WHERE detector = 'secret'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].confidence).toBe("certain");
+    expect(rows[0].cwe).toBe("CWE-798");
+  });
+
+  it("gives the secret finding a stable identity like any other", async () => {
+    await audit(`const k = "${fake("AKIA", "IOSFODNN7EXAMPLE")}";`);
+    const rows = await query<{ n: string }>(
+      `SELECT count(*) AS n FROM weakness
+        WHERE detector = 'secret' AND weakness_identity_id IS NOT NULL`,
+    );
+    expect(Number(rows[0].n)).toBe(1);
+  });
+
+  it("stays quiet on clean code", async () => {
+    const res = await audit("const total = items.reduce((a, b) => a + b, 0);");
+    const body = await res.json();
+    expect(body.findings.filter((f: any) => f.detector === "secret")).toHaveLength(0);
+  });
+});
