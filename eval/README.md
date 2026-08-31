@@ -72,7 +72,7 @@ scoring strategy.
 Twelve of the twenty-five files are expected to produce **nothing**. They are
 the things that look like findings and are not:
 
-- `env-config.js` reads every credential from `process.env` — the pattern the
+- `env-config.js` reads every credential from `process.env` - the pattern the
   tool recommends, so flagging it would penalise the fix
 - `SETUP.md` documents `postgres://user:password@localhost/dev`
 - `lockfile-fragment.json` is full of `sha512-` integrity hashes
@@ -92,7 +92,7 @@ and both failures were real:
   started guide would have tripped it.
 - The Slack webhook in `alerting.ts` was **missed**, because a blanket
   "ignore anything starting with https" suppressed it. Two individually
-  reasonable rules combining into a silent gap — and webhooks are bearer
+  reasonable rules combining into a silent gap, and webhooks are bearer
   credentials that happen to be shaped like links.
 
 Neither was found by reading the code.
@@ -100,7 +100,7 @@ Neither was found by reading the code.
 ## Adding a case
 
 1. Put the file in `corpus/`.
-2. Add an entry to `labels.json` — an array of expected findings, or `[]` if
+2. Add an entry to `labels.json`: an array of expected findings, or `[]` if
    the file should produce nothing.
 3. Run `npm run evaluate -- --verbose`.
 
@@ -110,13 +110,13 @@ measured, which is worse than an error.
 
 ## Credentials in the corpus
 
-The corpus files contain **placeholders** — `__AWS_KEY__`, `__STRIPE_LIVE__`
-— which `src/eval/corpus.ts` substitutes at load time. What reaches the
+The corpus files contain **placeholders** (`__AWS_KEY__`, `__STRIPE_LIVE__`)
+which `src/eval/corpus.ts` substitutes at load time. What reaches the
 detector is byte-identical to a file with a committed key in it. What is
 stored in git contains no credential at all.
 
 This is not optional tidiness. GitHub push protection already rejected one
 commit here, correctly, over test fixtures. It offers a one-click override,
-and taking it is the habit that eventually lets a real key through — the
+and taking it is the habit that eventually lets a real key through - the
 override looks the same whether the string is fake or not. Substitution
 preserves line numbers exactly, so the labels stay correct.
