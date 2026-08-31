@@ -1,0 +1,1228 @@
+<title>Inside Sentinel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Archivo+Black&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<style>
+/* ---------------------------------------------------------------------------
+   This page uses the application's own design system (src/index.css), not a
+   separate one. Same ground, same bone, same eyeshine, same five severity
+   colours in the same order. It is deliberately single-theme: the product has
+   one visual world and this document lives inside it.
+   --------------------------------------------------------------------------- */
+
+:root {
+  --ground:      #000000;
+  --surface:     #0A0908;
+  --raised:      #121110;
+  --line:        #262320;
+  --line-soft:   #1B1917;
+
+  --bone:        #F5F1EA;
+  --ash:         #A39C92;
+  --muted:       #8C857B;
+
+  --eyeshine:    #FFC24D;
+  --eyeshine-dim:#E8A33D;
+
+  --g0: #E2483A;  /* CRITICAL */
+  --g1: #E8913D;  /* HIGH     */
+  --g2: #D4B95F;  /* MEDIUM   */
+  --g3: #7E9E86;  /* LOW      */
+  --g4: #6B7B8C;  /* INFO     */
+
+  --display: "Archivo Black", Impact, "Haettenschweiler", sans-serif;
+  --body:    "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --measure: 66ch;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--bone);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--eyeshine); text-decoration-color: rgba(255,194,77,.35); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--eyeshine); }
+
+:focus-visible { outline: 2px solid var(--eyeshine); outline-offset: 3px; border-radius: 2px; }
+
+/* --- shell ---------------------------------------------------------------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px 120px;
+}
+
+@media (min-width: 1000px) {
+  .shell {
+    grid-template-columns: 232px minmax(0, 1fr);
+    gap: 64px;
+    padding: 0 40px 160px;
+  }
+}
+
+/* --- masthead ------------------------------------------------------------- */
+
+.masthead {
+  grid-column: 1 / -1;
+  padding: 88px 0 56px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 56px;
+}
+
+.lockup { display: flex; align-items: center; gap: 14px; margin-bottom: 40px; }
+.lockup .word {
+  font-family: var(--display);
+  font-size: 15px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.lockup .sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+}
+
+h1 {
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 7vw, 4.6rem);
+  line-height: .96;
+  letter-spacing: -.02em;
+  margin: 0 0 24px;
+  text-wrap: balance;
+  max-width: 16ch;
+}
+
+.standfirst {
+  font-size: 1.15rem;
+  line-height: 1.6;
+  color: var(--ash);
+  max-width: 58ch;
+  margin: 0;
+}
+
+.dateline {
+  margin-top: 36px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+}
+
+/* --- contents rail -------------------------------------------------------- */
+
+.rail { display: none; }
+
+@media (min-width: 1000px) {
+  .rail {
+    display: block;
+    position: sticky;
+    top: 40px;
+    align-self: start;
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+  }
+}
+
+.rail h2 {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 16px;
+  font-weight: 500;
+}
+
+.rail ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; counter-reset: rail; }
+.rail li { counter-increment: rail; }
+.rail a {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ash);
+  text-decoration: none;
+}
+.rail a::before {
+  content: counter(rail, decimal-leading-zero);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--line);
+  padding-top: 3px;
+}
+.rail a:hover { color: var(--bone); }
+.rail a:hover::before { color: var(--eyeshine); }
+
+/* --- article -------------------------------------------------------------- */
+
+article { min-width: 0; }
+
+section { padding-bottom: 72px; }
+section + section { border-top: 1px solid var(--line-soft); padding-top: 64px; }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--eyeshine-dim);
+  margin: 0 0 14px;
+}
+
+h2.head {
+  font-family: var(--display);
+  font-size: clamp(1.7rem, 3.4vw, 2.35rem);
+  line-height: 1.06;
+  letter-spacing: -.015em;
+  margin: 0 0 28px;
+  text-wrap: balance;
+  max-width: 22ch;
+}
+
+h3 {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 1.02rem;
+  letter-spacing: .01em;
+  margin: 40px 0 12px;
+  color: var(--bone);
+}
+
+p { max-width: var(--measure); margin: 0 0 20px; }
+p.lead { font-size: 1.08rem; color: var(--ash); }
+
+strong { font-weight: 600; color: var(--bone); }
+em { font-style: normal; color: var(--eyeshine); }
+
+ul.plain { max-width: var(--measure); margin: 0 0 24px; padding-left: 20px; }
+ul.plain li { margin-bottom: 10px; }
+ul.plain li::marker { color: var(--line); }
+
+/* --- code ----------------------------------------------------------------- */
+
+.code {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--line);
+  border-radius: 3px;
+  overflow-x: auto;
+  margin: 0 0 28px;
+}
+.code.good { border-left-color: var(--g3); }
+.code.bad  { border-left-color: var(--g0); }
+
+.code .cap {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.code.good .cap { color: var(--g3); }
+.code.bad  .cap { color: var(--g0); }
+
+pre {
+  margin: 0;
+  padding: 18px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--bone);
+  white-space: pre;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: .88em;
+  color: var(--eyeshine);
+  background: var(--raised);
+  padding: 1px 5px;
+  border-radius: 2px;
+}
+pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+
+.k  { color: var(--eyeshine-dim); }   /* keyword   */
+.c  { color: var(--muted); }          /* comment   */
+.s  { color: var(--g3); }             /* string    */
+.n  { color: var(--bone); }
+
+/* --- tables --------------------------------------------------------------- */
+
+.tablewrap { overflow-x: auto; margin: 0 0 30px; border: 1px solid var(--line); border-radius: 3px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+th {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 500;
+  background: var(--surface);
+  white-space: nowrap;
+}
+tbody tr:last-child td { border-bottom: none; }
+td.mono { font-family: var(--mono); font-size: 12.5px; color: var(--ash); white-space: nowrap; }
+td.num  { font-variant-numeric: tabular-nums; text-align: right; }
+.was { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--g0); }
+
+/* --- callouts ------------------------------------------------------------- */
+
+.note {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 3px;
+  padding: 22px 24px;
+  margin: 0 0 28px;
+  max-width: var(--measure);
+}
+.note .tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+  color: var(--eyeshine);
+  display: block;
+  margin-bottom: 10px;
+}
+.note p:last-child { margin-bottom: 0; }
+
+/* --- severity legend ------------------------------------------------------ */
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 28px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ash);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 6px 11px;
+  background: var(--surface);
+}
+.dot { width: 8px; height: 8px; border-radius: 1px; display: inline-block; }
+
+.bar { display: flex; height: 5px; border-radius: 2px; overflow: hidden; margin: 0 0 12px; max-width: var(--measure); }
+.bar span { display: block; }
+
+/* --- q & a ---------------------------------------------------------------- */
+
+.qa { border-top: 1px solid var(--line-soft); padding-top: 22px; margin-top: 22px; max-width: var(--measure); }
+.qa:first-of-type { border-top: none; }
+.q {
+  font-weight: 600;
+  color: var(--bone);
+  margin: 0 0 10px;
+  font-size: 1.02rem;
+}
+.q::before {
+  content: "Q";
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--eyeshine);
+  letter-spacing: .1em;
+  margin-right: 10px;
+  vertical-align: 2px;
+}
+.qa p:not(.q) { color: var(--ash); }
+
+/* --- phase list ----------------------------------------------------------- */
+
+.phases { display: flex; flex-direction: column; gap: 1px; background: var(--line-soft); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 28px; }
+.phase { background: var(--surface); padding: 16px 20px; display: grid; grid-template-columns: 78px 1fr auto; gap: 16px; align-items: baseline; }
+.phase .id { font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: .08em; }
+.phase .what { font-size: 14px; }
+.phase .st { font-family: var(--mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+.st.done { color: var(--g3); }
+.st.open { color: var(--muted); }
+.st.skip { color: var(--line); }
+
+@media (max-width: 600px) {
+  .phase { grid-template-columns: 1fr auto; }
+  .phase .id { grid-column: 1 / -1; }
+}
+
+/* --- close ---------------------------------------------------------------- */
+
+.close {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: 32px;
+  margin-top: 24px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+</style>
+
+<div class="shell">
+
+  <header class="masthead">
+    <div class="lockup">
+      <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true">
+        <path d="M13 1 L24 5 v11 c0 7 -5 11 -11 13 C7 27 2 23 2 16 V5 Z"
+              fill="none" stroke="#262320" stroke-width="1.5"/>
+        <ellipse cx="9.6" cy="14" rx="2" ry="1.5" fill="#FFC24D"/>
+        <ellipse cx="16.4" cy="14" rx="2" ry="1.5" fill="#FFC24D"/>
+      </svg>
+      <span class="word">Sentinel</span>
+      <span class="sub">Kanaima</span>
+    </div>
+
+    <h1>Inside Sentinel</h1>
+
+    <p class="standfirst">
+      Everything the system does, why each part is built the way it is, and the
+      argument behind every decision that a professor or an interviewer is
+      likely to push on. Written to be read next to the code.
+    </p>
+
+    <div class="dateline">
+      <span>Capstone</span>
+      <span>Phases 1, 2, 3 and 6 complete</span>
+      <span>17 migrations</span>
+      <span>307 tests</span>
+    </div>
+  </header>
+
+  <nav class="rail" aria-label="Contents">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#what">What Sentinel is</a></li>
+      <li><a href="#shape">The shape of the code</a></li>
+      <li><a href="#schema">The database, and why it reads that way</a></li>
+      <li><a href="#race">The race condition</a></li>
+      <li><a href="#money">Money as a ledger</a></li>
+      <li><a href="#identity">Who is asking</a></li>
+      <li><a href="#execute">The one door that stays shut</a></li>
+      <li><a href="#search">Searching findings</a></li>
+      <li><a href="#queue">The queue</a></li>
+      <li><a href="#mcp">MCP, and why it is authenticated</a></li>
+      <li><a href="#ui">The interface is triage</a></li>
+      <li><a href="#bugs">Five bugs worth keeping</a></li>
+      <li><a href="#defend">Defending it out loud</a></li>
+      <li><a href="#left">What is left</a></li>
+    </ol>
+  </nav>
+
+  <article>
+
+    <!-- ================================================================== -->
+    <section id="what">
+      <p class="eyebrow">Orientation</p>
+      <h2 class="head">What Sentinel is</h2>
+
+      <p class="lead">
+        Sentinel takes source code or a URL, sends it to a language model with a
+        security-auditing prompt, and returns a ranked list of weaknesses with
+        the offending code, an explanation, and a fix. Kanaima is the name of
+        the intelligence doing the reading. Sentinel is the platform around it.
+      </p>
+
+      <p>
+        That one sentence describes maybe fifteen percent of the work. The rest
+        of the system exists because the moment you put a paid model behind a
+        web form, you have built four problems that have nothing to do with AI:
+      </p>
+
+      <ul class="plain">
+        <li><strong>Money.</strong> Every request costs real dollars, and anyone
+            with the URL can send requests.</li>
+        <li><strong>Identity.</strong> Findings contain vulnerable source code.
+            Not everyone who can reach the server should be able to read it.</li>
+        <li><strong>Truth.</strong> A result that vanishes on restart is not a
+            result, it is a demo.</li>
+        <li><strong>Blast radius.</strong> A security tool is a natural target.
+            Whatever it can do, an attacker who reaches it can also do.</li>
+      </ul>
+
+      <p>
+        Almost every design decision in this document is one of those four
+        problems being answered. When you present this, that framing is the
+        spine: <em>the interesting engineering is not the model call, it is
+        everything that has to be true around it.</em>
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="shape">
+      <p class="eyebrow">Architecture</p>
+      <h2 class="head">The shape of the code</h2>
+
+      <p>
+        Directories are numbered, and the numbers are not decoration. They are a
+        dependency order. A module may import from a lower number or from a
+        sibling, never from a higher one. Read them top to bottom and the system
+        assembles itself.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Layer</th><th>Holds</th><th>Depends on</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">01-config</td><td>environment, limits, model catalogue</td><td class="mono">nothing</td></tr>
+            <tr><td class="mono">02-data</td><td>pool, migrations, inspections, queue</td><td class="mono">01</td></tr>
+            <tr><td class="mono">02-observability</td><td>the SIEM event stream</td><td class="mono">01</td></tr>
+            <tr><td class="mono">03-security</td><td>SSRF, reputation, honeypot, circuit breaker</td><td class="mono">01, 02</td></tr>
+            <tr><td class="mono">04-http</td><td>CORS, headers, rate limits, guards</td><td class="mono">01 to 03</td></tr>
+            <tr><td class="mono">05-auth</td><td>passwords, sessions, bearer tokens</td><td class="mono">01 to 04</td></tr>
+            <tr><td class="mono">06-ai</td><td>providers, the audit itself, budget</td><td class="mono">01 to 05</td></tr>
+            <tr><td class="mono">07-routes</td><td>the HTTP surface</td><td class="mono">01 to 06</td></tr>
+            <tr><td class="mono">08-app</td><td>assembly and listen</td><td class="mono">everything</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Two directories share the number 02 on purpose. <code>02-data</code> and
+        <code>02-observability</code> are siblings: neither imports the other.
+        That matters more than it looks. If logging depended on the database,
+        then a database failure would also silence the log that explains the
+        database failure.
+      </p>
+
+      <div class="note">
+        <span class="tag">Why numbering beats convention</span>
+        <p>
+          A folder called <code>utils</code> tells you nothing about what may
+          import it, so eventually everything does, and the import graph becomes
+          a knot. A number is a rule a reviewer can check in one glance, and a
+          rule you can check is a rule that survives.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="schema">
+      <p class="eyebrow">Data</p>
+      <h2 class="head">The database, and why it reads that way</h2>
+
+      <p>
+        Seventeen hand-written SQL migrations, numbered in tens, applied
+        forward-only, each one checksummed so an edit to an already-applied file
+        is refused rather than silently ignored. No ORM generated any of this.
+      </p>
+
+      <h3>Order follows foreign keys, not chronology</h3>
+      <p>
+        The migration numbers are the dependency depth of the tables. Depth 0
+        tables reference nothing. Depth 1 references depth 0, and so on. This is
+        the rule from the reference chapter stored in <code>docs/references</code>:
+        create the table that will be referenced first, so it is available to be
+        referenced.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Depth</th><th>Migration</th><th>Table</th><th>What it holds</th></tr></thead>
+          <tbody>
+            <tr><td class="num">0</td><td class="mono">020</td><td class="mono">analyst</td><td>people who can log in</td></tr>
+            <tr><td class="num">0</td><td class="mono">030</td><td class="mono">spend_window</td><td>a monthly budget and its balances</td></tr>
+            <tr><td class="num">0</td><td class="mono">040</td><td class="mono">origin_reputation</td><td>what an IP address has been doing</td></tr>
+            <tr><td class="num">0</td><td class="mono">050</td><td class="mono">throttle_bucket</td><td>rate limit counters</td></tr>
+            <tr><td class="num">1</td><td class="mono">060</td><td class="mono">access_grant</td><td>live login sessions</td></tr>
+            <tr><td class="num">1</td><td class="mono">070</td><td class="mono">engagement</td><td>a body of work, many inspections</td></tr>
+            <tr><td class="num">1</td><td class="mono">080</td><td class="mono">guard_event</td><td>the security log</td></tr>
+            <tr><td class="num">2</td><td class="mono">090</td><td class="mono">inspection</td><td>one audit run</td></tr>
+            <tr><td class="num">3</td><td class="mono">100</td><td class="mono">weakness</td><td>one finding inside an inspection</td></tr>
+            <tr><td class="num">3</td><td class="mono">110</td><td class="mono">spend_entry</td><td>the money ledger</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>The names are domain words, not framework words</h3>
+      <p>
+        Generic names were rejected deliberately. The tables are named for what
+        a security team calls these things, and <code>weakness</code> in
+        particular matches the vocabulary of CWE, the Common Weakness
+        Enumeration. When the schema uses the industry's word, the schema
+        explains itself.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Rejected</th><th>Chosen</th><th>Rejected</th><th>Chosen</th></tr></thead>
+          <tbody>
+            <tr><td class="mono"><span class="was">users</span></td><td class="mono">analyst</td><td class="mono"><span class="was">audits</span></td><td class="mono">inspection</td></tr>
+            <tr><td class="mono"><span class="was">sessions</span></td><td class="mono">access_grant</td><td class="mono"><span class="was">findings</span></td><td class="mono">weakness</td></tr>
+            <tr><td class="mono"><span class="was">audit_sessions</span></td><td class="mono">engagement</td><td class="mono"><span class="was">usage_ledger</span></td><td class="mono">spend_entry</td></tr>
+            <tr><td class="mono"><span class="was">budget_periods</span></td><td class="mono">spend_window</td><td class="mono"><span class="was">ip_reputation</span></td><td class="mono">origin_reputation</td></tr>
+            <tr><td class="mono"><span class="was">rate_limit_counters</span></td><td class="mono">throttle_bucket</td><td class="mono"><span class="was">security_events</span></td><td class="mono">guard_event</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Every constraint has a name</h3>
+      <p>
+        Nothing is left to PostgreSQL to name. Prefixes carry the type:
+        <code>pk_</code>, <code>uq_</code>, <code>fk_</code>, <code>ck_</code>,
+        <code>ix_</code>, <code>ux_</code>. The reason is the error message. An
+        auto-named constraint produces a violation nobody can place; a named one
+        produces <code>ck_spend_entry_amount</code>, and you already know what
+        happened before you open a file.
+      </p>
+
+      <h3>Three deletion rules, and the difference is the design</h3>
+      <p>
+        The schema uses all three foreign-key deletion behaviours, each chosen
+        for what the relationship actually means:
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Rule</th><th>Used on</th><th>Because</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">CASCADE</td><td>grants, weaknesses</td><td>the child is meaningless without its parent</td></tr>
+            <tr><td class="mono">SET NULL</td><td>guard events, inspections</td><td>the record must outlive its owner, anonymised</td></tr>
+            <tr><td class="mono">RESTRICT</td><td>the money ledger</td><td>refuse the delete outright</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        A deleted account should not erase the security log that records what it
+        did, so those rows are anonymised instead. Financial history is not
+        something a careless query gets to remove at all, so the database
+        declines.
+      </p>
+
+      <h3>A view as a security boundary</h3>
+      <p>
+        <code>weakness_digest</code> selects everything about a finding except
+        <code>offending_code</code>. Anything that only needs to count and rank
+        findings reads the view and is structurally incapable of leaking the
+        vulnerable source. That is not a permission you have to remember to
+        check. It is a column that is not there.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="race">
+      <p class="eyebrow">The centrepiece</p>
+      <h2 class="head">The race condition, and why the fix is a WHERE clause</h2>
+
+      <p class="lead">
+        If one part of this project gets you asked a follow-up question, it is
+        this one. It is a genuine concurrency bug, it was found in your own
+        code, and it was fixed and then proved fixed against a real database.
+      </p>
+
+      <h3>The bug</h3>
+      <p>
+        The original budget check did three things in a row: read how much has
+        been spent, decide whether this audit fits under the cap, spend. Two
+        requests arriving a millisecond apart both finish step one before either
+        reaches step three. Both read the same number. Both pass the check. Both
+        spend. Neither did anything wrong on its own. The problem is that they
+        overlapped.
+      </p>
+
+      <p>
+        It is the same shape as two cash machines each approving an eighty
+        dollar withdrawal from a hundred dollar account.
+      </p>
+
+      <div class="code bad">
+        <div class="cap">Naive: read, decide, then write</div>
+<pre><span class="k">const</span> spent = <span class="k">await</span> readSpend();          <span class="c">// 1. read</span>
+<span class="k">if</span> (spent + cost &gt; ceiling) <span class="k">return</span> refuse(); <span class="c">// 2. decide</span>
+<span class="k">await</span> writeSpend(spent + cost);            <span class="c">// 3. spend</span>
+<span class="c">//        ^ another request can arrive anywhere in this gap</span></pre>
+      </div>
+
+      <h3>The fix</h3>
+      <p>
+        Do not ask the database a question and then act on the answer. Make the
+        question and the action the same statement.
+      </p>
+
+      <div class="code good">
+        <div class="cap">Guarded: the WHERE clause makes the decision</div>
+<pre><span class="k">UPDATE</span> spend_window
+   <span class="k">SET</span> held_usd = held_usd + $3
+ <span class="k">WHERE</span> scope        = $1
+   <span class="k">AND</span> period_label = $2
+   <span class="k">AND</span> held_usd + charged_usd + $3 &lt;= ceiling_usd
+<span class="k">RETURNING</span> spend_window_id;
+
+<span class="c">-- Zero rows returned is the refusal. Nothing was taken.</span></pre>
+      </div>
+
+      <p>
+        There is no gap, because there is no second statement. And when
+        PostgreSQL updates a row it locks that row: a request arriving at the
+        same instant does not read a stale number, it waits, and when the lock
+        releases it re-evaluates the <code>WHERE</code> against the
+        already-updated total. If no room remains, its update matches zero rows.
+      </p>
+
+      <div class="note">
+        <span class="tag">The sentence to say out loud</span>
+        <p>
+          Zero rows updated is the refusal signal. No application if-statement
+          is ever given the chance to make that decision, which means no
+          application if-statement can ever get it wrong.
+        </p>
+      </div>
+
+      <h3>The proof</h3>
+      <p>
+        <code>db/verify/budget-race.sh</code> fires twenty concurrent requests
+        at a budget with room for ten, twice: once against the naive path and
+        once against the guarded one. It does not argue that the fix works. It
+        breaks the cap on demand, then holds it.
+      </p>
+
+      <div class="code">
+        <div class="cap">db/verify/budget-race.sh</div>
+<pre><span class="c">NAIVE (read, decide, then write)</span>
+  ceiling 1.00   held 2.000000   over budget: t     <span class="n">RESULT: cap broken</span>
+
+<span class="c">GUARDED (the WHERE clause decides)</span>
+  admitted 10 of 20  (expected 10)
+  ceiling 1.00   held 1.000000   over budget: f     <span class="n">RESULT: cap held</span></pre>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="money">
+      <p class="eyebrow">Data</p>
+      <h2 class="head">Money is a ledger, not a number</h2>
+
+      <p>
+        <code>spend_entry</code> rows are inserted and never updated or deleted.
+        That is how accounting has worked for six centuries, and the reason is
+        simple: a running total you cannot reconstruct is a running total you
+        cannot trust. When the balance looks wrong, the ledger is what explains
+        how it got that way.
+      </p>
+
+      <p>Three movements, in the order they happen:</p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Movement</th><th>When</th><th>Amount</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">hold</td><td>before the model call</td><td>the worst the call <em>could</em> cost</td></tr>
+            <tr><td class="mono">charge</td><td>after it returns</td><td>what it <em>actually</em> cost</td></tr>
+            <tr><td class="mono">release</td><td>if it failed</td><td>the held amount, returned</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        This is the petrol pump. The station authorises a hundred dollars before
+        a drop of fuel moves, then settles for the forty you actually pumped.
+        Admission is decided on the maximum a call could cost, never on what it
+        will probably cost. Being wrong high means being slightly conservative
+        for a few seconds. Being wrong low means breaking a cap that was
+        promised. Only one of those is recoverable.
+      </p>
+
+      <p>
+        Amounts are <code>numeric(12,6)</code>, not floating point. Six decimal
+        places because model pricing is quoted per million tokens, and a float
+        that cannot represent 0.1 exactly has no business holding money.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="identity">
+      <p class="eyebrow">Security</p>
+      <h2 class="head">Who is asking</h2>
+
+      <p>
+        Phase 2 removed Supabase entirely. Authentication is now this codebase's
+        own, which means every decision in it is one you can explain.
+      </p>
+
+      <h3>Passwords</h3>
+      <p>
+        Hashed with <strong>argon2id</strong> at the RFC 9106 parameters
+        (m=19456, t=2, p=1), with floors applied so a misconfigured environment
+        cannot weaken them. Argon2id is memory-hard: it deliberately requires
+        nineteen megabytes per attempt, which is cheap once and ruinous for a
+        GPU trying to do it billions of times in parallel. That is the whole
+        point. A fast hash is a bad password hash.
+      </p>
+      <p>
+        Minimum length is twelve characters with no composition rules, following
+        NIST SP 800-63B. Forcing a capital and a symbol produces
+        <code>Password1!</code>, which is worse than a long passphrase and
+        annoying besides.
+      </p>
+
+      <h3>Session tokens</h3>
+      <p>
+        Hashed with plain SHA-256, and that is not an inconsistency. Argon2 is
+        slow on purpose to defend a low-entropy secret a human chose. A session
+        token is 256 bits of randomness the server generated; there is nothing
+        to guess, so the only requirement is that a stolen database does not
+        contain usable tokens. Using argon2 there would add latency to every
+        single request and buy nothing.
+      </p>
+      <p>
+        Cookies are <code>HttpOnly</code>, <code>SameSite=Strict</code>, and
+        <code>Secure</code> when the connection is HTTPS. The session
+        identifier is rotated on login, which closes session fixation: an
+        attacker who plants a known session value gains nothing, because the
+        value they planted is discarded the moment the user authenticates.
+      </p>
+
+      <h3>Login does not leak which accounts exist</h3>
+      <p>
+        If a missing account returns instantly and a real one takes ninety
+        milliseconds to verify a hash, the response time is an account
+        enumeration oracle. So a missing account verifies against a dummy hash
+        instead, and both paths cost the same.
+      </p>
+
+      <div class="code good">
+        <div class="cap">src/server/07-routes/auth.ts</div>
+<pre><span class="k">let</span> DUMMY_HASH: <span class="n">string</span> | <span class="k">null</span> = <span class="k">null</span>;
+
+<span class="k">async function</span> dummyHash(): <span class="n">Promise</span>&lt;<span class="n">string</span>&gt; {
+  DUMMY_HASH ??= <span class="k">await</span> hashPassword(<span class="s">"a password that is not anybody's, ever"</span>);
+  <span class="k">return</span> DUMMY_HASH;
+}</pre>
+      </div>
+
+      <h3>Service tokens</h3>
+      <p>
+        Machines get a different credential: a bearer token prefixed
+        <code>snt_</code>, carrying explicit scopes. Scopes are enforced by the
+        database, not only by the application.
+      </p>
+
+      <div class="code good">
+        <div class="cap">db/migrations/140_service_token.sql</div>
+<pre><span class="k">CONSTRAINT</span> ck_service_token_scopes <span class="k">CHECK</span>
+  ( cardinality(scopes) &gt; 0
+    <span class="k">AND</span> scopes &lt;@ <span class="k">ARRAY</span>[<span class="s">'audit:run'</span>, <span class="s">'audit:read'</span>, <span class="s">'scan:url'</span>]::<span class="k">text</span>[] )</pre>
+      </div>
+
+      <p>
+        <code>cardinality(scopes) &gt; 0</code> is there for a specific
+        JavaScript reason: <code>[].every(...)</code> returns <code>true</code>.
+        An empty scope array would pass a naive permission check completely.
+        The constraint makes a zero-scope token impossible to store.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="execute">
+      <p class="eyebrow">Security</p>
+      <h2 class="head">The one door that stays shut</h2>
+
+      <p>
+        <code>/api/execute</code> runs commands. It is never available to
+        anonymous or public users in any mode, and it is not reachable by any
+        machine credential at all. That is not enforced by one check, it is
+        enforced by four independent facts:
+      </p>
+
+      <ul class="plain">
+        <li>The route requires an authenticated operator session.</li>
+        <li>The operator allow-list is a fixed environment value, not a database
+            flag that a compromised admin path could flip.</li>
+        <li>No service-token scope grants it. The three legal scopes are
+            <code>audit:run</code>, <code>audit:read</code>, <code>scan:url</code>,
+            and a database CHECK constraint refuses to store anything else.</li>
+        <li>The MCP server never registers a tool that reaches it.</li>
+      </ul>
+
+      <p>
+        Any one of those would probably be enough. Layering them means an
+        attacker has to defeat a route guard, an environment variable, a
+        database constraint, and an absent feature, in that order. This is
+        defence in depth stated concretely rather than as a slogan, and it is
+        worth saying exactly that way when asked.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="search">
+      <p class="eyebrow">Data</p>
+      <h2 class="head">Searching findings, with the dangerous column left out</h2>
+
+      <p>
+        Full-text search is PostgreSQL's own, no external search engine. A
+        generated column keeps a <code>tsvector</code> permanently in sync with
+        the row, and a GIN index makes it fast.
+      </p>
+
+      <div class="code">
+        <div class="cap">db/migrations/160_weakness_search.sql</div>
+<pre><span class="k">ALTER TABLE</span> weakness
+  <span class="k">ADD COLUMN</span> search tsvector
+  <span class="k">GENERATED ALWAYS AS</span> (
+      setweight(to_tsvector(<span class="s">'english'</span>, coalesce(summary,  <span class="s">''</span>)), <span class="s">'A'</span>)
+   || setweight(to_tsvector(<span class="s">'english'</span>, coalesce(category, <span class="s">''</span>)), <span class="s">'B'</span>)
+   || setweight(to_tsvector(<span class="s">'english'</span>, coalesce(remedy,   <span class="s">''</span>)), <span class="s">'C'</span>)
+  ) <span class="k">STORED</span>;
+
+<span class="k">CREATE INDEX</span> ix_weakness_search <span class="k">ON</span> weakness <span class="k">USING</span> gin (search);</pre>
+      </div>
+
+      <p>
+        Three things are deliberate here. <strong>Generated</strong> means the
+        index cannot drift from the data, because no application code is
+        responsible for updating it. <strong>Weights A, B, C</strong> mean a
+        match in the summary outranks a match in the remedy, which is what a
+        person actually wants. And <code>offending_code</code> is
+        <strong>not indexed</strong>: search should never be a way to fish for
+        vulnerable source by keyword.
+      </p>
+
+      <p>
+        Queries use <code>websearch_to_tsquery</code>, so quoted phrases and
+        <code>-exclusions</code> behave the way people already expect from a
+        search box, and <code>ts_headline</code> returns the matching snippet
+        with the term marked.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="queue">
+      <p class="eyebrow">Runtime</p>
+      <h2 class="head">The queue, and what happens when the model is down</h2>
+
+      <p>
+        Batch audits go through pg-boss, a job queue that lives in PostgreSQL.
+        No Redis, no second data store, no second thing that can be up while the
+        other is down. Jobs retry with exponential backoff and expire rather
+        than hanging forever.
+      </p>
+
+      <div class="code">
+        <div class="cap">src/server/02-data/queue.ts</div>
+<pre><span class="k">const</span> RETRY = {
+  retryLimit:       envNum(<span class="s">"QUEUE_RETRY_LIMIT"</span>, <span class="n">3</span>),
+  retryDelay:       envNum(<span class="s">"QUEUE_RETRY_DELAY_S"</span>, <span class="n">20</span>),
+  retryBackoff:     <span class="k">true</span>,
+  expireInSeconds:  envNum(<span class="s">"QUEUE_EXPIRE_S"</span>, <span class="n">600</span>),
+} <span class="k">as const</span>;</pre>
+      </div>
+
+      <p>
+        The best test in the repository runs this with the provider switched
+        off. Five jobs are submitted, all five fail, all five back off and
+        retry, and once the provider comes back all five complete. The ledger
+        afterwards reads <code>hold</code> ten times, <code>release</code> five,
+        <code>charge</code> five, with <code>held_usd</code> back at zero.
+        Nothing leaked. That is the whole hold-and-settle design surviving a
+        real outage, on purpose, in a test.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="mcp">
+      <p class="eyebrow">Integration</p>
+      <h2 class="head">MCP, and why it is authenticated</h2>
+
+      <p>
+        The Model Context Protocol is a standard way for an AI client to call
+        tools on a server. Sentinel ships one at <code>src/mcp</code>, so an
+        assistant can run an audit and read findings directly instead of a human
+        copying output around.
+      </p>
+
+      <p>
+        The important design point is that the MCP server is a client of the
+        same authenticated API, not a bypass around it. It carries an
+        <code>snt_</code> service token and is bound by the same scopes as any
+        other machine caller. An AI agent is not a trusted insider; it is
+        another caller with a credential, and it can only do what that
+        credential says.
+      </p>
+
+      <div class="code">
+        <div class="cap">Minting a token for a client</div>
+<pre>npm run token -- --label <span class="s">"claude"</span> --scopes audit:run,audit:read</pre>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="ui">
+      <p class="eyebrow">Interface</p>
+      <h2 class="head">The interface is triage, not a list</h2>
+
+      <p>
+        The old UI rendered a critical SQL injection and the word "Payload" at
+        roughly the same visual weight. A security tool's entire job is saying
+        what to fix first, so that was not a colour problem, it was a failure of
+        the product's core function.
+      </p>
+
+      <div class="bar" role="img" aria-label="Severity mix: two critical, three high, four medium, two low, one info">
+        <span style="background:var(--g0); flex:2"></span>
+        <span style="background:var(--g1); flex:3"></span>
+        <span style="background:var(--g2); flex:4"></span>
+        <span style="background:var(--g3); flex:2"></span>
+        <span style="background:var(--g4); flex:1"></span>
+      </div>
+
+      <div class="legend">
+        <span class="chip"><span class="dot" style="background:var(--g0)"></span>Critical 0</span>
+        <span class="chip"><span class="dot" style="background:var(--g1)"></span>High 1</span>
+        <span class="chip"><span class="dot" style="background:var(--g2)"></span>Medium 2</span>
+        <span class="chip"><span class="dot" style="background:var(--g3)"></span>Low 3</span>
+        <span class="chip"><span class="dot" style="background:var(--g4)"></span>Info 4</span>
+      </div>
+
+      <p>
+        Those numbers are the same numbers as <code>weakness.gravity_order</code>
+        in the database. The interface and the schema agree about what is worse
+        than what, which means a sort in SQL and a sort in the browser can never
+        disagree. Unknown severities map to 4, never to 0, so a value nobody
+        anticipated shows up as noise rather than screaming for attention.
+      </p>
+
+      <p>
+        The palette is committed rather than borrowed. Ground is pure black,
+        text is bone, and amber appears in exactly two places: the jaguar's eyes
+        and anything demanding attention. Because nothing else in the interface
+        is warm, amber always means something. Type is Archivo Black for weight,
+        Archivo for text, and JetBrains Mono for data only. Mono on data reads as
+        precision; mono on prose reads as costume, which is why every
+        all-monospace security tool looks identical.
+      </p>
+
+      <p>
+        One deletion is worth mentioning in a presentation because it shows
+        judgement rather than effort: the header used to display invented
+        telemetry, a build number and an "Anomaly Detection Active" badge that
+        measured nothing. A security product that displays a reassuring status
+        it did not compute is lying to its user, so it was removed.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="bugs">
+      <p class="eyebrow">Evidence</p>
+      <h2 class="head">Five bugs worth keeping in your pocket</h2>
+
+      <p class="lead">
+        These are the strongest material you have. Every one was found by
+        running the system against real data rather than by reasoning about it,
+        and each has a clean lesson attached.
+      </p>
+
+      <h3>1. A join that multiplied money</h3>
+      <p>
+        The engagement report claimed a cost of $0.001405 against an actual
+        $0.000543. One inspection with three weaknesses was being counted three
+        times: a classic join fan-out. Fixed by aggregating each branch in its
+        own subquery before joining. <strong>Lesson:</strong> aggregates across
+        two one-to-many joins are wrong by default, and only real data reveals
+        it, because with one row per parent the numbers look fine.
+      </p>
+
+      <h3>2. Three values frozen at import time</h3>
+      <p>
+        <code>hasQwenKey</code>, the provider clients, and the base URL were all
+        computed once when the module loaded. A test that pointed the base URL
+        at a local mock got a 403 from the real vendor instead, because the
+        constant had been captured before the test ran. Fixed by turning each
+        into a function and adding <code>resetProviders()</code>.
+        <strong>Lesson:</strong> a top-level <code>const</code> reading
+        <code>process.env</code> is a snapshot, not a setting.
+      </p>
+
+      <h3>3. A valid token that earned an IP strike</h3>
+      <p>
+        <code>resolveUser</code> handed any Bearer header to Supabase, so a
+        perfectly valid <code>snt_</code> service token was rejected as a bad
+        credential, and three MCP calls in a row would have auto-banned the
+        client's own address. <strong>Lesson:</strong> a security control
+        pointed at the wrong input becomes a denial-of-service against your own
+        users.
+      </p>
+
+      <h3>4. A cache that returned an incomplete answer</h3>
+      <p>
+        A cached audit came back missing its entire advisory section, because
+        three fields were rendered but never stored. It was found by looking at
+        the running application, not by a test. Fixed with migration 170 and a
+        regression test. <strong>Lesson:</strong> a cache must store everything
+        the response contains, or it is not a cache, it is a slow corruption.
+      </p>
+
+      <h3>5. Tests that were fighting each other</h3>
+      <p>
+        Integration test files share one database and truncate tables in setup,
+        so running them in parallel meant each was deleting the others' rows.
+        Failures appeared only in a full run, never when a file was run alone.
+        Fixed with <code>fileParallelism: false</code>.
+        <strong>Lesson:</strong> a test that passes alone and fails in company
+        is telling you about shared state, not about flakiness.
+      </p>
+
+      <div class="note">
+        <span class="tag">And one that made itself</span>
+        <p>
+          While polling the API during development, the local address was
+          auto-banned by the reputation system: <code>CRITICAL IP_BLOCKED
+          127.0.0.1 Auto-blocked: RateLimit exceeded (3 strikes)</code>. The
+          Phase 1 defences working correctly, on their own author. It is a good
+          story and it is also proof the control is live.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="defend">
+      <p class="eyebrow">Preparation</p>
+      <h2 class="head">Defending it out loud</h2>
+
+      <div class="qa">
+        <p class="q">Is this just a wrapper around an API?</p>
+        <p>
+          The model call is one function. The system around it is a
+          transactional budget with a proved-closed race condition, an
+          append-only ledger, its own authentication, scoped machine
+          credentials, full-text search, a retrying job queue, and a
+          seventeen-migration schema. Those are the parts that took the work,
+          and none of them are AI-specific.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Why not an ORM?</p>
+        <p>
+          Because the two most important things in the schema cannot be
+          expressed by one. Generated <code>tsvector</code> columns and the
+          atomic guarded <code>UPDATE</code> are both features you reach past an
+          ORM to use. Writing the SQL by hand also meant every constraint got
+          named and every deletion rule got chosen rather than defaulted.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Why PostgreSQL for the queue instead of Redis?</p>
+        <p>
+          Because a second data store is a second thing that can fail
+          independently, and jobs and their money live in the same database, so
+          a hold and its job can be committed together. At this scale Redis
+          would add an operational dependency to buy throughput that is not
+          needed.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Why argon2 for passwords but SHA-256 for session tokens?</p>
+        <p>
+          Argon2 is slow on purpose because a human chose the password and it is
+          guessable. A session token is 256 random bits the server generated;
+          there is nothing to guess, so slowness would cost latency on every
+          request and buy nothing. The hash is there so a stolen database does
+          not contain usable tokens.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">What stops someone running up your model bill?</p>
+        <p>
+          A monthly ceiling enforced inside a single UPDATE statement, admission
+          decided on the worst case a call could cost, per-IP rate limiting with
+          a reputation system that auto-blocks repeat offenders, and a
+          content-addressed cache so the same code audited twice is only paid
+          for once.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Where does the AI actually make a decision that matters?</p>
+        <p>
+          It reads code and proposes findings. It does not decide who may see
+          them, what may be run, or what may be spent. Every one of those is a
+          constraint outside the model. That separation is the design, and it is
+          the honest answer to "can you trust the AI", which is: you do not have
+          to.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Why is the AI called Kanaima?</p>
+        <p>
+          A Guyanese Amerindian hunter-spirit that changes shape, often into a
+          jaguar. It fits a tool that hunts through code and keeps changing form
+          to do it, and it is a name from your own culture rather than another
+          Greek noun. Sentinel is the platform, Kanaima is the intelligence
+          inside it.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="left">
+      <p class="eyebrow">Status</p>
+      <h2 class="head">What is built, and what is left</h2>
+
+      <div class="phases">
+        <div class="phase"><span class="id">Phase 1</span><span class="what">PostgreSQL: every in-memory store moved into the schema</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 2</span><span class="what">Own the authentication, retire Supabase</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 3</span><span class="what">Full-text search over findings, and the batch queue</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 4</span><span class="what">Deployment: VPS, Docker Compose, Caddy, Tailscale</span><span class="st open">Next</span></div>
+        <div class="phase"><span class="id">Phase 5</span><span class="what">Active scanning worker</span><span class="st skip">Declined</span></div>
+        <div class="phase"><span class="id">Phase 6</span><span class="what">The interface, rebuilt around triage</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 7</span><span class="what">Finish MCP: list, fetch and search tools over the new data layer</span><span class="st open">Open</span></div>
+        <div class="phase"><span class="id">Phase 8</span><span class="what">Rule corpus and retrieval, with an evaluation design</span><span class="st open">Open</span></div>
+      </div>
+
+      <p>
+        Phase 4 is deliberately last. Deploying a system you cannot explain is
+        how you end up unable to fix it at three in the morning, and this
+        document exists so that is not where you are standing.
+      </p>
+
+      <p>
+        The current state: 307 tests with a database attached, 189 without,
+        <code>tsc</code> and <code>vite build</code> both clean, everything on
+        <code>claude/sentinel-config-check-cc839w</code>.
+      </p>
+    </section>
+
+  </article>
+
+  <footer class="close">
+    Sentinel / Kanaima &nbsp;&middot;&nbsp; Mark Ramcharran
+  </footer>
+
+</div>
