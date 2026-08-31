@@ -302,6 +302,303 @@ server.registerTool(
   },
 );
 
+// ---------------------------------------------------------------------------
+//  M.5  sentinel_list_inspections
+// ---------------------------------------------------------------------------
+//
+//  WHY THESE THREE TOOLS EXIST NOW AND NOT BEFORE
+//    Until Phase 1 an audit was a JSON document returned once and forgotten,
+//    so there was nothing to list, fetch or search. These are the reading
+//    half of the tool surface, and they only became possible when findings
+//    became rows.
+//
+//  WHY READ TOOLS MATTER MORE THAN THEY LOOK
+//    Without them an assistant can only audit, which means it re-audits.
+//    Asked "is the login code still vulnerable" it would spend money and
+//    tokens re-analysing a file that was audited an hour ago, instead of
+//    looking up what was already found. Reading is free; auditing is not.
+server.registerTool(
+  "sentinel_list_inspections",
+  {
+    title: "List past audits",
+    description:
+      "Recent completed audits, newest first, with how many weaknesses each " +
+      "found and what it cost.\n\n" +
+      "Free and instant - it reads stored results and calls no model. Prefer " +
+      "this over re-auditing a file that has been audited before: use it to " +
+      "find the inspection, then sentinel_get_inspection to read the report.",
+    inputSchema: {
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("How many to return. Default 20."),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe("Skip this many, for paging through a long history."),
+    },
+    outputSchema: {
+      total: z.number(),
+      hasMore: z.boolean(),
+      items: z.array(
+        z.object({
+          ref: z.string(),
+          startedAt: z.string(),
+          sourceLabel: z.string().nullable(),
+          weaknessCount: z.number(),
+          criticalCount: z.number(),
+          costUsd: z.number().nullable(),
+        }),
+      ),
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  async ({ limit, offset }) => {
+    try {
+      const params = new URLSearchParams();
+      if (limit != null) params.set("limit", String(limit));
+      if (offset != null) params.set("offset", String(offset));
+      const qs = params.toString();
+
+      const output = await apiCall<{
+        available?: boolean;
+        total: number;
+        hasMore: boolean;
+        items: Array<{
+          ref: string;
+          startedAt: string;
+          sourceLabel: string | null;
+          weaknessCount: number;
+          criticalCount: number;
+          costUsd: number | null;
+        }>;
+      }>(`/api/history${qs ? `?${qs}` : ""}`);
+
+      // The route answers `available: false` rather than erroring when no
+      // database is configured, so that a caller can tell "nothing stored
+      // yet" apart from "this feature is off". Passing that distinction on.
+      if (output.available === false) {
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                "Server-side history is not enabled: this Sentinel is running " +
+                "without a database, so audits are returned but not stored.",
+            },
+          ],
+        };
+      }
+
+      const lines = output.items.map((i) => {
+        const where = i.sourceLabel ?? "(unnamed payload)";
+        const crit = i.criticalCount > 0 ? `, ${i.criticalCount} critical` : "";
+        return `${i.ref}  ${i.startedAt.slice(0, 16).replace("T", " ")}  ${where}  ${i.weaknessCount} finding(s)${crit}`;
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              lines.length === 0
+                ? "No audits recorded yet."
+                : `${output.total} audit(s) recorded. Showing ${lines.length}:\n\n${lines.join("\n")}`,
+          },
+        ],
+        structuredContent: output,
+      };
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+//  M.6  sentinel_get_inspection
+// ---------------------------------------------------------------------------
+server.registerTool(
+  "sentinel_get_inspection",
+  {
+    title: "Read a past audit report",
+    description:
+      "The full report for one audit, by the reference sentinel_audit_code " +
+      "returned or sentinel_list_inspections showed.\n\n" +
+      "Free and instant. Reads a stored report; it does not re-run the audit, " +
+      "so the findings are exactly what was reported at the time.",
+    inputSchema: {
+      ref: z
+        .string()
+        .min(1)
+        .describe("The inspection reference, a UUID."),
+    },
+    outputSchema: {
+      ref: z.string(),
+      isSecure: z.boolean().optional(),
+      findings: z.array(
+        z.object({
+          severity: z.string(),
+          category: z.string(),
+          summary: z.string(),
+          remediation: z.string(),
+        }),
+      ),
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  async ({ ref }) => {
+    try {
+      // THE STORED REPORT USES THE MODEL'S OWN FIELD NAMES.
+      //   `domain` and `finding`, because that is what the audit schema in
+      //   src/constants.ts asks the model for. Every other tool here speaks
+      //   `category` and `summary`.
+      //
+      //   Passing the raw shape through would mean an assistant that calls
+      //   sentinel_audit_code and sentinel_get_inspection sees two different
+      //   vocabularies for the same thing, and has to know which tool it
+      //   asked. Normalising here keeps one shape across the whole surface.
+      //
+      //   Caught by calling the tool rather than by reading it: the output
+      //   schema rejected the response with "expected string, received
+      //   undefined at findings[0].category".
+      const raw = await apiCall<{
+        ref: string;
+        isSecure?: boolean;
+        findings: Array<{
+          severity: string;
+          domain: string;
+          finding: string;
+          remediation: string;
+        }>;
+      }>(`/api/history/${encodeURIComponent(ref)}`);
+
+      const output = {
+        ref: raw.ref,
+        isSecure: raw.isSecure,
+        findings: (raw.findings ?? []).map((f) => ({
+          severity: f.severity,
+          category: f.domain,
+          summary: f.finding,
+          remediation: f.remediation,
+        })),
+      };
+
+      return {
+        content: [{ type: "text", text: renderReport(output, ref) }],
+        structuredContent: output,
+      };
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+//  M.7  sentinel_search_weaknesses
+// ---------------------------------------------------------------------------
+server.registerTool(
+  "sentinel_search_weaknesses",
+  {
+    title: "Search every finding ever recorded",
+    description:
+      "Full-text search across all stored weaknesses. Answers questions the " +
+      "individual reports cannot: has this been seen before, which category " +
+      "recurs most, where else does this pattern appear.\n\n" +
+      "Supports quoted phrases and -exclusions, like a search box. Free and " +
+      "instant.\n\n" +
+      "Does NOT search the vulnerable source itself: offending code is " +
+      "deliberately excluded from the index, so search cannot be used to fish " +
+      "for secrets by keyword.",
+    inputSchema: {
+      query: z
+        .string()
+        .min(1)
+        .max(200)
+        .describe('What to look for. Phrases in quotes, exclude with -word.'),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+    },
+    outputSchema: {
+      total: z.number(),
+      hasMore: z.boolean(),
+      items: z.array(
+        z.object({
+          inspectionRef: z.string(),
+          sourceLabel: z.string().nullable(),
+          foundAt: z.string(),
+          gravity: z.string(),
+          category: z.string(),
+          summary: z.string(),
+          highlight: z.string(),
+        }),
+      ),
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  async ({ query, limit, offset }) => {
+    try {
+      const params = new URLSearchParams({ q: query });
+      if (limit != null) params.set("limit", String(limit));
+      if (offset != null) params.set("offset", String(offset));
+
+      const output = await apiCall<{
+        total: number;
+        hasMore: boolean;
+        items: Array<{
+          inspectionRef: string;
+          sourceLabel: string | null;
+          foundAt: string;
+          gravity: string;
+          category: string;
+          summary: string;
+          highlight: string;
+        }>;
+      }>(`/api/weaknesses/search?${params.toString()}`);
+
+      const lines = output.items.map(
+        (h) =>
+          `[${h.gravity}] ${h.category} in ${h.sourceLabel ?? "(unnamed)"} ` +
+          `(${h.inspectionRef})\n    ${h.summary}`,
+      );
+
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              lines.length === 0
+                ? `Nothing matched "${query}".`
+                : `${output.total} match(es) for "${query}". Showing ${lines.length}:\n\n${lines.join("\n")}`,
+          },
+        ],
+        structuredContent: output,
+      };
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
 /**
  * Markdown for the human reading the transcript.
  *
