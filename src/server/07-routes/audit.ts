@@ -182,7 +182,12 @@ export async function auditRoute(req: Request, res: Response) {
     // --- 6. The AI call --------------------------------------------------
     let outcome;
     try {
-      outcome = await runAudit(inputCode, model, maxTokens);
+      outcome = await runAudit(
+        inputCode,
+        model,
+        maxTokens,
+        typeof req.body?.filePath === "string" ? req.body.filePath : null,
+      );
       circuitSuccess();
     } catch (apiErr: any) {
       circuitFailure();

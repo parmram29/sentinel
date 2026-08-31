@@ -46,6 +46,7 @@ import { anthropicClient, qwenClient } from "./providers.js";
 import { classifyAuditError, RECOVERABLE } from "./errors.js";
 import type { TokenUsage } from "./budget.js";
 import { scanForSecrets } from "../03-detect/secret.js";
+import { scanDependencies } from "../03-detect/dependency.js";
 import type { AuditResult, Finding } from "../../types.js";
 
 export interface AuditOutcome {
@@ -116,6 +117,16 @@ export async function runAudit(
   payload: string,
   model: string,
   maxTokens: number,
+  /**
+   * The file this payload came from, when the caller knows it.
+   *
+   * Optional because most callers do not: a pasted snippet has no filename.
+   * It is worth threading through anyway, because the dependency scan is
+   * triggered BY the name - package-lock.json and requirements.txt are
+   * recognised as lockfiles, and a lockfile pasted without its name is just
+   * a large JSON document.
+   */
+  sourceLabel?: string | null,
 ): Promise<AuditOutcome> {
   const userMessage = `Audit the following payload:\n\n${payload}`;
   const isQwen = providerFor(model) === "qwen";
@@ -140,11 +151,22 @@ export async function runAudit(
     outcome = await jsonMode(model, maxTokens, userMessage);
   }
 
-  return { ...outcome, report: withSecrets(outcome.report, payload) };
+  // Deterministic detectors run alongside the model, not instead of it.
+  // Neither can do the other's job: the model cannot know what advisories
+  // were published this week, and no pattern can reason about whether a
+  // value reaching a query is attacker-controlled.
+  const deterministic = [
+    ...scanForSecrets(payload, { sourceLabel }),
+    ...(sourceLabel
+      ? (await scanDependencies(sourceLabel, payload)).findings
+      : []),
+  ];
+
+  return { ...outcome, report: merge(outcome.report, deterministic) };
 }
 
 /**
- * Merge the deterministic secret findings into the model's report.
+ * Merge the deterministic findings into the model's report.
  *
  * WHY HERE, AND NOT IN THE ROUTE
  *   Four callers reach runAudit: the audit route, the queue worker, the
@@ -166,11 +188,10 @@ export async function runAudit(
  *   confidences, which would leave a reader unsure whether it is one problem
  *   or two.
  */
-function withSecrets(report: unknown, payload: string): unknown {
+function merge(report: unknown, secrets: Finding[]): unknown {
   if (!report || typeof report !== "object") return report;
   const result = report as AuditResult;
 
-  const secrets = scanForSecrets(payload);
   if (secrets.length === 0) return result;
 
   // The model's own secret findings, identified by it having quoted the
