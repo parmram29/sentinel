@@ -34,6 +34,55 @@ than by a firewall rule someone has to maintain.
 
 ---
 
+## Try it on your own machine first
+
+Do this before touching a server. It runs the real production image locally,
+so anything that is going to go wrong goes wrong on your laptop, where it
+costs you five minutes instead of a broken deployment.
+
+**From inside the repository**, not your home folder:
+
+```bash
+cd ~/path/to/sentinel        # wherever you cloned it
+git pull
+
+cp deploy/env.example .env
+nano .env                    # POSTGRES_PASSWORD and your provider key
+                             # SENTINEL_DOMAIN and ACME_EMAIL can stay as they are
+
+docker compose -f compose.yaml -f deploy/compose.local.yaml \
+    up -d --build db migrate app
+```
+
+Then open <http://localhost:3000>, and create an account:
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.local.yaml \
+    exec app node --import tsx scripts/analyst.ts \
+    --create you@example.com --duty operator
+```
+
+Stop it with `down`, or `down -v` to also delete the data.
+
+Two details worth understanding rather than copying:
+
+- **Naming `db migrate app` at the end is what leaves Caddy out.** An override
+  file can change a service but cannot remove one. Caddy on a laptop would ask
+  Let's Encrypt for a certificate for a domain your machine does not own, fail
+  the challenge, and retry into a week-long rate limit.
+- **The override publishes port 3000**, which the server deliberately does not.
+  On a server the app is reachable only through Caddy; here there is no Caddy,
+  so without this nothing would be reachable at all.
+
+This is not the development workflow. For writing code keep using `npm run
+dev`, which has hot reload and does not rebuild an image on every change. Come
+here when the question is specifically whether the *deployment* works, because
+this reproduces the things that differ: `NODE_ENV=production`, the built front
+end served from `dist` instead of through Vite, devDependencies absent, and a
+non-root user on a read-only filesystem.
+
+---
+
 ## Before you start
 
 You need:
