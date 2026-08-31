@@ -196,9 +196,45 @@ const IGNORE: RegExp[] = [
 
   // Data URIs and import paths: long, not secret.
   /^data:/i,
-  /^https?:\/\//i,
   /^[./~@][\w./-]*$/,
+
+  // A CONNECTION STRING OUT OF A README.
+  //   Found by the evaluation, not by reading the code. SETUP.md contains
+  //
+  //       DATABASE_URL=postgres://user:password@localhost:5432/dev
+  //
+  //   and it was reported as a leaked credential at Critical. Every getting
+  //   started guide ever written contains a line like that, so this single
+  //   rule would have fired on documentation in most repositories the tool
+  //   was ever pointed at - which is exactly how a scanner gets muted.
+  //
+  //   The tell is that the credentials are the words for credentials. A real
+  //   password is not the string "password", and a production host is not
+  //   localhost. Matching on that keeps the rule useful against db.py, whose
+  //   DSN carries a genuine-looking password against an internal hostname.
+  /^\w+:\/\/(?:user|username|user_name|admin|root|myuser|dbuser|changeme|example|test|foo)?:(?:password|passwd|pass|secret|changeme|example|mypassword|test|hunter|123456|xxx+)@/i,
+  /^\w+:\/\/[^@]*@(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|example\.(?:com|org|net))(?::\d+)?/i,
 ];
+
+/**
+ * A plain URL is not a secret, but a URL CAN BE one.
+ *
+ * Slack, Discord and Teams webhooks are bearer credentials that happen to be
+ * shaped like links: anyone holding one can post as that integration, with
+ * no other authentication. A blanket "ignore anything starting with https"
+ * swallows them.
+ *
+ * That blanket rule used to sit in IGNORE above, and the evaluation scored
+ * the Slack webhook case as a miss because of it - the issuer pattern
+ * matched and the ignore list then threw the match away. Two rules that are
+ * each individually reasonable, combining into a silent gap.
+ */
+const URL_IS_A_CREDENTIAL =
+  /^https:\/\/(?:hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/webhooks\/|[a-z0-9-]+\.webhook\.office\.com\/)/i;
+
+function isOrdinaryUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value) && !URL_IS_A_CREDENTIAL.test(value);
+}
 
 /**
  * Shannon entropy in bits per character.
@@ -225,7 +261,7 @@ export function shannonEntropy(value: string): number {
 const ENTROPY_THRESHOLD = 4.0;
 
 function isIgnorable(value: string): boolean {
-  return IGNORE.some((rx) => rx.test(value));
+  return isOrdinaryUrl(value) || IGNORE.some((rx) => rx.test(value));
 }
 
 /** Which 1-based line an index falls on. */

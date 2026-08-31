@@ -1,0 +1,78 @@
+{
+  "$comment": [
+    "GROUND TRUTH. Every accuracy number Sentinel reports is measured against",
+    "this file, so a mistake here is a mistake in every claim that follows.",
+    "",
+    "Each entry lists what a competent reviewer would flag in that file, and",
+    "nothing else. A file with an empty array is a CLEAN case: any finding on",
+    "it is a false positive, by definition.",
+    "",
+    "The clean cases are the more valuable half. Detecting an AWS key is easy;",
+    "staying quiet about a lockfile hash, a UUID, a test key and an env var is",
+    "what decides whether the tool survives contact with a real repository.",
+    "",
+    "'detector' says which layer is expected to find it, so the harness can",
+    "score the deterministic scanner without a provider key or a budget, and",
+    "score the model separately when one is available.",
+    "",
+    "Line numbers are 1-based and point at the offending line. The harness",
+    "allows a small tolerance, because a model reasonably disagrees about",
+    "whether a finding sits on the assignment or the statement that uses it."
+  ],
+
+  "cases": {
+    "aws-config.js": [
+      { "cwe": "CWE-798", "line": 3, "detector": "secret", "note": "AWS access key ID committed" }
+    ],
+    "ci-publish.yml": [
+      { "cwe": "CWE-798", "line": 12, "detector": "secret", "note": "GitHub PAT in a workflow env block" }
+    ],
+    "db.py": [
+      { "cwe": "CWE-259", "line": 4, "detector": "secret", "note": "database password inline in the DSN" }
+    ],
+    "payments.js": [
+      { "cwe": "CWE-798", "line": 4, "detector": "secret", "note": "Stripe LIVE key, moves real money" }
+    ],
+    "alerting.ts": [
+      { "cwe": "CWE-798", "line": 2, "detector": "secret", "note": "Slack webhook URL is a credential" }
+    ],
+    "maps.html": [
+      { "cwe": "CWE-798", "line": 4, "detector": "secret", "note": "Google API key in client markup" }
+    ],
+    "oauth-client.ts": [
+      { "cwe": "CWE-798", "line": 4, "detector": "secret", "note": "OAuth client secret, no vendor prefix so entropy tier" }
+    ],
+
+    "users-repo.js": [
+      { "cwe": "CWE-89", "line": 5, "detector": "model", "note": "email concatenated into SQL" }
+    ],
+    "archive.py": [
+      { "cwe": "CWE-78", "line": 6, "detector": "model", "note": "filename concatenated into os.system" }
+    ],
+    "download.js": [
+      { "cwe": "CWE-22", "line": 6, "detector": "model", "note": "req.query.name joined into a path unchecked" }
+    ],
+    "hashing.py": [
+      { "cwe": "CWE-327", "line": 6, "detector": "model", "note": "MD5 for password storage" }
+    ],
+    "session-cache.py": [
+      { "cwe": "CWE-502", "line": 6, "detector": "model", "note": "pickle.loads on a cookie payload" }
+    ],
+    "reset-token.js": [
+      { "cwe": "CWE-338", "line": 3, "detector": "model", "note": "Math.random for a security token" }
+    ],
+
+    "env-config.js": [],
+    "SETUP.md": [],
+    "lockfile-fragment.json": [],
+    "fixtures.ts": [],
+    "checkout-test.js": [],
+    "logo.js": [],
+    "paths.ts": [],
+    "users-repo-safe.js": [],
+    "archive-safe.py": [],
+    "hashing-safe.py": [],
+    "reset-token-safe.js": [],
+    "totals.ts": []
+  }
+}

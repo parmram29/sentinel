@@ -18,6 +18,7 @@
     "migrate": "tsx scripts/migrate.ts",
     "token": "tsx scripts/token.ts",
     "analyst": "tsx scripts/analyst.ts",
+    "evaluate": "tsx scripts/evaluate.ts",
     "mcp": "tsx src/mcp/index.ts",
     "model": "tsx scripts/model.ts",
     "test": "vitest run",

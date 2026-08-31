@@ -83,6 +83,14 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Prints the precision and recall table into the job summary, so the
+      # accuracy of a pull request is visible without checking anything out.
+      # The FLOOR is enforced by evaluate.test.ts in the step above - this
+      # step reports, it does not gate, because two places deciding the same
+      # thing is how they end up disagreeing.
+      - name: Detection accuracy
+        run: npm run evaluate
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest
