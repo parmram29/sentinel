@@ -154,6 +154,28 @@ describeDb("2.5 findings become rows", () => {
 });
 
 describeDb("2.5 the content-addressed cache", () => {
+  it("reproduces the WHOLE report, not most of it", async () => {
+    // Found by running the app and looking at it: a cached audit came back
+    // missing its "Worth knowing" section, because those fields were never
+    // stored and the reconstruction filled the gap with an empty array. A
+    // cache that returns a different answer to the one it cached is not a
+    // cache, it is a second source of truth that disagrees with the first.
+    const full = report([["HIGH", "auth", "Weak comparison"]]);
+    full.seniorDeveloperTips = ["Both flaws sit in one request path.", "Run this per commit."];
+    full.managementSummary.legalJurisdiction = "n/a";
+    full.managementSummary.executiveActionRequired = "Fix before the next deploy.";
+
+    await recordInspection(input("whole report", "qwen-flash", full));
+    const hit = await cachedInspection("whole report", "qwen-flash");
+
+    expect(hit!.report.seniorDeveloperTips).toEqual(full.seniorDeveloperTips);
+    expect(hit!.report.managementSummary.legalJurisdiction).toBe("n/a");
+    expect(hit!.report.managementSummary.executiveActionRequired).toBe(
+      "Fix before the next deploy.",
+    );
+    expect(hit!.report.findings).toHaveLength(1);
+  });
+
   it("returns a stored report for identical content and model", async () => {
     await recordInspection(input("same code", "qwen-flash", report([["HIGH", "a", "b"]])));
     const hit = await cachedInspection("same code", "qwen-flash");

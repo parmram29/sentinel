@@ -1,38 +1,43 @@
 /**
  * ===========================================================================
- *  C8.6  REPORT PANEL - render the findings
+ *  C8.6  REPORT PANEL - findings, worst first
  * ===========================================================================
  *
- *  WHAT IT DOES
- *    Draws whatever the model returned: the verdict banner, each finding, the
- *    senior-developer tips, and the management summary.
+ *  WHAT CHANGED, AND WHY IT IS NOT A COSMETIC CHANGE
+ *    This used to render findings in whatever order the model returned them,
+ *    as a stack of identical cards. Every finding looked equally important,
+ *    which in a security tool is the one thing that must not be true - the
+ *    product's entire job is saying what to fix first.
  *
- *  WHY THIS CAN BE A DUMB COMPONENT
- *    Because the model is FORCED to answer in a fixed shape (src/constants.ts).
- *    Every field is guaranteed to exist and to have the right type, so this
- *    file never has to ask "did it give me a list this time?" - it just maps
- *    over the data.
+ *    Now it triages. Findings sort by gravity_order (src/lib/gravity.ts), the
+ *    worst one opens expanded, and a proportional bar shows the shape of the
+ *    problem before you read a word.
  *
- *    That is the whole payoff of forced function calling. If the model replied
- *    in prose, this component could only print a paragraph.
+ *  WHY THE COUNTS BAR IS ONE BAR AND NOT FIVE TILES
+ *    Five tiles make the reader do arithmetic across boxes to work out
+ *    whether this is mostly-fine or on fire. One proportional bar answers
+ *    that in a glance, which is what a summary is for.
  *
- *  SEVERITY IS A FIXED SET, NOT FREE TEXT
- *    The prompt requires one of Critical | High | Medium | Low | Informational,
- *    which is what makes colour-coding possible. Without that constraint you
- *    would get "quite severe", "HIGH", and "high-ish" as three different
- *    strings meaning the same thing.
+ *  WHY THIS CAN STILL BE A DUMB COMPONENT
+ *    The model is FORCED to answer in a fixed shape (src/constants.ts), so
+ *    every field is guaranteed to exist. That is the payoff of forced
+ *    function calling: if the model replied in prose, this could only print
+ *    a paragraph.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - a finding needs another field shown
+ *    - the empty, loading or error states need different words
  */
+import { useState } from "react";
+import { AlertTriangle, ChevronRight, Loader2 } from "lucide-react";
+import type { AuditResult, Finding } from "../../types";
 import {
-  AlertTriangle,
-  CheckCircle,
-  Code,
-  FileText,
-  Loader2,
-  Shield,
-  ShieldCheck,
-  Terminal,
-} from "lucide-react";
-import type { AuditResult } from "../../types";
+  GRAVITY_STYLE,
+  byGravity,
+  gravityCounts,
+  normaliseGravity,
+} from "../../lib/gravity";
+import KanaimaMark from "../09-brand/KanaimaMark";
 
 interface Props {
   auditResult: AuditResult | null;
@@ -40,229 +45,251 @@ interface Props {
   error: string | null;
 }
 
-/** Map a severity string to its colour classes. */
-function severityStyle(severity: string) {
-  const s = severity.toLowerCase();
-  const isCritical = s.includes("critical");
-  const isHigh = s.includes("high");
-  const isMedium = s.includes("medium");
-
-  return {
-    badge: isCritical
-      ? "text-red-400 bg-red-500/10 border-red-500/20"
-      : isHigh
-        ? "text-orange-400 bg-orange-500/10 border-orange-500/20"
-        : isMedium
-          ? "text-amber-400 bg-amber-500/10 border-amber-500/20"
-          : "text-blue-400 bg-blue-500/10 border-blue-500/20",
-    code:
-      isCritical || isHigh
-        ? "border-red-500/30 bg-red-500/5 text-red-300"
-        : "border-amber-500/30 bg-amber-500/5 text-amber-300",
-  };
-}
-
 export default function ReportPanel({ auditResult, isAuditing, error }: Props) {
-  if (!auditResult && !isAuditing && !error)
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center text-zinc-600 gap-3 min-h-[200px]">
-        <Shield className="w-12 h-12 opacity-20" />
-        <p className="font-mono text-sm text-center px-4">
-          System idle. Awaiting payload for analysis.
-        </p>
-      </div>
-    );
+  if (isAuditing) return <Working />;
+  if (error) return <Failed error={error} />;
+  if (!auditResult) return <Idle />;
+
+  const findings = byGravity(auditResult.findings ?? []);
+  const counts = gravityCounts(findings);
 
   return (
-    <>
-      {isAuditing && (
-        <div className="flex-1 flex flex-col items-center justify-center text-emerald-500/70 gap-4 min-h-[200px]">
-          <Loader2 className="w-10 h-10 animate-spin" />
-          <div className="font-mono text-xs uppercase tracking-widest animate-pulse text-center">
-            Analyzing against standards/restrictions...
-          </div>
+    <div className="flex flex-col gap-5">
+      <Verdict
+        clean={findings.length === 0}
+        counts={counts}
+        total={findings.length}
+        status={auditResult.managementSummary?.complianceStatus}
+      />
+
+      {findings.length > 0 && (
+        <div className="flex flex-col">
+          {findings.map((f, i) => (
+            // The index is a safe key here: this list is re-sorted as a whole
+            // and never reordered in place, so a key cannot outlive its row.
+            <FindingRow key={i} finding={f} defaultOpen={i === 0} />
+          ))}
         </div>
       )}
 
-      {error && (
-        <div className="p-4 rounded border border-red-500/20 bg-red-500/10 text-red-400 font-mono text-sm flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold mb-1">Audit Failure</div>
-            {error}
-          </div>
-        </div>
+      {auditResult.seniorDeveloperTips?.length > 0 && (
+        <section className="flex flex-col gap-2.5">
+          <h2 className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
+            Worth knowing
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {auditResult.seniorDeveloperTips.map((tip, i) => (
+              <li key={i} className="flex gap-2.5 text-[13px] leading-relaxed text-ash">
+                <span className="text-eyeshine-dim select-none">&rsaquo;</span>
+                {tip}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-
-      {auditResult && (
-        <>
-          {/* ---- verdict ---- */}
-          {auditResult.isSecure ? (
-            <div className="p-4 rounded border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 font-mono text-sm flex items-center gap-3">
-              <ShieldCheck className="w-5 h-5 shrink-0" />
-              <span>Scan complete: No violations detected.</span>
-            </div>
-          ) : (
-            <div className="p-4 rounded border border-amber-500/20 bg-amber-500/10 text-amber-400 font-mono text-sm flex items-center gap-3">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <span>
-                Scan complete: Vulnerabilities detected. Immediate remediation required.
-              </span>
-            </div>
-          )}
-
-          {/* ---- findings ---- */}
-          {auditResult.findings.length > 0 && (
-            <div className="flex flex-col gap-4">
-              {auditResult.findings.map((finding, idx) => {
-                const style = severityStyle(finding.severity);
-                return (
-                  <div
-                    key={idx}
-                    className="rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden flex flex-col"
-                  >
-                    <div className="p-4 border-b border-zinc-800/50 bg-zinc-900/30 flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex-1 min-w-[200px]">
-                        <h3 className="text-sm font-semibold text-zinc-200 mb-1">
-                          {finding.finding}
-                        </h3>
-                        <div className="font-mono text-[10px] text-zinc-500 uppercase tracking-wider">
-                          {finding.domain}
-                        </div>
-                      </div>
-                      <span
-                        className={`inline-flex items-center px-2 py-1 rounded text-[10px] font-mono uppercase tracking-wider border ${style.badge}`}
-                      >
-                        {finding.severity}
-                      </span>
-                    </div>
-
-                    <div className="p-4 flex flex-col gap-4">
-                      {/* The prompt demands the EXACT snippet from the input,
-                          which is what makes a finding checkable rather than
-                          an assertion. */}
-                      {finding.affectedCode && (
-                        <div className="flex flex-col gap-1.5">
-                          <div className="text-xs font-mono uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-                            <Code className="w-3.5 h-3.5" />
-                            Highlighted Problem Area
-                          </div>
-                          <pre
-                            className={`p-3 rounded border font-mono text-xs overflow-x-auto ${style.code}`}
-                          >
-                            <code>{finding.affectedCode}</code>
-                          </pre>
-                        </div>
-                      )}
-
-                      <div className="text-sm text-zinc-300">
-                        <strong className="text-zinc-400 font-mono text-xs uppercase tracking-wider block mb-1">
-                          Remediation:
-                        </strong>
-                        {finding.remediation}
-                      </div>
-
-                      {/* Mandatory for High and Critical - see the prompt. */}
-                      {finding.detailedSteps && finding.detailedSteps.length > 0 && (
-                        <div className="mt-2 p-4 rounded bg-zinc-900 border border-zinc-800">
-                          <h4 className="text-xs font-mono uppercase tracking-wider text-emerald-500 flex items-center gap-2 mb-3">
-                            <FileText className="w-4 h-4" />
-                            Step-by-Step Remediation Sheet
-                          </h4>
-                          <ol className="space-y-2">
-                            {finding.detailedSteps.map((step, i) => (
-                              <li
-                                key={i}
-                                className="text-sm text-zinc-300 flex items-start gap-2"
-                              >
-                                <span className="text-emerald-500/50 font-mono text-xs mt-0.5">
-                                  {i + 1}.
-                                </span>
-                                <span className="flex-1">{step}</span>
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* ---- senior developer tips ---- */}
-          {auditResult.seniorDeveloperTips?.length > 0 && (
-            <div className="mt-4 border-t border-zinc-800 pt-6">
-              <h3 className="text-xs font-mono uppercase tracking-widest text-purple-400 mb-4 flex items-center gap-2">
-                <Terminal className="w-4 h-4" />
-                Pointers / Strategies
-              </h3>
-              <div className="p-4 rounded-lg bg-purple-900/10 border border-purple-500/20">
-                <ul className="space-y-3">
-                  {auditResult.seniorDeveloperTips.map((tip, idx) => (
-                    <li key={idx} className="text-sm text-zinc-300 flex items-start gap-3">
-                      <span className="text-purple-500 mt-0.5">💡</span>
-                      <span className="flex-1 leading-relaxed">{tip}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          )}
-
-          {/* ---- management summary ---- */}
-          <div className="mt-4 border-t border-zinc-800 pt-6">
-            <h3 className="text-xs font-mono uppercase tracking-widest text-zinc-400 mb-4 flex items-center gap-2">
-              <CheckCircle className="w-4 h-4" />
-              Management Workflow Output
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <SummaryCell
-                label="1. Compliance Status"
-                value={auditResult.managementSummary.complianceStatus}
-              />
-              <SummaryCell
-                label="2. Legal Jurisdiction"
-                value={auditResult.managementSummary.legalJurisdiction}
-              />
-              <SummaryCell
-                label="3. Executive Action Required"
-                value={auditResult.managementSummary.executiveActionRequired}
-              />
-              <SummaryCell
-                label="4. Audit Trail ID"
-                value={auditResult.managementSummary.auditTrailId}
-                mono
-              />
-            </div>
-          </div>
-        </>
-      )}
-    </>
+    </div>
   );
 }
 
-function SummaryCell({
-  label,
-  value,
-  mono,
+/**
+ * The verdict, and the shape of the problem.
+ *
+ * A clean result gets a genuinely different treatment rather than a green
+ * version of the same banner: finding nothing is good news, and a report that
+ * looks identical whether or not it found anything trains people to skim.
+ */
+function Verdict({
+  clean,
+  counts,
+  total,
+  status,
 }: {
-  label: string;
-  value: string;
-  mono?: boolean;
+  clean: boolean;
+  counts: ReturnType<typeof gravityCounts>;
+  total: number;
+  status?: string;
 }) {
-  return (
-    <div className="p-3 rounded bg-zinc-950 border border-zinc-800/50">
-      <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-1">
-        {label}
+  if (clean) {
+    return (
+      <div className="flex items-center gap-3.5 border border-[var(--color-gravity-3)]/30 bg-[var(--color-gravity-3)]/[0.06] px-4 py-3.5">
+        <KanaimaMark size={26} />
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[13.5px] text-bone">Nothing found.</span>
+          <span className="font-mono text-[11px] text-muted">
+            {status ?? "COMPLIANT"} &middot; that is the good outcome, not an empty result
+          </span>
+        </div>
       </div>
-      <div
-        className={
-          mono ? "font-mono text-xs text-emerald-500/70" : "font-mono text-sm text-zinc-200"
-        }
+    );
+  }
+
+  const bar = [
+    { n: counts.CRITICAL, c: "var(--color-gravity-0)", label: "critical" },
+    { n: counts.HIGH, c: "var(--color-gravity-1)", label: "high" },
+    { n: counts.MEDIUM, c: "var(--color-gravity-2)", label: "medium" },
+    { n: counts.LOW, c: "var(--color-gravity-3)", label: "low" },
+    { n: counts.INFO, c: "var(--color-gravity-4)", label: "info" },
+  ].filter((s) => s.n > 0);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-baseline gap-3">
+        <span className="font-display text-[22px] leading-none uppercase tracking-[-0.015em]">
+          {total} finding{total === 1 ? "" : "s"}
+        </span>
+        <span className="font-mono text-[11px] text-muted">worst first</span>
+      </div>
+
+      {/* One bar, proportional. Five tiles would make the reader do
+          arithmetic to answer "how bad is this". */}
+      <div className="flex h-2 w-full" role="img"
+           aria-label={bar.map((s) => `${s.n} ${s.label}`).join(", ")}>
+        {bar.map((s) => (
+          <div
+            key={s.label}
+            style={{ width: `${(s.n / total) * 100}%`, background: s.c }}
+          />
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[10.5px]">
+        {bar.map((s) => (
+          <span key={s.label} style={{ color: s.c }}>
+            {s.n} {s.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One finding.
+ *
+ * Collapsed to a single line by default, because a list of twenty expanded
+ * cards is not a list you can scan. The worst one opens automatically, since
+ * that is the one being opened anyway.
+ */
+function FindingRow({
+  finding,
+  defaultOpen,
+}: {
+  finding: Finding;
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const gravity = normaliseGravity(finding.severity);
+  const style = GRAVITY_STYLE[gravity];
+
+  return (
+    <div
+      className={`border-b border-line-soft border-l-[3px] ${style.border} ${open ? style.bg : ""}`}
+    >
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-baseline gap-3.5 px-4 py-3 text-left hover:bg-raised/60 transition-colors"
       >
-        {value}
+        <ChevronRight
+          className={`w-3.5 h-3.5 shrink-0 self-center text-muted transition-transform ${open ? "rotate-90" : ""}`}
+          aria-hidden
+        />
+        <span className={`font-mono text-[9.5px] tracking-[0.12em] shrink-0 w-[56px] ${style.text}`}>
+          {gravity}
+        </span>
+        <span className="flex-1 text-[13.5px] text-bone">{finding.finding}</span>
+        <span className="font-mono text-[10.5px] text-muted shrink-0">
+          {finding.domain}
+        </span>
+      </button>
+
+      {open && (
+        <div className="flex flex-col gap-3.5 px-4 pb-4 pl-[52px]">
+          {finding.affectedCode && (
+            <pre className="overflow-x-auto border border-line bg-ground px-3.5 py-3 font-mono text-[12px] leading-relaxed text-ash">
+              {finding.affectedCode}
+            </pre>
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <h3 className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
+              Remedy
+            </h3>
+            <p className="text-[13px] leading-relaxed text-ash">
+              {finding.remediation}
+            </p>
+          </div>
+
+          {finding.detailedSteps && finding.detailedSteps.length > 0 && (
+            <ol className="flex flex-col gap-1.5">
+              {finding.detailedSteps.map((step, i) => (
+                <li key={i} className="flex gap-3 text-[12.5px] leading-relaxed text-ash">
+                  <span className="font-mono text-[11px] text-muted shrink-0">
+                    {i + 1}
+                  </span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The idle state.
+ *
+ * It says what to DO, not merely that nothing has happened. "System idle" is
+ * a status; "drop a file in" is an instruction, and an empty screen is the
+ * one place a person most needs one.
+ */
+function Idle() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
+      <KanaimaMark size={44} />
+      <div className="flex flex-col gap-1.5">
+        <p className="text-[13.5px] text-ash">Nothing to review yet.</p>
+        <p className="max-w-[280px] font-mono text-[11.5px] leading-relaxed text-muted">
+          Paste code, or drop a file or folder into the panel on the left.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Working() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16">
+      <Loader2 className="h-7 w-7 animate-spin text-eyeshine" aria-hidden />
+      <span className="font-mono text-[11.5px] uppercase tracking-[0.2em] text-muted">
+        Reading
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The error state.
+ *
+ * Shows the server's own message rather than a generic one. Every audit
+ * failure an operator sees is a configuration or account problem THEY can
+ * act on, and "An internal error occurred" is the message that made this
+ * class of failure so hard to fix in the first place.
+ */
+function Failed({ error }: { error: string }) {
+  return (
+    <div className="flex items-start gap-3 border border-[var(--color-gravity-0)]/30 bg-[var(--color-gravity-0-bg)] px-4 py-3.5">
+      <AlertTriangle
+        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-gravity-0)]"
+        aria-hidden
+      />
+      <div className="flex flex-col gap-1">
+        <span className="text-[13px] text-bone">The audit did not run.</span>
+        <span className="font-mono text-[11.5px] leading-relaxed text-ash">
+          {error}
+        </span>
       </div>
     </div>
   );

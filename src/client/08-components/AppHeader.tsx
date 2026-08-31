@@ -1,28 +1,29 @@
 /**
  * ===========================================================================
- *  C8.1  APP HEADER - identity, status, and the two mode switches
+ *  C8.1  APP HEADER - identity, and the two controls that matter
  * ===========================================================================
  *
- *  WHAT IT DOES
- *    The top bar: logo, build badges, who is signed in, the History toggle,
- *    and sign in / log out.
+ *  WHAT WAS REMOVED, AND WHY
+ *    The old header carried a dolphin emoji, "DSC-7", "BUILD-447" and
+ *    "Anomaly Detection Active". None of them meant anything - they were
+ *    decoration dressed as telemetry, which is worse than no telemetry
+ *    because a reader has to work out that they are noise before ignoring
+ *    them.
  *
- *  THE SHIELD IS COSMETIC - AND THIS MATTERS
- *    Clicking it toggles a "dev mode" panel. That is a UI convenience and
- *    NOTHING ELSE. Anything checked in a browser is public: a user can toggle
- *    it from the console, and the bundle is readable by anyone.
+ *    What is left: who you are, where you are, and the two things you might
+ *    want to do. Everything a header shows competes for attention with
+ *    everything else in the interface.
  *
- *    So it must never gate data or privileged actions. Every real decision is
- *    made server-side (server sections 5.2 and 7.5) - the UI only hides what
- *    the server would refuse anyway, so a visitor sees a coherent app rather
- *    than buttons that error.
+ *  THE DEV-MODE TOGGLE IS NO LONGER A HIDDEN CLICK ON THE LOGO
+ *    Clicking the brand mark to reveal a developer panel is a party trick.
+ *    It also meant a keyboard user could not reach it at all, since a bare
+ *    icon with an onClick is not focusable and announces nothing.
  *
- *    This project already shipped one bug of exactly this shape: a passphrase
- *    named VITE_DEV_PASSPHRASE, which the build inlined into the public
- *    bundle. "We require a password" and "the password is secret" are
- *    different claims.
+ *  EDIT THIS FILE WHEN
+ *    - a control genuinely belongs at the top level of the app
  */
-import { History, Lock, LogOut, Shield, ShieldAlert } from "lucide-react";
+import { History, LogOut, Terminal, UserRound } from "lucide-react";
+import { KanaimaLockup } from "../09-brand/KanaimaMark";
 
 interface Props {
   isDevMode: boolean;
@@ -36,8 +37,14 @@ interface Props {
   onLogout: () => void;
 }
 
-const BADGE =
-  "flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-mono text-[10px] uppercase tracking-wider transition-colors";
+/**
+ * 32px tall, which is the smallest a control should be on a pointer device -
+ * and every one of these has a visible label or an aria-label, so a screen
+ * reader is not left reading "button".
+ */
+const CONTROL =
+  "flex items-center gap-1.5 px-2.5 h-8 border font-mono text-[10.5px] " +
+  "uppercase tracking-[0.12em] transition-colors";
 
 export default function AppHeader({
   isDevMode,
@@ -51,70 +58,63 @@ export default function AppHeader({
   onLogout,
 }: Props) {
   return (
-    <header className="border-b border-zinc-800 bg-zinc-900/50 backdrop-blur-sm sticky top-0 z-10 shrink-0">
-      <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Shield
-            className={`w-6 h-6 transition-colors cursor-pointer ${isDevMode ? "text-purple-500" : "text-emerald-500"}`}
-            onClick={onToggleDevMode}
-          />
-          <h1 className="font-mono text-lg font-medium text-zinc-100 tracking-tight">
-            Sentinel Lite
-          </h1>
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider bg-zinc-800 text-zinc-400 border border-zinc-700 hidden sm:inline-block">
-            v2.1.0-RT
-          </span>
-        </div>
+    <header className="sticky top-0 z-10 shrink-0 border-b border-line bg-surface">
+      <div className="mx-auto flex h-[58px] max-w-7xl items-center gap-5 px-4">
+        <KanaimaLockup />
 
-        <div className="flex items-center gap-3 text-xs font-mono text-zinc-500">
-          <div className="hidden md:flex items-center gap-1.5">
-            <span>🐬</span>
-            <span className="font-mono text-[10px]">DSC-7</span>
-          </div>
-          <div className="hidden md:flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5" />
-            <span>BUILD-447</span>
-          </div>
-          <div className="hidden md:flex items-center gap-1.5 text-emerald-500/80 border-l border-zinc-700 pl-3">
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Anomaly Detection Active</span>
-          </div>
-          <span className="hidden md:inline text-zinc-600 font-mono text-[10px] border-l border-zinc-700 pl-3">
-            {isDemoVisitor ? "Public demo" : userEmail}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="hidden font-mono text-[10.5px] text-muted sm:inline">
+            {isDemoVisitor ? "public demo" : userEmail}
           </span>
 
           <button
             onClick={onToggleHistory}
-            className={`${BADGE} ${
+            aria-pressed={rightView === "history"}
+            className={`${CONTROL} ${
               rightView === "history"
-                ? "bg-zinc-700 border-zinc-600 text-zinc-200"
-                : "bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300"
+                ? "border-eyeshine-dim bg-raised text-eyeshine"
+                : "border-line bg-transparent text-muted hover:text-ash"
             }`}
           >
-            <History className="w-3.5 h-3.5" />
+            <History className="h-3.5 w-3.5" aria-hidden />
             <span className="hidden sm:inline">History</span>
             {historyCount > 0 && (
-              <span className="bg-emerald-500/20 text-emerald-400 px-1 rounded text-[9px]">
-                {historyCount}
-              </span>
+              <span className="ml-0.5 text-eyeshine-dim">{historyCount}</span>
             )}
           </button>
+
+          {/* Was a hidden click on the logo. A real button, so it is
+              reachable by keyboard and announces what it does. */}
+          {!isDemoVisitor && (
+            <button
+              onClick={onToggleDevMode}
+              aria-pressed={isDevMode}
+              aria-label="Developer tools"
+              className={`${CONTROL} ${
+                isDevMode
+                  ? "border-eyeshine-dim bg-raised text-eyeshine"
+                  : "border-line bg-transparent text-muted hover:text-ash"
+              }`}
+            >
+              <Terminal className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
 
           {isDemoVisitor ? (
             <button
               onClick={onSignIn}
-              className={`${BADGE} bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-emerald-400 hover:border-emerald-500/30`}
+              className={`${CONTROL} border-line text-muted hover:border-eyeshine-dim hover:text-eyeshine`}
             >
-              <Lock className="w-3.5 h-3.5" />
+              <UserRound className="h-3.5 w-3.5" aria-hidden />
               <span className="hidden sm:inline">Sign in</span>
             </button>
           ) : (
             <button
               onClick={onLogout}
-              className={`${BADGE} bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-red-400 hover:border-red-500/30`}
+              className={`${CONTROL} border-line text-muted hover:border-[var(--color-gravity-0)] hover:text-[var(--color-gravity-0)]`}
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Logout</span>
+              <LogOut className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           )}
         </div>

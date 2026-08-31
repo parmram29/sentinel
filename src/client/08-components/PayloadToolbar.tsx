@@ -54,11 +54,11 @@ interface Props {
 }
 
 const TAB = "flex items-center gap-2 px-3 py-1.5 text-xs font-mono uppercase tracking-widest rounded transition-colors";
-const BTN = "flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700";
+const BTN = "flex items-center gap-2 px-3 py-2 bg-raised hover:bg-raised text-ash font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-line";
 
 export default function PayloadToolbar(p: Props) {
   const tabClass = (t: Tab) =>
-    `${TAB} ${p.tab === t ? "bg-zinc-800 text-zinc-200 shadow-sm" : "text-zinc-500 hover:text-zinc-300"}`;
+    `${TAB} ${p.tab === t ? "bg-raised text-bone shadow-sm" : "text-muted hover:text-ash"}`;
 
   const batchTitle =
     p.affordable === 0
@@ -69,7 +69,7 @@ export default function PayloadToolbar(p: Props) {
 
   return (
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div className="flex items-center gap-1 bg-zinc-900/50 p-1 rounded-lg border border-zinc-800">
+      <div className="flex items-center gap-1 bg-surface p-1 rounded-lg border border-line">
         <button onClick={() => p.setActiveTab("payload")} className={tabClass("payload")}>
           <Code className="w-4 h-4" />
           Target Payload
@@ -117,7 +117,7 @@ export default function PayloadToolbar(p: Props) {
             <button
               onClick={p.onClear}
               title="Clear loaded files and payload"
-              className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-red-900/30 text-zinc-400 hover:text-red-400 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700 hover:border-red-500/30"
+              className="flex items-center gap-2 px-3 py-2 bg-raised hover:bg-[var(--color-gravity-0-bg)] text-ash hover:text-[var(--color-gravity-0)] font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-line hover:border-[var(--color-gravity-0)]/30"
             >
               <Trash2 className="w-4 h-4" />
               <span className="hidden sm:inline-block">Clear</span>
@@ -129,7 +129,7 @@ export default function PayloadToolbar(p: Props) {
               onClick={p.onRunBatch}
               disabled={p.isAuditing || p.isBatchRunning || p.affordable === 0}
               title={batchTitle}
-              className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:hover:bg-zinc-800 text-zinc-200 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-zinc-700"
+              className="flex items-center gap-2 px-4 py-2 bg-raised hover:bg-raised disabled:opacity-40 disabled:hover:bg-raised text-bone font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-line"
             >
               {p.isBatchRunning ? (
                 <>
@@ -148,7 +148,7 @@ export default function PayloadToolbar(p: Props) {
           <button
             onClick={p.onRunAudit}
             disabled={p.isAuditing || p.isBatchRunning || !p.canRunSingle}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors"
           >
             {p.isAuditing ? (
               <>

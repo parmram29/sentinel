@@ -115,8 +115,10 @@ export async function recordInspection(
       `INSERT INTO inspection
          (engagement_id, analyst_id, content_digest, content_bytes, source_label,
           provider, model_name, reply_route, run_state, verdict, clean_result,
-          tokens_sent, tokens_returned, cost_usd, finished_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'succeeded', $9, $10, $11, $12, $13, now())
+          tokens_sent, tokens_returned, cost_usd, advice, jurisdiction,
+          action_required, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'succeeded', $9, $10, $11, $12, $13,
+               $14, $15, $16, now())
        RETURNING inspection_id, public_ref`,
       [
         engagementId,
@@ -132,6 +134,11 @@ export async function recordInspection(
         input.tokensSent,
         input.tokensReturned,
         input.costUsd,
+        // Stored so the cache can reproduce the report EXACTLY. Anything the
+        // cache cannot reproduce should not be cached.
+        input.report.seniorDeveloperTips ?? null,
+        input.report.managementSummary?.legalJurisdiction ?? null,
+        input.report.managementSummary?.executiveActionRequired ?? null,
       ],
     );
 
@@ -216,8 +223,12 @@ export async function cachedInspection(
     public_ref: string;
     verdict: string | null;
     clean_result: boolean | null;
+    advice: string[] | null;
+    jurisdiction: string | null;
+    action_required: string | null;
   }>(
-    `SELECT inspection_id, public_ref, verdict, clean_result
+    `SELECT inspection_id, public_ref, verdict, clean_result,
+            advice, jurisdiction, action_required
        FROM inspection
       WHERE content_digest = $1
         AND model_name = $2
@@ -234,11 +245,11 @@ export async function cachedInspection(
       isSecure: rows[0].clean_result ?? findings.length === 0,
       Secure: rows[0].clean_result ?? findings.length === 0,
       findings,
-      seniorDeveloperTips: [],
+      seniorDeveloperTips: rows[0].advice ?? [],
       managementSummary: {
         complianceStatus: rows[0].verdict ?? "UNKNOWN",
-        legalJurisdiction: "",
-        executiveActionRequired: "",
+        legalJurisdiction: rows[0].jurisdiction ?? "",
+        executiveActionRequired: rows[0].action_required ?? "",
         auditTrailId: rows[0].public_ref,
       },
     },
@@ -358,8 +369,12 @@ export async function inspectionByRef(
     public_ref: string;
     verdict: string | null;
     clean_result: boolean | null;
+    advice: string[] | null;
+    jurisdiction: string | null;
+    action_required: string | null;
   }>(
-    `SELECT inspection_id, public_ref, verdict, clean_result
+    `SELECT inspection_id, public_ref, verdict, clean_result,
+            advice, jurisdiction, action_required
        FROM inspection
       WHERE public_ref = $1`,
     [ref],
@@ -373,11 +388,11 @@ export async function inspectionByRef(
       isSecure: rows[0].clean_result ?? findings.length === 0,
       Secure: rows[0].clean_result ?? findings.length === 0,
       findings,
-      seniorDeveloperTips: [],
+      seniorDeveloperTips: rows[0].advice ?? [],
       managementSummary: {
         complianceStatus: rows[0].verdict ?? "UNKNOWN",
-        legalJurisdiction: "",
-        executiveActionRequired: "",
+        legalJurisdiction: rows[0].jurisdiction ?? "",
+        executiveActionRequired: rows[0].action_required ?? "",
         auditTrailId: rows[0].public_ref,
       },
     },

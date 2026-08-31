@@ -40,7 +40,7 @@ export default function CliPanel(p: Props) {
           <button
             key={cmd}
             onClick={() => p.setCliCommand(cmd)}
-            className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 border border-zinc-700 rounded transition-colors"
+            className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider bg-raised hover:bg-raised text-ash hover:text-bone border border-line rounded transition-colors"
           >
             {label}
           </button>
@@ -48,22 +48,22 @@ export default function CliPanel(p: Props) {
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="flex-1 relative rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden focus-within:border-emerald-500/50 transition-colors flex items-center px-3">
-          <ChevronRight className="w-4 h-4 text-emerald-500 shrink-0" />
+        <div className="flex-1 relative rounded-lg border border-line bg-surface overflow-hidden focus-within:border-eyeshine-dim transition-colors flex items-center px-3">
+          <ChevronRight className="w-4 h-4 text-eyeshine shrink-0" />
           <input
             type="text"
             value={p.cliCommand}
             onChange={(e) => p.setCliCommand(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && p.onRun()}
             placeholder="Select a preset or type an allowed command..."
-            className="w-full py-3 px-2 bg-transparent text-zinc-300 font-mono text-sm focus:outline-none"
+            className="w-full py-3 px-2 bg-transparent text-ash font-mono text-sm focus:outline-none"
             spellCheck={false}
           />
         </div>
         <button
           onClick={p.onRun}
           disabled={p.isExecutingCli || !p.cliCommand.trim()}
-          className="flex items-center gap-2 px-4 py-3 bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors shrink-0"
+          className="flex items-center gap-2 px-4 py-3 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors shrink-0"
         >
           {p.isExecutingCli ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -75,15 +75,15 @@ export default function CliPanel(p: Props) {
       </div>
 
       {/* ---- terminal ---- */}
-      <div className="flex-1 rounded-lg border border-zinc-800 bg-black overflow-hidden flex flex-col">
-        <div className="px-4 py-2 border-b border-zinc-800 bg-zinc-900/50 flex items-center justify-between">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500">
+      <div className="flex-1 rounded-lg border border-line bg-black overflow-hidden flex flex-col">
+        <div className="px-4 py-2 border-b border-line bg-surface flex items-center justify-between">
+          <span className="text-[10px] font-mono uppercase tracking-widest text-muted">
             Terminal Output
           </span>
           {p.cliOutput && (
             <button
               onClick={() => p.onSendToPayload(p.cliOutput!.stdout)}
-              className="text-[10px] font-mono uppercase tracking-widest text-emerald-500 hover:text-emerald-400 transition-colors"
+              className="text-[10px] font-mono uppercase tracking-widest text-eyeshine hover:text-eyeshine transition-colors"
             >
               Send to Payload
             </button>
@@ -92,30 +92,30 @@ export default function CliPanel(p: Props) {
 
         <div className="flex-1 p-4 overflow-y-auto font-mono text-xs whitespace-pre-wrap">
           {!p.cliOutput && !p.isExecutingCli && (
-            <span className="text-zinc-600">Ready for command execution...</span>
+            <span className="text-muted">Ready for command execution...</span>
           )}
           {p.isExecutingCli && (
-            <span className="text-emerald-500/70 animate-pulse">Executing command...</span>
+            <span className="text-eyeshine animate-pulse">Executing command...</span>
           )}
           {p.cliOutput && (
             <div className="flex flex-col gap-4">
               {p.cliOutput.stdout && (
-                <Stream label="stdout" tone="text-zinc-500" body="text-zinc-300">
+                <Stream label="stdout" tone="text-muted" body="text-ash">
                   {p.cliOutput.stdout}
                 </Stream>
               )}
               {p.cliOutput.stderr && (
-                <Stream label="stderr" tone="text-amber-500/70" body="text-amber-400">
+                <Stream label="stderr" tone="text-[var(--color-gravity-2)]/70" body="text-[var(--color-gravity-2)]">
                   {p.cliOutput.stderr}
                 </Stream>
               )}
               {p.cliOutput.error && (
-                <Stream label="error" tone="text-red-500/70" body="text-red-400">
+                <Stream label="error" tone="text-[var(--color-gravity-0)]/70" body="text-[var(--color-gravity-0)]">
                   {p.cliOutput.error}
                 </Stream>
               )}
               {!p.cliOutput.stdout && !p.cliOutput.stderr && !p.cliOutput.error && (
-                <span className="text-zinc-500 italic">
+                <span className="text-muted italic">
                   Command executed with no output.
                 </span>
               )}

@@ -31,34 +31,34 @@ export default function DevModePanel({
   auditResult,
 }: Props) {
   return (
-    <div className="bg-purple-900/20 border border-purple-500/30 rounded-lg p-4 mb-2">
+    <div className="bg-eyeshine/10 border border-eyeshine-dim rounded-lg p-4 mb-2">
       <div className="flex items-center justify-between mb-2">
-        <h3 className="text-purple-400 font-mono text-xs uppercase tracking-widest font-bold flex items-center gap-2">
+        <h3 className="text-eyeshine font-mono text-xs uppercase tracking-widest font-bold flex items-center gap-2">
           <Terminal className="w-4 h-4" />
           Corporate Dev Mode Unlocked
         </h3>
         <button
           onClick={onClose}
-          className="text-zinc-500 hover:text-zinc-300 text-xs font-mono"
+          className="text-muted hover:text-ash text-xs font-mono"
         >
           [CLOSE]
         </button>
       </div>
 
-      <p className="text-zinc-400 text-xs mb-3">
+      <p className="text-ash text-xs mb-3">
         AI logic is secured on the backend - prompt exposure prevented.
       </p>
 
       <div className="flex gap-2">
         <button
           onClick={onInjectPayload}
-          className="px-3 py-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded font-mono text-xs transition-colors"
+          className="px-3 py-1.5 bg-eyeshine/10 hover:bg-eyeshine/20 text-eyeshine border border-eyeshine-dim rounded font-mono text-xs transition-colors"
         >
           Inject Test Payload
         </button>
         <button
           onClick={() => console.log("Audit State:", auditResult)}
-          className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 rounded font-mono text-xs transition-colors"
+          className="px-3 py-1.5 bg-raised hover:bg-raised text-ash border border-line rounded font-mono text-xs transition-colors"
         >
           Dump State to Console
         </button>
