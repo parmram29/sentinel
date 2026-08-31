@@ -413,9 +413,10 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
 
     <div class="dateline">
       <span>Capstone</span>
-      <span>Phases 1, 2, 3 and 6 complete</span>
-      <span>17 migrations</span>
-      <span>307 tests</span>
+      <span>Phases 1 to 6 complete</span>
+      <span>19 migrations</span>
+      <span>421 tests</span>
+      <span>Precision 100%</span>
     </div>
   </header>
 
@@ -433,7 +434,11 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <li><a href="#queue">The queue</a></li>
       <li><a href="#mcp">MCP, and why it is authenticated</a></li>
       <li><a href="#ui">The interface is triage</a></li>
-      <li><a href="#bugs">Five bugs worth keeping</a></li>
+      <li><a href="#deploy">Running it, and stopping it safely</a></li>
+      <li><a href="#fingerprints">When two findings are one problem</a></li>
+      <li><a href="#certain">Findings it can prove</a></li>
+      <li><a href="#measure">Measuring what it catches</a></li>
+      <li><a href="#bugs">Bugs worth keeping</a></li>
       <li><a href="#defend">Defending it out loud</a></li>
       <li><a href="#left">What is left</a></li>
     </ol>
@@ -468,13 +473,23 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
             result, it is a demo.</li>
         <li><strong>Blast radius.</strong> A security tool is a natural target.
             Whatever it can do, an attacker who reaches it can also do.</li>
+        <li><strong>Credibility.</strong> A finding nobody can check, from a
+            tool whose accuracy nobody has measured, is a guess in a
+            confident voice.</li>
       </ul>
 
       <p>
-        Almost every design decision in this document is one of those four
+        Almost every design decision in this document is one of those five
         problems being answered. When you present this, that framing is the
         spine: <em>the interesting engineering is not the model call, it is
         everything that has to be true around it.</em>
+      </p>
+
+      <p>
+        The fifth was added late, and honestly. Through Phase 4 the platform
+        was strong and the detection inside it was a single model call. That
+        is a fair criticism of the project as it stood, and Phase 5 is the
+        answer to it rather than a defence of it.
       </p>
     </section>
 
@@ -1034,9 +1049,378 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
     </section>
 
     <!-- ================================================================== -->
+    <section id="deploy">
+      <p class="eyebrow">Operations</p>
+      <h2 class="head">Running it, and stopping it safely</h2>
+
+      <p class="lead">
+        Four containers, two networks, three volumes. The interesting parts
+        are not the ones that make it run. They are the two that decide what
+        happens when something goes wrong.
+      </p>
+
+      <div class="code">
+        <div class="cap">compose.yaml</div>
+<pre>        internet
+           |
+       443 / 80                  <span class="c">the only open ports on the box</span>
+           |
+      <span class="n">+---------+</span>
+      <span class="n">|  caddy  |</span>                <span class="c">TLS, obtained and renewed on its own</span>
+      <span class="n">+---------+</span>
+           |  edge network
+      <span class="n">+---------+</span>
+      <span class="n">|   app   |</span>                <span class="c">non-root, read-only filesystem</span>
+      <span class="n">+---------+</span>
+           |  backend network   <span class="c">internal: true - no route out</span>
+      <span class="n">+---------+</span>
+      <span class="n">|   db    |</span>                <span class="c">publishes no port at all</span>
+      <span class="n">+---------+</span></pre>
+      </div>
+
+      <p>
+        The database is unreachable from outside the machine, and that is
+        enforced by <code>internal: true</code> creating no gateway rather
+        than by a firewall rule somebody has to maintain. Migrations run as
+        their own one-shot service the app waits on, so two replicas cannot
+        race each other and the app never starts against a half-migrated
+        schema.
+      </p>
+
+      <h3>Liveness is not readiness, and confusing them builds a restart loop</h3>
+      <p>
+        A health probe answers two different questions, and treating them as
+        one is a common way to make a healthy system fail:
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Question</th><th>Asks</th><th>If no</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">/health?probe=live</td><td>is the process wedged</td><td>restart it</td></tr>
+            <tr><td class="mono">/health</td><td>should traffic come here</td><td>wait, do not restart</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        A database outage is a readiness problem. Killing the application
+        because PostgreSQL is down does not bring PostgreSQL back; it removes
+        the thing that would have recovered on its own. So Docker's
+        healthcheck asks the liveness form, and Caddy uses readiness to
+        decide where to send traffic.
+      </p>
+
+      <h3>The probe sits above every IP control</h3>
+      <p>
+        This is the deployment decision most worth defending. A container
+        probe is the most repetitive caller the server will ever have, so
+        behind the rate limiter and the reputation system the sequence is:
+        Docker polls every ten seconds, the address takes strikes, it gets
+        auto-blocked, <code>/health</code> starts returning 403, Docker
+        declares the container unhealthy and restarts it, and the new
+        container is polled the same way. A perfectly healthy server
+        restart-loops for ever, with every component doing exactly what it
+        was asked to do.
+      </p>
+      <p>
+        So <code>/health</code> is registered above <code>ipGuard</code>,
+        <code>uaGuard</code> and the honeypot. It is safe up there precisely
+        because of what it does not do: no body, no parameters, no
+        authentication, one trivial timed query. <strong>Proved live:</strong>
+        with the address auto-blocked by the honeypot,
+        <code>/api/runtime</code> returned 403 and
+        <code>/health?probe=live</code> still returned 200.
+      </p>
+
+      <h3>Stopping is a money problem</h3>
+      <p>
+        Every deploy sends SIGTERM, and Node's default is to exit
+        immediately. Recall the order an audit runs in: hold, call, charge.
+        Die during the call and the hold has already committed. Nothing is
+        corrupted, the ledger is honest, but the budget is permanently
+        smaller by the worst case of an audit that never happened. Do that
+        once per deploy and the month's ceiling erodes with no bug anywhere
+        to find.
+      </p>
+
+      <div class="code good">
+        <div class="cap">src/server/08-app/shutdown.ts, and what it prints</div>
+<pre>1. server.close()   <span class="c">stop taking NEW connections, serve who is here</span>
+2. stopQueue()      <span class="c">finish the held job, return the unstarted ones</span>
+3. closeDatabase()  <span class="c">last, because everything above needs it</span>
+
+<span class="c">[Sentinel] SIGTERM received, draining.</span>
+<span class="c">[Sentinel] drained cleanly.</span>
+<span class="n">exit 0, after 310ms</span></pre>
+      </div>
+
+      <p>
+        There is a hard deadline of eight seconds, under Docker's ten, so a
+        drain that wedges exits on our own terms rather than being SIGKILLed
+        with the pool open. A second signal exits immediately: an operator
+        pressing Ctrl-C twice is not asking again.
+      </p>
+
+      <h3>One number that breaks everything if it is wrong</h3>
+      <p>
+        <code>TRUST_PROXY_HOPS=1</code>. Every IP control trusts
+        <code>req.ip</code>, and behind Caddy the real client is in
+        <code>X-Forwarded-For</code>. Set it to 0 and every request appears
+        to come from Caddy, so one abusive client gets the entire internet
+        rate-limited. Set it to 2 and a client can prepend its own entry and
+        choose the address the controls apply to, defeating all of them.
+      </p>
+      <p>
+        <strong>Verified:</strong> a request through Caddy carrying a forged
+        <code>X-Forwarded-For: 203.0.113.77</code> was logged against the
+        real client address, not Caddy's and not the forged one.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="fingerprints">
+      <p class="eyebrow">Detection</p>
+      <h2 class="head">When two findings are one problem</h2>
+
+      <p class="lead">
+        Audit a file, get five findings, fix nothing, audit again. Until
+        Phase 5 that produced five more rows, indistinguishable from the
+        first five. There was no count of open issues, nothing could be
+        marked fixed, and a false positive could not be dismissed, because
+        there was no <em>it</em> - only a series of unrelated sightings.
+      </p>
+
+      <p>
+        A finding now has a stable identity: a SHA-256 fingerprint over what
+        it <strong>is</strong>, not when it was seen.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>In the fingerprint</th><th>Out, and why</th></tr></thead>
+          <tbody>
+            <tr><td>category</td><td><strong>summary</strong> - the model rewords itself between runs, so a re-audit would match nothing</td></tr>
+            <tr><td>file path, normalised</td><td><strong>line numbers</strong> - adding an import moves every line below it</td></tr>
+            <tr><td>offending code, normalised</td><td><strong>severity</strong> - worth recording, not part of identity</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        It can fail in two directions and they are not equally bad. Too
+        strict and every re-audit invents new issues, which is annoying. Too
+        loose and two different problems collapse into one, so dismissing a
+        false positive silently hides a real vulnerability. The second is the
+        one to design against.
+      </p>
+
+      <h3>Sighting and issue are separate tables, because their lifetimes are</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Table</th><th>Is</th><th>Mutable</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">weakness</td><td>one sighting, belonging to one inspection</td><td>never, it is history</td></tr>
+            <tr><td class="mono">weakness_identity</td><td>one issue, across every inspection that saw it</td><td>triaged, dismissed, reopened</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Putting the state on the sighting would mean editing history to
+        record a decision made later, and leave open which of five duplicate
+        rows held the truth. This is the same reasoning as the ledger:
+        append the observations, keep the running state separately, never
+        rewrite what happened.
+      </p>
+
+      <h3>The upsert is the budget race again</h3>
+      <div class="code good">
+        <div class="cap">src/server/02-data/inspection.ts</div>
+<pre><span class="k">INSERT INTO</span> weakness_identity (fingerprint, category, gravity, ...)
+<span class="k">VALUES</span> ($1, $2, $3, ...)
+<span class="k">ON CONFLICT ON CONSTRAINT</span> uq_weakness_identity_fp <span class="k">DO UPDATE</span>
+   <span class="k">SET</span> last_seen_at = now()
+     , sightings    = weakness_identity.sightings + <span class="n">1</span>
+<span class="k">RETURNING</span> weakness_identity_id;</pre>
+      </div>
+
+      <p>
+        Read-then-write here fails the same way the budget did: two audits of
+        one file both find nothing, both insert, one dies on the unique
+        constraint, and an audit fails for a reason the user did nothing to
+        cause. <strong>Proved with twenty concurrent sightings:</strong> one
+        identity, twenty sightings, no failures.
+      </p>
+
+      <div class="note">
+        <span class="tag">The rule that protects the human</span>
+        <p>
+          The update branch never touches <code>triage</code>. If somebody
+          marked a finding as a false positive, seeing it again does not
+          overrule them. Reopening it would make the dismiss button appear to
+          work and then quietly stop working after the next audit, which is
+          the kind of bug that destroys trust in a tool.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="certain">
+      <p class="eyebrow">Detection</p>
+      <h2 class="head">Findings it can prove, not just believe</h2>
+
+      <p class="lead">
+        Until Phase 5 every finding was an opinion. A leaked credential is
+        not one: <code>AKIA</code> followed by sixteen uppercase
+        alphanumerics is an AWS key because AWS defines it to be. Nothing has
+        to be believed.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Detector</th><th>Basis</th><th>Confidence</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">secret</td><td>a published issuer prefix</td><td><strong>certain</strong></td></tr>
+            <tr><td class="mono">dependency</td><td>an advisory naming an affected range</td><td><strong>certain</strong></td></tr>
+            <tr><td class="mono">secret</td><td>entropy plus a secret-sounding name</td><td>probable</td></tr>
+            <tr><td class="mono">model</td><td>it read the code and formed a view</td><td>probable</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Everything the model produces is <em>probable</em>, however confident
+        it sounded, because the model's confidence in itself is not evidence.
+        Only mechanical checks earn <em>certain</em>. That distinction is
+        stored per finding, so the interface knows what it is entitled to
+        claim and a CI gate knows what it is entitled to fail a build over.
+      </p>
+
+      <h3>Most vulnerabilities are in code nobody here wrote</h3>
+      <p>
+        They are in the hundreds of packages underneath, most of which appear
+        in no manifest and nobody chose. A model cannot find these, and not
+        because it reads badly: the information is not in the file. Knowing
+        that lodash 4.17.15 is affected by CVE-2020-8203 needs a published
+        advisory database, so asking a model yields a confident guess from
+        whenever its training stopped.
+      </p>
+      <p>
+        Sentinel parses the <strong>lockfile</strong>, not the manifest.
+        <code>package.json</code> says <code>express: ^4.18.0</code>, which
+        is a wish; <code>package-lock.json</code> says <code>4.21.2</code>
+        and lists every transitive package the manifest never mentions. Only
+        one of those can answer whether an advisory applies, and it is not
+        the one people read.
+      </p>
+
+      <div class="note">
+        <span class="tag">Why it is off by default</span>
+        <p>
+          Checking dependencies means sending a list of them to a third
+          party, and that list identifies the framework, database driver,
+          auth library and payment provider of whoever is being audited. For
+          a private repository that is information its owner assumed stayed
+          private. Only names and versions are sent, never the lockfile, a
+          path, or a repository name. A security tool that quietly
+          exfiltrates its users' dependency graph would be a poor
+          advertisement for itself.
+        </p>
+      </div>
+
+      <h3>The prompt was asking for things that cannot be there</h3>
+      <p>
+        The old instruction asked for impossible travel, off-hours access,
+        CPU spikes and zombie resources, from a static source file. A model
+        asked to find something absent does not answer "not applicable"; it
+        produces the most plausible thing it can, which is an invented
+        finding. Every impossible category was a standing false-positive
+        generator.
+      </p>
+      <p>
+        It also forbade naming OWASP, NIST or CIS, requiring opaque labels
+        like <code>Cryptography 2.3</code>. Those numbers refer to nothing,
+        so findings could not be looked up or compared against another
+        scanner - which would have made measurement impossible by
+        construction. It contradicted the schema too: migration 100 explains
+        the table is called <code>weakness</code> because CWE is the
+        catalogue this is classified against. <strong>The database named the
+        taxonomy the prompt banned.</strong>
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="measure">
+      <p class="eyebrow">Evidence</p>
+      <h2 class="head">Measuring what it actually catches</h2>
+
+      <p class="lead">
+        Before this, the honest answer to "how accurate is Sentinel" was that
+        nobody knew. That is not a defensible position for a security tool,
+        and it is the first question a reviewer asks.
+      </p>
+
+      <div class="code good">
+        <div class="cap">npm run evaluate</div>
+<pre>true positives   7
+false positives  0
+false negatives  0
+
+precision  <span class="n">100.0%</span>
+recall     <span class="n">100.0%</span>
+F1         <span class="n">100.0%</span>
+
+clean files left alone   <span class="n">12 of 12</span></pre>
+      </div>
+
+      <p>
+        <strong>Say the caveat before anyone asks.</strong> The corpus was
+        written by the same person who wrote the detectors, which is the
+        standard weakness of a self-made benchmark. A perfect score means the
+        detectors handle the cases someone thought to write down, not that
+        they handle everything. What the number is genuinely good for is
+        regression: CI enforces a floor of 0.9 on both metrics and zero false
+        positives on clean files, so a change that makes detection worse
+        fails the build instead of being noticed months later.
+      </p>
+
+      <h3>Twelve of the twenty-five files must produce nothing</h3>
+      <p>
+        Those are the valuable half: <code>process.env</code> reads, a README
+        DSN, lockfile integrity hashes, UUIDs, a Stripe <em>test</em> key, and
+        the correct versions of the vulnerable cases. Detecting an AWS key is
+        easy. Staying quiet about a lockfile hash is what decides whether the
+        tool survives contact with a real repository, because a scanner people
+        mute has an effective recall of zero whatever it can detect in a lab.
+      </p>
+
+      <h3>What counts as a hit</h3>
+      <p>
+        The CWE must match <strong>and</strong> the line must be within
+        three. Drop the CWE and "something is wrong here" scores as a hit,
+        rewarding vagueness. Drop the line and reporting a SQL injection
+        anywhere in a file containing one scores as a hit, rewarding a guess
+        at the file's theme. A label can be claimed once, so repeating a
+        finding four times is one true positive and three false positives
+        rather than a scoring strategy.
+      </p>
+
+      <div class="note">
+        <span class="tag">The rule that stops the metric flattering</span>
+        <p>
+          A detector that finds nothing scores <strong>zero</strong>, not
+          one. "Nothing it reported was wrong" is technically true of a
+          function returning an empty array, and accepting it would make the
+          highest-scoring detector in the system one that does no work.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
     <section id="bugs">
       <p class="eyebrow">Evidence</p>
-      <h2 class="head">Five bugs worth keeping in your pocket</h2>
+      <h2 class="head">Bugs worth keeping in your pocket</h2>
 
       <p class="lead">
         These are the strongest material you have. Every one was found by
@@ -1104,6 +1488,74 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
           story and it is also proof the control is live.
         </p>
       </div>
+
+      <h3>6. Two deployment defects that had never had a chance to fire</h3>
+      <p>
+        <code>create-app.ts</code> imported Vite at the top level. Vite is a
+        devDependency, so a production image installed with
+        <code>--omit=dev</code> would have died at boot with
+        <code>ERR_MODULE_NOT_FOUND</code>, naming the one package production
+        deliberately does not use. And there was no SIGTERM handler at all,
+        so every redeploy would have killed in-flight audits between hold and
+        charge. <strong>Lesson:</strong> code that only runs in an environment
+        you have never entered is untested code, however carefully it was
+        written.
+      </p>
+
+      <h3>7. A key that sent you to the wrong provider</h3>
+      <p>
+        Anthropic and OpenAI both prefix API keys with <code>sk-</code>, so
+        the OpenAI pattern swallowed <code>sk-ant-</code> and reported
+        Anthropic keys as OpenAI ones. The remediation names the console to
+        revoke at, so the finding sent the reader to the wrong place while
+        the real key stayed live. Found by probing the detectors against each
+        other, not by any single-vendor test. <strong>Lesson:</strong> a
+        confident, specific, wrong instruction is worse than a vague one.
+      </p>
+
+      <h3>8. The path that would have reset your whole history</h3>
+      <p>
+        The fingerprint's path normaliser used a lazy match, so
+        <code>/app/src/config.ts</code> matched on <code>app</code>, the
+        container's working directory, and disagreed with the same file in a
+        checkout. The first audit ever run inside Docker would have reported
+        every existing finding as brand new. Caught by a test, not by
+        reading. <strong>Lesson:</strong> greedy and lazy are not a style
+        choice.
+      </p>
+
+      <h3>9. The evaluation's first run, which was the point of building it</h3>
+      <p>
+        It scored 85.7%, and both failures were real. <code>SETUP.md</code>
+        was reported as a leaked database credential, because the DSN rule
+        could not tell <code>postgres://user:password@localhost/dev</code> in
+        a getting-started guide from a real one - that single rule would have
+        fired on documentation in most repositories the tool was pointed at.
+        And a Slack webhook was <em>missed</em>, because a blanket "ignore
+        anything starting with https" suppressed it: two individually
+        reasonable rules combining into a silent gap, on a class of
+        credential that happens to be shaped like a link.
+        <strong>Lesson:</strong> the value of measuring is not the score, it
+        is the two defects the score made visible.
+      </p>
+
+      <div class="note">
+        <span class="tag">The one to open with</span>
+        <p>
+          GitHub's push protection rejected the first commit of the secret
+          scanner, recognising its Slack and Stripe test fixtures as real
+          credentials. That is independent third-party confirmation that the
+          patterns match genuine formats.
+        </p>
+        <p>
+          GitHub offers a one-click "allow this secret" link. Taking it would
+          have been the wrong lesson: the override looks identical whether
+          the string is fake or real, and clicking it is the habit that
+          eventually lets a live key through. The fixtures are now assembled
+          at runtime instead, so no literal credential exists in the
+          repository and the tests are exercised unchanged.
+        </p>
+      </div>
     </section>
 
     <!-- ================================================================== -->
@@ -1114,12 +1566,55 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <div class="qa">
         <p class="q">Is this just a wrapper around an API?</p>
         <p>
-          The model call is one function. The system around it is a
-          transactional budget with a proved-closed race condition, an
-          append-only ledger, its own authentication, scoped machine
-          credentials, full-text search, a retrying job queue, and a
-          seventeen-migration schema. Those are the parts that took the work,
-          and none of them are AI-specific.
+          The model call is one function, and it is no longer the only thing
+          producing findings. The system around it is a transactional budget
+          with a proved-closed race condition, an append-only ledger, its own
+          authentication, scoped machine credentials, full-text search, a
+          retrying job queue, two deterministic detectors, a measured
+          evaluation harness, and a nineteen-migration schema. Those are the
+          parts that took the work, and none of them are AI-specific.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">How accurate is it?</p>
+        <p>
+          On a 25-file corpus the deterministic detectors score 100% precision
+          and recall, with all twelve clean files left alone. That number
+          comes with a caveat I will state before you ask: the corpus was
+          written by the same person who wrote the detectors, so it shows the
+          detectors handle the cases someone thought of. Its real value is
+          regression, enforced in CI at a floor of 0.9. The model is scored
+          separately and reported as a sample, because it is not
+          deterministic and a single figure from it is an estimate.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Is it better than Semgrep or CodeQL?</p>
+        <p>
+          No, and it does not try to be. They have a decade of dataflow
+          engineering and do taint analysis across files, which this does
+          not. What Sentinel adds is the governed pipeline around detection:
+          an enforced budget, provenance for every finding, a triage
+          lifecycle, and authenticated machine access. It also separates what
+          it can prove from what it believes, which most tools do not: a
+          committed AWS key is marked certain, a model's opinion is marked
+          probable, and the interface only claims what the evidence supports.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">How do you know a finding is the same one as last week?</p>
+        <p>
+          A SHA-256 fingerprint over the category, the normalised file path
+          and the normalised offending code. Deliberately not the model's
+          prose, which rewords itself between runs, and not line numbers,
+          which move when an import is added above them. It can fail two
+          ways, and they are not equal: too strict invents duplicates, which
+          is annoying; too loose merges two different problems so dismissing
+          one hides the other, which loses findings. The design leans away
+          from the second.
         </p>
       </div>
 
@@ -1199,22 +1694,33 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
         <div class="phase"><span class="id">Phase 1</span><span class="what">PostgreSQL: every in-memory store moved into the schema</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 2</span><span class="what">Own the authentication, retire Supabase</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 3</span><span class="what">Full-text search over findings, and the batch queue</span><span class="st done">Complete</span></div>
-        <div class="phase"><span class="id">Phase 4</span><span class="what">Deployment: VPS, Docker Compose, Caddy, Tailscale</span><span class="st open">Next</span></div>
-        <div class="phase"><span class="id">Phase 5</span><span class="what">Active scanning worker</span><span class="st skip">Declined</span></div>
+        <div class="phase"><span class="id">Phase 4</span><span class="what">Deployment: Docker Compose, Caddy, graceful shutdown, backups</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 5</span><span class="what">Detection credibility: identity, secrets, dependencies, measurement</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 6</span><span class="what">The interface, rebuilt around triage</span><span class="st done">Complete</span></div>
-        <div class="phase"><span class="id">Phase 7</span><span class="what">Finish MCP: list, fetch and search tools over the new data layer</span><span class="st open">Open</span></div>
-        <div class="phase"><span class="id">Phase 8</span><span class="what">Rule corpus and retrieval, with an evaluation design</span><span class="st open">Open</span></div>
+        <div class="phase"><span class="id">Phase 7</span><span class="what">GitHub check runs: diff-aware, annotated on changed lines</span><span class="st open">Next</span></div>
+        <div class="phase"><span class="id">Phase 8</span><span class="what">Finish MCP over the new data layer, then rule corpus and retrieval</span><span class="st open">Open</span></div>
       </div>
 
       <p>
-        Phase 4 is deliberately last. Deploying a system you cannot explain is
-        how you end up unable to fix it at three in the morning, and this
-        document exists so that is not where you are standing.
+        Phase 5 replaced the original Phase 5, an active scanning worker,
+        which was declined. What went in instead was the answer to a fair
+        criticism: the platform was strong and the detection inside it was
+        one model call. It now has two detectors that produce provable
+        findings, a taxonomy that can be cross-referenced, and a number
+        attached to how well it works.
       </p>
 
       <p>
-        The current state: 307 tests with a database attached, 189 without,
-        <code>tsc</code> and <code>vite build</code> both clean, everything on
+        Phase 7 is worth doing now and was not worth doing before. Posting
+        findings onto a pull request is only useful once there are findings
+        worth posting and a fingerprint to stop the same one being posted
+        every week.
+      </p>
+
+      <p>
+        The current state: 421 tests with a database attached, 240 without,
+        19 migrations, <code>tsc</code> and <code>vite build</code> both
+        clean, deployable with three commands, everything on
         <code>claude/sentinel-config-check-cc839w</code>.
       </p>
     </section>
