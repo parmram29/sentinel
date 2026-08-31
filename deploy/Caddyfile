@@ -1,0 +1,64 @@
+# ============================================================================
+#  SENTINEL - the edge
+# ============================================================================
+#
+#  WHY CADDY AND NOT NGINX
+#    Certificates. Caddy obtains and renews them from Let's Encrypt on its
+#    own, with no certbot, no cron job, and no renewal that silently stops
+#    working eight weeks after the person who set it up stopped watching. An
+#    expired certificate is the most common self-inflicted outage there is,
+#    and this removes the step that causes it.
+#
+#  WHAT THIS FILE DELIBERATELY DOES NOT DO
+#    Security headers, CORS, and rate limiting all stay in the application
+#    (04-http). Splitting them across two places means two places to check
+#    when something is wrong, and the proxy's copy is the one that will drift.
+#    The app must be safe when reached directly regardless - that is the whole
+#    reason it is safe now - so the proxy adding its own would be belt over a
+#    belt, at the cost of a second source of truth.
+#
+#    This file terminates TLS, compresses, forwards, and logs. Nothing else.
+
+{
+	# The address Let's Encrypt uses to warn about expiry problems. Set it and
+	# read the mail.
+	email {$ACME_EMAIL}
+}
+
+{$SENTINEL_DOMAIN} {
+	encode zstd gzip
+
+	# The health probe, answered without a log line.
+	#
+	# An uptime monitor hitting this every fifteen seconds writes five and a
+	# half thousand lines a day, which buries the requests that actually
+	# happened. It is proxied like everything else, just not narrated.
+	handle /health* {
+		reverse_proxy app:3000
+	}
+
+	handle {
+		reverse_proxy app:3000 {
+			# X-Forwarded-For and X-Forwarded-Proto are set by Caddy by
+			# default. The app is configured with TRUST_PROXY_HOPS=1 to read
+			# exactly one hop of that header - see the note in compose.yaml
+			# for why the number is 1 and what breaks at 0 or 2.
+
+			# A slow upstream should look slow, not broken. The audit route
+			# waits on a language model, which can legitimately take a while;
+			# the default 60s would cut off a long report mid-stream and
+			# report a 502 that has nothing to do with the actual problem.
+			transport http {
+				response_header_timeout 180s
+			}
+		}
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+		format json
+	}
+}

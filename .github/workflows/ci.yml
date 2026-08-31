@@ -104,3 +104,78 @@ jobs:
       # one should. Lower it to `moderate` if you want to be stricter.
       - name: npm audit
         run: npm audit --audit-level=high
+
+  # ==========================================================================
+  #  The deployment artifact
+  # ==========================================================================
+  #
+  #  WHY THIS JOB EXISTS
+  #    A Dockerfile is only exercised when somebody deploys. Left unbuilt it
+  #    rots quietly - a new dependency that needs a system package, a file
+  #    that moved, a devDependency that turned out to be needed at runtime -
+  #    and every one of those is discovered at the worst possible moment,
+  #    which is the moment you are trying to ship.
+  #
+  #    Building it on every change turns "the deploy is broken" into "this
+  #    pull request is red", which is the same information, days earlier.
+  #
+  #  IT IS BUILT, NOT PUSHED
+  #    No registry, no credentials, nothing published. The question being
+  #    asked is "does this still build and boot", and answering it needs no
+  #    write access anywhere.
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: false
+          load: true
+          tags: sentinel:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Building proves it compiles. These prove it is the image we meant to
+      # build - each one is a mistake that has actually been made here.
+      - name: The runtime must not contain devDependencies
+        run: |
+          docker run --rm sentinel:ci node -e "
+            try { require.resolve('vite'); console.error('vite is in the production image'); process.exit(1) }
+            catch { console.log('ok: devDependencies are absent') }"
+
+      - name: argon2 must load without a compiler
+        run: |
+          docker run --rm sentinel:ci node -e "
+            import('argon2').then(a => a.default.hash('probe'))
+              .then(() => console.log('ok: argon2 prebuild loaded'))
+              .catch(e => { console.error('argon2 failed:', e.message); process.exit(1) })"
+
+      - name: It must not run as root
+        run: |
+          uid=$(docker run --rm sentinel:ci id -u)
+          test "$uid" != "0" || { echo "image runs as root"; exit 1; }
+          echo "ok: runs as uid $uid"
+
+      - name: It must boot and answer the health probe
+        run: |
+          docker run -d --name probe -p 3000:3000 -e NODE_ENV=production sentinel:ci
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:3000/health?probe=live" > /dev/null 2>&1; then
+              echo "ok: answered after ${i}s"
+              docker rm -f probe
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "never became healthy"
+          docker logs probe
+          docker rm -f probe
+          exit 1

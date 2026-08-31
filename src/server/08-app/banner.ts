@@ -48,9 +48,13 @@ export function printBanner(port: number) {
   row("AI provider", AI_PROVIDER);
   row("Model ladder", ladderSummary());
   row("Demo model", PUBLIC_MODEL);
+  // Not "Supabase JWT" any more. Phase 2 replaced it with argon2id and a
+  // sessions table this project owns, and a banner that names a dependency
+  // the server no longer has is worse than no banner: the first thing an
+  // operator does with a login problem is read this line.
   row(
     "Auth",
-    `Supabase JWT + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`,
+    `argon2id sessions + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`,
   );
 
   if (ALLOWED_OPERATORS.size === 0)

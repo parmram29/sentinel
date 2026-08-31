@@ -13,15 +13,23 @@
  *
  *      1. requestId     stamp it so every later log line ties together
  *      2. headers       tell the browser what it may do
- *      3. cors          answer preflights before doing any work
- *      4. ipGuard       already blocked? Map lookup, microseconds
- *      5. uaGuard       announces itself as a scanner? one regex
- *      6. json parser   now, and only now, spend effort reading the body
- *      7. honeypot      asked for a trap path? block outright
- *      8. routes        the actual work
+ *      3. health        the probe, ABOVE the IP controls - see below
+ *      4. cors          answer preflights before doing any work
+ *      5. ipGuard       already blocked? Map lookup, microseconds
+ *      6. uaGuard       announces itself as a scanner? one regex
+ *      7. json parser   now, and only now, spend effort reading the body
+ *      8. honeypot      asked for a trap path? block outright
+ *      9. routes        the actual work
  *
  *    Moving the AI call earlier in that list would mean paying for requests
- *    that layer 4 was about to reject.
+ *    that layer 5 was about to reject.
+ *
+ *  THE SECOND EXCEPTION - /health sits above the IP controls
+ *    Layer 3 is deliberately in front of layers 5 and 6. A container health
+ *    probe polls constantly from one address, so the rate limiter and the
+ *    reputation system would eventually block it, /health would start
+ *    failing, and Docker would restart a healthy container on a loop. It is
+ *    safe up there because the route accepts no input at all. See 7.11.
  *
  *  THE ONE EXCEPTION - the webhook's raw body
  *    Layer 6 SKIPS /api/webhook. That route verifies an HMAC over the exact
@@ -36,7 +44,6 @@
 import express, { type Request, type Response, type NextFunction } from "express";
 import path from "path";
 import crypto from "crypto";
-import { createServer as createViteServer } from "vite";
 
 import { IS_PRODUCTION, TRUST_PROXY_HOPS } from "../01-config/env.js";
 import { RATE_LIMITS } from "../01-config/limits.js";
@@ -73,6 +80,7 @@ import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
 import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
 import { startAuditWorker } from "../06-ai/worker.js";
 import { eventsRoute } from "../07-routes/events.js";
+import { healthRoute } from "../07-routes/health.js";
 
 export async function createApp() {
   const app = express();
@@ -114,6 +122,18 @@ export async function createApp() {
 
   app.use(attachRequestId);
   app.use(securityHeaders);
+
+  // ABOVE EVERY IP CONTROL, ON PURPOSE.
+  //
+  // The infrastructure's health probe is the most repetitive caller this
+  // server will ever have. Behind the rate limiter and the reputation system
+  // it would strike itself out, start failing, and make Docker restart a
+  // perfectly healthy container - for ever. 7.11 has the full sequence.
+  //
+  // It is safe this high because it takes no input: no body, no parameters
+  // that reach a query, no authentication, and one trivial timed SELECT.
+  app.get("/health", healthRoute);
+
   app.use(corsMiddleware);
   app.use(ipGuard);
   app.use(uaGuard);
@@ -236,6 +256,21 @@ export async function createApp() {
   // 8.1.4  The front end
   // -------------------------------------------------------------------------
   if (!IS_PRODUCTION) {
+    // IMPORTED HERE, NOT AT THE TOP OF THE FILE.
+    //
+    // Vite is a devDependency. A production image installs with
+    // `npm ci --omit=dev`, so the package is genuinely absent from the
+    // deployed filesystem - and a static `import ... from "vite"` is resolved
+    // when this MODULE loads, not when this BRANCH runs. The server would
+    // fail to boot with ERR_MODULE_NOT_FOUND before a single line of
+    // production code executed, and the message would name vite, which is the
+    // one thing production is deliberately not using.
+    //
+    // A dynamic import inside the branch is only resolved if the branch is
+    // taken. This is the same rule as 1.1: a module may READ configuration at
+    // load time, but anything that ACTS on it belongs in a function.
+    const { createServer: createViteServer } = await import("vite");
+
     // Vite in middleware mode gives hot reload without a second server.
     const vite = await createViteServer({
       server: { middlewareMode: true, allowedHosts: [".up.railway.app"] },

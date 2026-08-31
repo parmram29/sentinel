@@ -14,7 +14,7 @@
  *      5  auth            who you are (Supabase) and what you may do
  *      6  ai              model ladder, budgets, error classification, audit
  *      7  routes          one file per endpoint
- *      8  app             assembly, banner, listen
+ *      8  app             assembly, banner, listen, shutdown
  *
  *  START HERE:  src/server/README.md  is the map - which file owns what, and
  *  which one to open for a given change.
@@ -26,11 +26,18 @@
 import { PORT, validateEnvironment } from "./src/server/01-config/env.js";
 import { createApp } from "./src/server/08-app/create-app.js";
 import { listen } from "./src/server/08-app/listen.js";
+import { installShutdown } from "./src/server/08-app/shutdown.js";
 
 async function main() {
   validateEnvironment();
   const app = await createApp();
-  listen(app, PORT);
+  const server = listen(app, PORT);
+
+  // Registered here rather than inside listen(), because this is the only
+  // place that owns the process. A library function that installs signal
+  // handlers as a side effect is a library function that cannot be used
+  // twice, and the test suite creates servers. See 8.4.
+  installShutdown(server);
 }
 
 main();
