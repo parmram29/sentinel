@@ -23,7 +23,8 @@
     "model": "tsx scripts/model.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "resume": "tsx scripts/resume.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",

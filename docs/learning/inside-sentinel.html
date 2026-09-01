@@ -415,7 +415,7 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <span>Capstone</span>
       <span>Every phase closed</span>
       <span>19 migrations</span>
-      <span>552 tests</span>
+      <span>568 tests</span>
       <span>Precision at least 90.4%</span>
     </div>
   </header>
@@ -444,6 +444,7 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <li><a href="#spend">Asking before it spends</a></li>
       <li><a href="#bugs">Bugs worth keeping</a></li>
       <li><a href="#defend">Defending it out loud</a></li>
+      <li><a href="#resume">Where to pick it up</a></li>
       <li><a href="#left">What is left</a></li>
     </ol>
   </nav>
@@ -2197,6 +2198,78 @@ Continue? [y/N]</pre>
     </section>
 
     <!-- ================================================================== -->
+    <section id="resume">
+      <p class="eyebrow">Continuity</p>
+      <h2 class="head">Where to pick it up</h2>
+
+      <p class="lead">
+        Every parked decision, blocked measurement and accepted limitation in
+        this project lived in documentation and in my memory. The code said
+        nothing.
+      </p>
+
+      <p>
+        54 of the 99 source files carry an <code>EDIT THIS FILE WHEN</code>
+        note. That answers <em>what would make you change this file</em>. None
+        of them answered <em>what is unfinished in it</em>, and after a month
+        away the second question is the one you actually have. Open
+        <code>src/lib/risk.ts</code> cold and nothing tells you the model
+        constant is a placeholder, or that changing it moves the ranking.
+      </p>
+
+      <div class="code">
+        <div class="cap">npm run resume</div>
+<pre>  BLOCKED
+    model-evidence           src/lib/risk.ts:173
+    rulepack-effect          src/server/06-ai/rules.ts:6
+
+  PARKED
+    multi-tenant-identity    src/server/02-data/fingerprint.ts:11
+    multi-tenant-ledger      src/server/06-ai/budget-store.ts:6
+
+  KNOWN
+    secret-in-argv           src/server/03-detect/secret.ts:179</pre>
+      </div>
+
+      <p>
+        The three states answer <strong>who has to act</strong>, which is the
+        distinction a flat to-do list loses. <strong>Blocked</strong> needs
+        something external - a key, a provider, somebody else's decision.
+        <strong>Parked</strong> is deliberately not built, with the reasoning
+        recorded. <strong>Known</strong> is an accepted limitation left
+        visible rather than hidden. Work that is merely not done yet gets no
+        marker at all: this is for decisions, not a backlog.
+      </p>
+
+      <div class="note">
+        <span class="tag">Why the index is generated</span>
+        <p>
+          A hand-kept list of outstanding work is wrong within a fortnight,
+          because the code moves and the list does not. So the markers live in
+          the source beside the thing they describe, and
+          <code>docs/RESUME.md</code> is produced from them. One copy of the
+          truth, and it sits where the work is.
+        </p>
+        <p>
+          <code>resume.test.ts</code> then fails if the committed index and
+          the markers disagree. That is the same guard <code>loadCorpus()</code>
+          uses when a corpus file has no label entry: two files quietly
+          disagreeing is worse than an error.
+        </p>
+      </div>
+
+      <p>
+        The parser got this wrong first. It ended a marker at the next
+        all-caps heading, which never matched because stripping the comment
+        syntax leaves a leading space - so <strong>every marker swallowed the
+        rest of its file's documentation</strong> and the index came out four
+        times its real length. A wrong answer that looked entirely plausible,
+        because the prose it stole was genuine prose. Indentation ends the
+        block now, and two tests pin the files that would fail again.
+      </p>
+    </section>
+
+    <!-- ================================================================== -->
     <section id="left">
       <p class="eyebrow">Status</p>
       <h2 class="head">What is built, and what is left</h2>
@@ -2213,6 +2286,7 @@ Continue? [y/N]</pre>
         <div class="phase"><span class="id">Maths</span><span class="what">Confidence intervals, expected loss, knapsack allocation</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 9</span><span class="what">The corpus grown to 100 cases, and the three defects that exposed</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 10</span><span class="what">The interface ranks by expected loss and shows the evidence</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 11</span><span class="what">Unfinished work marked in the code, with a generated index that cannot drift</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Parked</span><span class="what">Multi-tenancy, with the cross-tenant leak documented rather than shipped</span><span class="st skip">Declined</span></div>
       </div>
 

@@ -3,6 +3,18 @@
  *  6.3  THE DURABLE BUDGET - hold, charge, release
  * ===========================================================================
  *
+ *  RESUME(multi-tenant-ledger) PARKED
+ *    The ceiling here is ONE ceiling, for the operator who owns the API key.
+ *    With more than one tenant that becomes a question this file cannot
+ *    answer on its own: does each tenant bring a key, or does the operator
+ *    pay and meter them separately? The first needs key storage per tenant;
+ *    the second needs a per-tenant window beside the global one, and the
+ *    hold/charge pair has to respect both or a tenant can spend the whole
+ *    month.
+ *
+ *    Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
+ *    doing without the other.
+ *
  *  THE BUG THIS FILE EXISTS TO CLOSE
  *    The in-memory governor (6.2) does three things in a row:
  *

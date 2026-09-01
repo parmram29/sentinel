@@ -15,7 +15,7 @@
  *      a possible SQL injection, in the opinion of a language model
  *
  *    Both may be labelled CRITICAL. One is a fact; the other is a guess from
- *    a system whose measured precision has a lower bound of 64.6% (L.4).
+ *    a system whose precision has never been measured at all (L.4).
  *    Sorting them together says they deserve the same attention.
  *
  *  ===========================================================================
@@ -89,19 +89,33 @@
  *
  *    The expectation was that a 'certain' HIGH would outrank a 'probable'
  *    CRITICAL, reproducing the rule in 6.7 that only a certain finding may
- *    fail a commit status. It does not:
+ *    fail a commit status. At seven observations it did not:
  *
  *        certain HIGH        P 0.646 x impact  64  =  41.3
  *        probable CRITICAL   P 0.210 x impact 256  =  53.8
  *
- *    Impact quadruples per severity step, so certainty would have to be more
- *    than 4x stronger to overcome one step. It is about 3x.
+ *    Impact quadruples per severity step, so certainty had to be more than
+ *    4x stronger to overcome one step, and at 7/7 it was about 3x.
  *
- *    AND THAT ORDERING IS CORRECT. A one-in-five chance of something
- *    catastrophic deserves a reviewer's attention before a two-in-three
- *    chance of something merely serious. That is what an expectation means,
- *    and refusing it would be refusing decision theory because it disagreed
- *    with a guess.
+ *    AND THAT ORDERING WAS CORRECT FOR THAT EVIDENCE. A one-in-five chance
+ *    of something catastrophic deserves a reviewer's attention before a
+ *    two-in-three chance of something merely serious. That is what an
+ *    expectation means, and refusing it would be refusing decision theory
+ *    because it disagreed with a guess.
+ *
+ *    THE CORPUS THEN GREW TO 100 CASES AND THE ORDER CROSSED OVER:
+ *
+ *        certain HIGH        P 0.904 x impact  64  =  57.9
+ *        probable CRITICAL   P 0.210 x impact 256  =  53.8
+ *
+ *    No constant was touched. 0.904/0.210 is 4.3x, which clears the 4x a
+ *    severity step costs. A detector is meant to earn its ranking as
+ *    evidence accumulates, and this is what earning it looks like. Both
+ *    orderings were right for the evidence available at the time, which is
+ *    the property that makes the score worth computing at all.
+ *
+ *    THE DISTINCTION BELOW SURVIVES THE REVERSAL, which is the point: it was
+ *    never about which one won.
  *
  *    What the contradiction actually exposed is that two different questions
  *    had been run together:
@@ -155,6 +169,22 @@ export const DETECTOR_EVIDENCE: Record<
   // Verified against a mock speaking the OSV wire format, not yet against a
   // labelled corpus, so it claims the same evidence as one confirmed case.
   dependency: { correct: 1, reported: 1 },
+  //
+  //  RESUME(model-evidence) BLOCKED
+  //    The model is the only detector with no measurement. Unblocking it
+  //    needs a provider key in .env on a machine that has one, then:
+  //
+  //        npm run evaluate -- --model
+  //
+  //    and replacing the zeros below with the printed counts. Do NOT edit
+  //    the number to something that looks reasonable: 0.35 is deliberately
+  //    below a coin flip so the only way to raise it is to measure.
+  //
+  //    Changing this WILL move the ranking. At 36/36 for secrets a certain
+  //    HIGH outranks a probable CRITICAL by 57.9 to 53.8, and that reverses
+  //    again if the model measures above about 0.23. The test in
+  //    risk.test.ts pins the crossover and will tell you.
+  //
   // Not yet measured. See above.
   model: { correct: 0, reported: 0 },
 };

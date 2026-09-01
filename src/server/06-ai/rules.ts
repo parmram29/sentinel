@@ -3,6 +3,18 @@
  *  6.9  THE RULE PACK - what the model is told before it reads anything
  * ===========================================================================
  *
+ *  RESUME(rulepack-effect) BLOCKED
+ *    Whether this pack actually improves precision has never been measured.
+ *    The --no-rules switch exists so the claim can be tested rather than
+ *    assumed:
+ *
+ *        npm run evaluate -- --model
+ *        npm run evaluate -- --model --no-rules
+ *
+ *    Compare the precision lower bounds. IF THE PACK DOES NOT MOVE THEM IT
+ *    IS COSTING TOKENS FOR NOTHING AND SHOULD BE CUT - that is the honest
+ *    outcome, not a failure. Needs a provider key.
+ *
  *  WHAT THIS IS FOR
  *    The model already knows what SQL injection is. Repeating the definition
  *    buys nothing. What it does NOT reliably know is when something is NOT a

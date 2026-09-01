@@ -175,6 +175,22 @@ const ISSUERS: Issuer[] = [
  * and is not a secret - so the variable name is doing the real work, and the
  * entropy only rules out `password = "changeme"`.
  */
+/**
+ *  RESUME(secret-in-argv) KNOWN
+ *    A credential passed as a command argument is missed:
+ *
+ *        curl -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" https://...
+ *
+ *    Both tiers need an anchor this has none of - no issuer prefix, and no
+ *    assignment to a secret-sounding name for the entropy tier to hang on.
+ *    eval/corpus/backup-cron.sh is labelled and LEFT FAILING on purpose, so
+ *    recall reads 97.3% rather than 100%.
+ *
+ *    Fixing it means a third rule shape matching user:password inside an
+ *    argument. Do that against the 43 clean cases: the risk is flagging
+ *    every host:port pair and every "make: entry" in a log line, and the
+ *    clean half of the corpus is what will tell you.
+ */
 const SECRET_NAME =
   /\b(?:api[_\s-]?key|apikey|secret|secret[_\s-]?key|password|passwd|pwd|token|auth[_\s-]?token|access[_\s-]?token|private[_\s-]?key|client[_\s-]?secret|credential)\b/i;
 
