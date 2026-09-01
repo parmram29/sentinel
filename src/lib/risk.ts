@@ -144,8 +144,14 @@ export const DETECTOR_EVIDENCE: Record<
   Detector,
   { correct: number; reported: number }
 > = {
-  // 7 of 7 on the corpus in eval/. Lower bound 0.646, not 1.0.
-  secret: { correct: 7, reported: 7 },
+  // 36 of 36 on the 100-case corpus in eval/. Lower bound 0.904, not 1.0.
+  //
+  //   Was 7 of 7, lower bound 0.646. The detector did not improve between
+  //   those two lines - the evidence did, and this constant is where that
+  //   shows up. A secret finding now outranks more of what it is compared
+  //   against, and it earned that by being measured more times rather than
+  //   by anybody raising a number.
+  secret: { correct: 36, reported: 36 },
   // Verified against a mock speaking the OSV wire format, not yet against a
   // labelled corpus, so it claims the same evidence as one confirmed case.
   dependency: { correct: 1, reported: 1 },

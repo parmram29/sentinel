@@ -92,6 +92,25 @@ const ISSUERS: Issuer[] = [
   { name: "Slack token", pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, cwe: "CWE-798" },
   { name: "Slack webhook", pattern: /https:\/\/hooks\.slack\.com\/services\/T[A-Za-z0-9_+/]{8,}/g, cwe: "CWE-798" },
 
+  // DISCORD AND TEAMS WERE NAMED AS CREDENTIALS AND NEVER DETECTED.
+  //   URL_IS_A_CREDENTIAL below has always exempted these two from the
+  //   ordinary-URL rule, which is only useful if something goes on to match
+  //   them - and nothing did. The exemption was protecting a detector that
+  //   was never written, so both webhook types passed straight through.
+  //
+  //   A comment claiming coverage is not coverage. The corpus is what turned
+  //   that from a plausible-looking list into a measured miss.
+  {
+    name: "Discord webhook",
+    pattern: /https:\/\/discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{40,}/g,
+    cwe: "CWE-798",
+  },
+  {
+    name: "Microsoft Teams webhook",
+    pattern: /https:\/\/[a-z0-9-]+\.webhook\.office\.com\/webhookb2\/[A-Za-z0-9@/-]{30,}/gi,
+    cwe: "CWE-798",
+  },
+
   { name: "Google API key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, cwe: "CWE-798" },
 
   // ANTHROPIC BEFORE OPENAI, AND THE LOOKAHEAD, BOTH FOR ONE REASON.
@@ -157,11 +176,42 @@ const ISSUERS: Issuer[] = [
  * entropy only rules out `password = "changeme"`.
  */
 const SECRET_NAME =
-  /\b(?:api[_-]?key|apikey|secret|secret[_-]?key|password|passwd|pwd|token|auth[_-]?token|access[_-]?token|private[_-]?key|client[_-]?secret|credential)\b/i;
+  /\b(?:api[_\s-]?key|apikey|secret|secret[_\s-]?key|password|passwd|pwd|token|auth[_\s-]?token|access[_\s-]?token|private[_\s-]?key|client[_\s-]?secret|credential)\b/i;
 
-/** An assignment of a quoted literal to a secret-sounding name. */
+/**
+ * Split a variable name into words before matching it.
+ *
+ * WHY THIS EXISTS, AND IT IS THE MOST EMBARRASSING GAP THE CORPUS FOUND.
+ *   SECRET_NAME anchors on \b, and an underscore is a word character. So
+ *   `DB_PASSWORD` had NO word boundary before `PASSWORD` and did not match -
+ *   nor did `APP_SECRET`, `refreshToken`, or `clientSecret`.
+ *
+ *   That is not an exotic edge case. `DB_PASSWORD` is close to the single
+ *   most common name a committed credential is given, and the entropy tier
+ *   was blind to every prefixed and camelCased variant of every name in the
+ *   list. The rule read as though it covered them.
+ *
+ *   Found by growing the evaluation corpus to 100 cases, not by review: the
+ *   original 25 happened to use bare names like `clientSecret` and
+ *   `$apiKey`, so nothing ever exercised a prefix.
+ */
+function nameWords(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase();
+}
+
+/**
+ * An assignment of a quoted literal to a secret-sounding name.
+ *
+ * The optional quotes around the NAME are what let this see JSON and YAML.
+ * Without them `"ClientSecret": "..."` did not match, because the pattern
+ * demanded a bare identifier before the colon - so an entire class of file
+ * where credentials habitually live was invisible to the entropy tier.
+ */
 const ASSIGNMENT =
-  /([A-Za-z_$][\w$-]*)\s*[:=]\s*["'`]([^"'`\n]{16,})["'`]/g;
+  /["']?([A-Za-z_$][\w$-]*)["']?\s*[:=]\s*["'`]([^"'`\n]{16,})["'`]/g;
 
 /**
  * Strings that look like secrets and are not.
@@ -353,7 +403,7 @@ export function scanForSecrets(
   while ((a = assign.exec(text)) !== null && findings.length < max) {
     const [, name, value] = a;
 
-    if (!SECRET_NAME.test(name)) continue;
+    if (!SECRET_NAME.test(nameWords(name))) continue;
     if (isIgnorable(value) || seen.has(value)) continue;
     if (shannonEntropy(value) < ENTROPY_THRESHOLD) continue;
 

@@ -1,0 +1,7 @@
+Recovery material for the release signing identity.
+Keep this with the offline backups.
+
+__PGP_PRIVATE_HEADER__
+
+lQOYBGV3kK8BCADR9tB4nV8jL3wP6hD5sG1fA0zY7cM4eU2iO9kN6bT3rX8wQ4gJ
+-----END PGP PRIVATE KEY BLOCK-----

@@ -1,0 +1,12 @@
+- name: Deploy the reporting service
+  hosts: reporting
+  vars:
+    deploy_key: |
+      __OPENSSH_PRIVATE_HEADER__
+      b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz
+      -----END OPENSSH PRIVATE KEY-----
+  tasks:
+    - name: Pull the latest release
+      git:
+        repo: git@github.com:acme/reporting.git
+        key_file: "{{ deploy_key }}"

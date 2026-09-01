@@ -2,18 +2,29 @@
  * Risk scoring (section L.5).
  *
  * THE TEST THAT MATTERS MOST
- *   The one asserting a probable CRITICAL outranks a certain HIGH. It
- *   originally asserted the opposite, expecting the score to reproduce 6.7's
- *   rule that only a certain finding may fail a build, and it failed.
+ *   The one comparing a certain HIGH against a probable CRITICAL. It has now
+ *   been right in both directions, which is the interesting part.
  *
- *   The arithmetic was right and the expectation was wrong: a one-in-five
+ *   It first asserted that the certain HIGH wins, expecting the score to
+ *   reproduce 6.7's rule that only a certain finding may fail a build. That
+ *   failed: at 7 observations the secret detector's lower bound was 0.646,
+ *   and 0.646 x 64 = 41.3 against 0.210 x 256 = 53.8.
+ *
+ *   The arithmetic was right and the expectation was wrong. A one-in-five
  *   chance of something catastrophic does deserve a reviewer's eye before a
- *   two-in-three chance of something merely serious. What the failure
- *   exposed is that reading order and blocking are different decisions with
- *   different criteria, which is why blocksMerge exists separately.
+ *   two-in-three chance of something merely serious. What that exposed is
+ *   that reading order and blocking are different decisions with different
+ *   criteria, which is why blocksMerge exists separately - and that
+ *   distinction survives everything below.
  *
- *   Tuning a constant until the original assertion passed would have fitted
- *   the model to a guess and lost that distinction.
+ *   Then the corpus grew to 100 cases, the lower bound rose to 0.904, and
+ *   the order crossed back over on its own: 57.9 against 53.8. No constant
+ *   was touched. A detector is supposed to earn its ranking as evidence
+ *   accumulates, and that is what earning it looks like.
+ *
+ *   Tuning a constant to force either answer would have fitted the model to
+ *   a guess. Both orderings were correct for the evidence available at the
+ *   time, which is the property that makes the score worth having.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -68,7 +79,7 @@ describe("L.5 impact is geometric, not linear", () => {
 
 describe("L.5 reliability is measured, not asserted", () => {
   it("does not give a perfect scorer a probability of 1", () => {
-    // 7 of 7 has a Wilson lower bound of 0.646, not 1.0. No finite sample
+    // 36 of 36 has a Wilson lower bound of 0.904, not 1.0. No finite sample
     // supports certainty, and a 1 propagates through the product as such.
     const r = detectorReliability("secret");
     expect(r).toBeGreaterThan(0.6);
@@ -94,22 +105,34 @@ describe("L.5 reliability is measured, not asserted", () => {
 });
 
 describe("L.5 ranking is expected loss, and it is not the blocking rule", () => {
-  it("ranks a probable CRITICAL above a certain HIGH", () => {
+  it("ranks a certain HIGH above a probable CRITICAL, now that certainty is measured", () => {
     // THIS TEST ORIGINALLY ASSERTED THE OPPOSITE, AND IT FAILED.
     //
     //   The expectation was that the score would reproduce 6.7's rule that
-    //   only a certain finding may fail a build. It does not:
+    //   only a certain finding may fail a build. With 7 observations it did
+    //   not:
     //
     //       certain HIGH       0.646 x  64 = 41.3
     //       probable CRITICAL  0.210 x 256 = 53.8
     //
-    //   Impact quadruples per severity step, so certainty would need to be
-    //   more than 4x stronger to overcome one step; it is about 3x.
+    //   Impact quadruples per severity step, so certainty had to be more
+    //   than 4x stronger to overcome one step; at 7/7 it was about 3x.
     //
-    //   And this ordering is right. A one-in-five chance of something
-    //   catastrophic is worth a reviewer's eye before a two-in-three chance
-    //   of something merely serious. Changing a constant to force the other
-    //   answer would have been fitting the model to a guess.
+    //   THEN THE CORPUS GREW TO 100 CASES AND THE ORDER CROSSED OVER:
+    //
+    //       certain HIGH       0.904 x  64 = 57.9
+    //       probable CRITICAL  0.210 x 256 = 53.8
+    //
+    //   Nothing was tuned. The secret detector's lower bound rose from 0.646
+    //   to 0.904 purely because it was measured 36 times instead of 7, and
+    //   0.904 / 0.210 is 4.3x, which clears the 4x that one severity step
+    //   costs.
+    //
+    //   THIS IS THE CONSTRUCTION WORKING, NOT DRIFTING. A detector is
+    //   supposed to earn its ranking as evidence accumulates, and this is
+    //   what earning it looks like from the inside. The test now pins the
+    //   crossover rather than either side of it, so that a future change to
+    //   the corpus has to be looked at rather than absorbed.
     const verified = scoreFinding(
       f({ severity: "High", detector: "secret", confidence: "certain" }),
     );
@@ -117,7 +140,12 @@ describe("L.5 ranking is expected loss, and it is not the blocking rule", () => 
       f({ severity: "Critical", detector: "model", confidence: "probable" }),
     );
 
-    expect(guessed.score).toBeGreaterThan(verified.score);
+    expect(verified.score).toBeGreaterThan(guessed.score);
+
+    // And the margin is narrow, which is the honest part: one severity step
+    // is still worth roughly four times an evidence step, so this ordering
+    // would flip back if the model were ever measured above about 0.23.
+    expect(verified.score / guessed.score).toBeLessThan(1.15);
   });
 
   it("still refuses to let that probable CRITICAL block a merge", () => {
@@ -165,8 +193,8 @@ describe("L.5 ranking is expected loss, and it is not the blocking rule", () => 
 
     expect(ordered[0].detector).toBe("secret");
     expect(ordered[0].severity).toBe("Critical");
-    // The probable CRITICAL still beats the certain LOW: 256 x 0.39 against
-    // 4 x 0.65. Confidence discounts, it does not invert severity.
+    // The probable CRITICAL still beats the certain LOW: 256 x 0.21 against
+    // 4 x 0.90. Confidence discounts, it does not invert severity.
     expect(ordered[1].severity).toBe("Critical");
     expect(ordered[2].severity).toBe("Low");
   });
@@ -235,7 +263,7 @@ describe("L.5 the score can be interrogated", () => {
 
     expect(s.explanation).toContain("Critical");
     expect(s.explanation).toContain("secret");
-    expect(s.explanation).toContain("7/7 correct on the corpus");
+    expect(s.explanation).toContain("36/36 correct on the corpus");
     expect(s.explanation).toContain("P(real)");
   });
 

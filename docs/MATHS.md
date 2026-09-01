@@ -75,6 +75,32 @@ Two properties fall out, and both matter:
 as an intuition.** The detector did not improve between those two lines; the
 evidence did.
 
+### The argument was then acted on
+
+The corpus grew from 25 cases to 100, and the secret detector went from 7
+observations to 36:
+
+```
+before   precision 100.0%   95% CI [0.646, 1.000]   n=7
+after    precision 100.0%   95% CI [0.904, 1.000]   n=36
+```
+
+The score is identical. The defensible claim moved from "at least 65%" to
+"at least 90%" because nothing except the evidence changed.
+
+Growing it also surfaced **three defects that had been in the detector since
+it was written**, all of which had survived review: `DB_PASSWORD` never
+matched (`\b` treats an underscore as a word character, so there was no
+boundary before `PASSWORD`); quoted JSON keys like `"ClientSecret"` were
+invisible to the assignment pattern; and Discord and Teams webhooks were
+named as credentials in the ignore-list exemption while no rule existed to
+detect them - an exemption protecting a detector nobody had written.
+
+The original 25 cases happened to use bare names like `clientSecret`, so
+nothing ever exercised a prefix. **That is the argument for a corpus that is
+varied, not merely larger**, and it is a different argument from the interval
+one above.
+
 `npm run evaluate` now prints the interval, and says plainly that the
 defensible claim is the lower bound.
 
@@ -154,6 +180,29 @@ Impact quadruples per severity step, so certainty would need to be more than
 catastrophic deserves attention before a two-in-three chance of something
 merely serious. That is what an expectation means. Tuning a constant until the
 original assertion passed would have been fitting the model to a guess.
+
+### Then it crossed back over, on its own
+
+When the corpus grew, the secret detector's lower bound rose from 0.646 to
+0.904 and the same comparison reversed:
+
+```
+certain HIGH        P 0.904 x impact  64  =  57.9
+probable CRITICAL   P 0.210 x impact 256  =  53.8
+```
+
+**No constant was touched.** 0.904 / 0.210 is 4.3x, which finally clears the
+4x that one severity step costs.
+
+This is the construction doing precisely what it was built to do. A detector
+is meant to *earn* its ranking as evidence accumulates, and both orderings
+were correct for the evidence available at the time. A score that could not
+change its mind when the evidence changed would not be worth computing.
+
+The margin is narrow and the code says so: the ordering would flip back if
+the model were ever measured above about 0.23. **And none of this disturbs
+`blocksMerge()`**, which keys on evidence rather than on the score, so the
+distinction the original failure exposed survives the reversal intact.
 
 What the failure actually exposed is that **two different questions had been
 run together**:

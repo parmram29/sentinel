@@ -415,8 +415,8 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <span>Capstone</span>
       <span>Every phase closed</span>
       <span>19 migrations</span>
-      <span>539 tests</span>
-      <span>Precision at least 64.6%</span>
+      <span>546 tests</span>
+      <span>Precision at least 90.4%</span>
     </div>
   </header>
 
@@ -1599,7 +1599,11 @@ clean files left alone   <span class="n">12 of 12</span></pre>
 
       <p>
         That second line is the argument for a bigger corpus stated in
-        numbers. The detector did not improve between them; the evidence did.
+        numbers, and <strong>it was then acted on</strong>. The corpus grew
+        from 25 cases to 100, the secret detector went from 7 observations to
+        36, and the claim moved from "at least 65%" to
+        <strong>"at least 90.4%"</strong> with the score unchanged at 100%.
+        The detector did not improve between them; the evidence did.
         Verified against published reference values, against the algebraic
         properties any correct implementation must have, and against a
         4,000-run coverage simulation - the last being the only one that would
@@ -1909,6 +1913,39 @@ Continue? [y/N]</pre>
         than refusing because nothing announces it.
       </p>
 
+      <h3>11. Three gaps that a bigger corpus found, and review had not</h3>
+      <p>
+        Growing the evaluation corpus from 25 cases to 100 exposed three
+        defects that had been in the secret detector since it was written.
+        <strong>None was subtle, and all three had survived reading the
+        code.</strong>
+      </p>
+      <p>
+        <code>DB_PASSWORD</code> never matched. The name rule anchors on a
+        word boundary, and an underscore is a word character, so there was no
+        boundary before <code>PASSWORD</code> - and the same held for
+        <code>APP_SECRET</code> and <code>refreshToken</code>. The entropy
+        tier was blind to every prefixed and camelCased variant of every name
+        in its list, while the list read as though it covered them.
+      </p>
+      <p>
+        Quoted keys were invisible: the assignment pattern demanded a bare
+        identifier before the colon, so <code>"ClientSecret": "..."</code> did
+        not match, and with it an entire class of file where credentials
+        habitually live.
+      </p>
+      <p>
+        And Discord and Teams webhooks were <em>named as credentials and
+        never detected</em>. The ignore list had always exempted them from the
+        ordinary-URL rule, which is only useful if something then matches
+        them. Nothing did. The exemption was protecting a detector that had
+        never been written.
+        <strong>Lesson:</strong> the original 25 cases happened to use bare
+        names like <code>clientSecret</code>, so nothing ever exercised a
+        prefix. A corpus tells you only about the cases it contains, and the
+        argument for growing one is variety at least as much as volume.
+      </p>
+
       <div class="note">
         <span class="tag">The one to open with</span>
         <p>
@@ -1949,15 +1986,24 @@ Continue? [y/N]</pre>
       <div class="qa">
         <p class="q">How accurate is it?</p>
         <p>
-          On a 25-file corpus the deterministic detectors got 7 of 7 with no
-          false positives, and all twelve clean files were left alone. The
-          honest statement is not 100%: from seven observations the 95%
-          Wilson interval is <strong>64.6% to 100%</strong>, so the
-          defensible claim is "at least 65%". Narrowing that means more
-          labelled cases, not a better detector. The corpus was also written
-          by the same person who wrote the detectors, which is the standard
-          weakness of a self-made benchmark. Its real value is regression,
-          enforced in CI at a floor of 0.9.
+          On a 100-file corpus the deterministic detectors got 36 of 36 with
+          no false positives, and all 43 clean files were left alone. The
+          honest statement is not 100%: the 95% Wilson interval is
+          <strong>90.4% to 100%</strong>, so the defensible claim is "at
+          least 90%". It was "at least 65%" at 25 cases, and what changed was
+          the evidence rather than the detector.
+        </p>
+        <p>
+          Recall is <strong>97.3%, not 100%</strong>, because one case is
+          left failing on purpose: a credential passed to <code>curl -u</code>
+          rather than assigned to a variable, which the entropy tier has
+          nothing to anchor on. A recall of 100% on a corpus with no known
+          misses usually means the corpus was written to match the detector.
+        </p>
+        <p>
+          The corpus was written by the same person who wrote the detectors,
+          which is the standard weakness of a self-made benchmark. Its real
+          value is regression, enforced in CI at a floor of 0.9.
         </p>
       </div>
 
@@ -2102,6 +2148,7 @@ Continue? [y/N]</pre>
         <div class="phase"><span class="id">Phase 7</span><span class="what">Pull request reviews: diff-aware, annotated on changed lines</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 8</span><span class="what">MCP finished, then the rule corpus and the CAG decision</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Maths</span><span class="what">Confidence intervals, expected loss, knapsack allocation</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 9</span><span class="what">The corpus grown to 100 cases, and the three defects that exposed</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Parked</span><span class="what">Multi-tenancy, with the cross-tenant leak documented rather than shipped</span><span class="st skip">Declined</span></div>
       </div>
 
@@ -2154,15 +2201,21 @@ Continue? [y/N]</pre>
       </p>
 
       <p>
-        <strong>3. Twenty-five labelled cases is a small corpus</strong>, and
-        this is the honest one. The Wilson interval is wide <em>because</em>
-        of it: even a flawless model run could only earn a lower bound near
-        65%, since the evidence cannot support a stronger claim no matter what
-        performs how well. Growing the corpus is the highest-leverage work
-        remaining, it needs no API key, and it improves no detector at all -
-        it improves what the detectors are entitled to say. That distinction
-        is the whole argument of the maths, and acting on it is more
-        convincing than restating it.
+        <strong>3. One hundred labelled cases is still a small corpus</strong>,
+        though it is four times what it was. Phase 9 took the argument the
+        maths had been making and acted on it: 37 secret cases, 20 model
+        cases, 43 clean. The interval narrowed from
+        <strong>[64.6%, 100%] to [90.4%, 100%]</strong> with the score
+        unchanged, because that is what more evidence buys.
+      </p>
+
+      <p>
+        The returns are visibly diminishing and the code says so - 50
+        observations would buy only another 2.8 points - so the next
+        improvement is variety rather than volume. That is not a guess:
+        growing the corpus <em>found three defects that had been in the
+        secret detector since it was written</em>, and every one was a case
+        the original 25 happened never to exercise.
       </p>
     </section>
 

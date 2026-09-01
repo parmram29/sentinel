@@ -120,3 +120,57 @@ commit here, correctly, over test fixtures. It offers a one-click override,
 and taking it is the habit that eventually lets a real key through - the
 override looks the same whether the string is fake or not. Substitution
 preserves line numbers exactly, so the labels stay correct.
+
+## What the 100-case corpus found
+
+The corpus grew from 25 cases to 100 in phase 9: 37 secret, 20 model, 43
+clean. The point was never a better score. It was a defensible one - seven
+observations cannot separate a perfect detector from a 65% one, and the
+interval said so.
+
+    precision  100.0%  (95% CI 64.6% to 100.0%, n=7)     before
+    precision  100.0%  (95% CI 90.4% to 100.0%, n=36)    after
+
+Same score. The claim moved from "at least 65%" to "at least 90%" because
+the evidence moved, not the detector.
+
+Growing it also exposed **three defects that had been present since the
+detector was written**, all of which had survived review:
+
+1. **`DB_PASSWORD` did not match.** `SECRET_NAME` anchors on `\b`, and an
+   underscore is a word character, so there was no boundary before
+   `PASSWORD`. The same held for `APP_SECRET` and `refreshToken`. The
+   entropy tier was blind to every prefixed and camelCased variant of every
+   name in its list, and the list read as though it covered them.
+
+2. **Quoted keys were invisible.** The assignment pattern demanded a bare
+   identifier before the colon, so `"ClientSecret": "..."` did not match -
+   an entire class of file where credentials habitually live.
+
+3. **Discord and Teams webhooks were named as credentials and never
+   detected.** The ignore list has always exempted them from the
+   ordinary-URL rule, which is only useful if something goes on to match
+   them. Nothing did. The exemption was protecting a detector that had never
+   been written.
+
+The original 25 cases happened to use bare names like `clientSecret` and
+`$apiKey`, so nothing ever exercised a prefix. That is the argument for a
+corpus that is *varied* rather than merely larger.
+
+The 43 clean cases are what made the fixes safe to make: after all three,
+43 of 43 were still silent, so the misses were not traded for noise.
+
+## Known limitation
+
+`backup-cron.sh` is a deliberate, documented miss:
+
+    curl -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" ...
+
+A real committed credential that a reviewer would flag, and the scanner does
+not see it, because there is no assignment to a secret-sounding name for the
+entropy tier to anchor on. Detecting credentials in command arguments needs
+a different rule shape.
+
+It is left failing on purpose. Recall reads 97.3% rather than 100%, and a
+recall of 100% on a corpus with no known misses tends to mean the corpus was
+written to match the detector.

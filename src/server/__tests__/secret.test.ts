@@ -238,3 +238,66 @@ describe("3.9 remediation order", () => {
     expect(found.detailedSteps?.join(" ").toLowerCase()).toMatch(/history/);
   });
 });
+
+/**
+ * THE THREE GAPS THE 100-CASE CORPUS FOUND.
+ *
+ * All three had been present since the detector was written, and all three
+ * survived review, because the original 25-case corpus happened not to
+ * exercise them. Each one is pinned here so it cannot come back quietly.
+ *
+ * The clean cases in the same corpus are what proved the fixes did not just
+ * trade misses for noise: 43 of 43 stayed silent afterwards.
+ */
+describe("3.9 gaps found by growing the corpus", () => {
+  it("matches a prefixed secret name", () => {
+    // \b treats an underscore as a word character, so DB_PASSWORD had no
+    // boundary before PASSWORD and never matched. This is close to the most
+    // common name a committed credential is ever given.
+    const found = scanForSecrets(`DB_PASSWORD = "Qx7Rt2Nm9Kp4Vw8Zb3Hf6Lc1Ys0Jd5E"`);
+    expect(found).toHaveLength(1);
+    expect(found[0].confidence).toBe("probable");
+  });
+
+  it("matches a camelCased secret name", () => {
+    expect(scanForSecrets(`refreshToken = "Zb3Hf6Lc1Ys0Jd5EQx7Rt2Nm9Kp4Vw8"`)).toHaveLength(1);
+  });
+
+  it("sees a quoted key, so JSON and YAML are not invisible", () => {
+    // The pattern demanded a bare identifier before the colon, so an entire
+    // class of file where credentials habitually live was never scanned.
+    const found = scanForSecrets(`{ "ClientSecret": "Zb3Hf6Lc1Ys0Jd5EQx7Rt2Nm9Kp4Vw8" }`);
+    expect(found).toHaveLength(1);
+  });
+
+  it("detects a Discord webhook", () => {
+    // The ignore list already exempted Discord from the ordinary-URL rule,
+    // which is only useful if something then matches it. Nothing did: the
+    // exemption was protecting a detector that had never been written.
+    const hook = `https://discord.com/api/webhooks/1184739205617283094/${key(
+      "K7mQ2xR9tB4nV8jL3wP6hD5sG1fA0zY7cM4eU2iO",
+      "9kN6bT3rX8wQ4gJ7pL2v",
+    )}`;
+    const [found] = at(scanForSecrets(`const HOOK = "${hook}";`));
+    expect(found.confidence).toBe("certain");
+  });
+
+  it("detects a Teams webhook", () => {
+    const hook =
+      "https://acme.webhook.office.com/webhookb2/a7f3c891-2b4d-4e6f-9a1c-3d5e7f9b2c4a@8e2d1f4a-6b9c-4d7e-8f1a-2c5b7d9e3f6a/IncomingWebhook/";
+    const [found] = at(scanForSecrets(`const HOOK = "${hook}";`));
+    expect(found.confidence).toBe("certain");
+  });
+
+  it("still ignores an ordinary link", () => {
+    // The webhook rules must not turn every URL into a credential.
+    expect(scanForSecrets(`const url = "https://acme.com/pricing/enterprise";`)).toHaveLength(0);
+  });
+
+  it("still ignores an environment read with a prefixed name", () => {
+    // Relaxing the name match must not start flagging the fix the tool
+    // recommends.
+    expect(scanForSecrets(`DB_PASSWORD = process.env.DB_PASSWORD;`)).toHaveLength(0);
+    expect(scanForSecrets(`APP_SECRET = "\${process.env.APP_SECRET}";`)).toHaveLength(0);
+  });
+});
