@@ -185,11 +185,37 @@ async function main() {
   }
 
   const judgements: Judgement[] = [];
+  const failed: Array<{ name: string; reason: string }> = [];
 
   for (const kase of scored) {
-    const findings = WITH_MODEL
-      ? [...deterministic(kase), ...(await withModel(kase))]
-      : deterministic(kase);
+    // ONE BAD RESPONSE MUST NOT DESTROY THE RUN.
+    //
+    //   It used to. A real run against qwen-plus died on the sixth file of
+    //   twenty-five with "Model returned a malformed report", and the
+    //   process exited with a stack trace: no score, no partial result, and
+    //   the five files already audited had been paid for and thrown away.
+    //
+    //   That is the worst possible shape for a failure in a script whose
+    //   whole job is spending money to produce a number. The provider is a
+    //   third party that will occasionally answer badly, at any scale, and a
+    //   100-file run is four times the exposure.
+    //
+    //   So a failing case is RECORDED AND SKIPPED. The run continues, the
+    //   score is computed over what actually completed, and the summary says
+    //   how many were lost - because a precision figure quietly measured over
+    //   24 of 25 files is the partial score this script already refuses to
+    //   report.
+    let findings;
+    try {
+      findings = WITH_MODEL
+        ? [...deterministic(kase), ...(await withModel(kase))]
+        : deterministic(kase);
+    } catch (err: any) {
+      const reason = String(err?.message ?? err).slice(0, 120);
+      failed.push({ name: kase.name, reason });
+      console.log(`  !!  ${kase.name.padEnd(26)} ${reason}`);
+      continue;
+    }
 
     const j = judge(kase, findings);
     judgements.push(j);
@@ -211,9 +237,30 @@ async function main() {
     }
   }
 
-  const m = summarise(judgements, scored);
+  // Summarise over what actually ran, not over what was asked for, or every
+  // rate is silently divided by a denominator that includes files nobody
+  // measured.
+  const completed = scored.filter((c) => !failed.some((f) => f.name === c.name));
+  const m = summarise(judgements, completed);
 
   console.log(`\n  ${"-".repeat(52)}`);
+
+  // A SCORE OVER 24 OF 25 FILES IS NOT A SCORE OVER 25.
+  //   Said before the numbers rather than after them, because a reader who
+  //   sees "precision 96%" and only afterwards learns a file was dropped has
+  //   already formed the wrong impression. The whole argument of this script
+  //   is that a partial result presented as a whole one is worse than none.
+  if (failed.length > 0) {
+    console.log(
+      `  INCOMPLETE: ${failed.length} of ${scored.length} file(s) failed and are not in these numbers.`,
+    );
+    for (const f of failed) console.log(`    ${f.name.padEnd(26)} ${f.reason}`);
+    console.log(
+      `  Everything below is measured over the ${completed.length} that finished.`,
+    );
+    console.log();
+  }
+
   console.log(`  true positives   ${m.truePositives}`);
   console.log(`  false positives  ${m.falsePositives}`);
   console.log(`  false negatives  ${m.falseNegatives}`);

@@ -98,6 +98,40 @@ describe("6.3 what may be retried", () => {
   );
 });
 
+describe("6.3 a malformed report is a shape failure, not a fatal one", () => {
+  // THE BUG THIS PINS, FOUND BY A PAID RUN AND NOT BY A TEST.
+  //   A real evaluation against qwen-plus died on the sixth file of
+  //   twenty-five with "Model returned a malformed report", and took the
+  //   whole run with it - no score, and the five files already audited had
+  //   been paid for and discarded.
+  //
+  //   The cause was an inconsistency two lines apart in audit.ts. "The model
+  //   returned no tool call" threw shapeError, classified as 'request', and
+  //   retried in JSON mode. "The model returned a tool call whose arguments
+  //   will not parse" threw a plain Error with no status, classified as
+  //   'unknown', and propagated.
+  //
+  //   Both mean the model produced the wrong SHAPE, which is precisely what
+  //   the JSON-mode fallback exists for.
+  it("classifies a status-400 shape failure as retryable", () => {
+    const shaped = Object.assign(new Error("Model returned a malformed report."), {
+      status: 400,
+    });
+    const { kind } = classifyAuditError(shaped, "qwen-plus");
+    expect(kind).toBe("request");
+    expect(RECOVERABLE).toContain(kind);
+  });
+
+  it("would NOT have retried the same message without a status", () => {
+    // The old behaviour, kept as a test so the distinction stays visible:
+    // the message is identical and only the status decides the outcome.
+    const plain = new Error("Model returned a malformed report.");
+    const { kind } = classifyAuditError(plain, "qwen-plus");
+    expect(kind).toBe("unknown");
+    expect(RECOVERABLE).not.toContain(kind);
+  });
+});
+
 describe("6.3 helpers", () => {
   it("statusOf reads every shape the SDKs use", () => {
     expect(statusOf({ status: 401 })).toBe(401);

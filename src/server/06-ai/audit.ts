@@ -278,7 +278,22 @@ async function qwenToolCall(
   try {
     report = JSON.parse(call.function.arguments);
   } catch {
-    throw new Error("Model returned a malformed report.");
+    // shapeError, NOT a plain Error, and the difference is the whole audit.
+    //
+    //   A few lines up, "the model returned no tool call" throws shapeError
+    //   and is retried in JSON mode. This threw a plain Error with no
+    //   status, which classifies as 'unknown', is not in RECOVERABLE, and
+    //   propagates all the way out - so the identical class of failure was
+    //   recovered in one branch and fatal in the other.
+    //
+    //   Both mean the same thing: the model produced the wrong SHAPE, which
+    //   is exactly what the JSON-mode fallback was built for. The model
+    //   usually gets it right on the retry.
+    //
+    //   Found by a real evaluation run against qwen-plus, which died on the
+    //   sixth file of twenty-five and reported nothing - after the first
+    //   five had already been paid for.
+    throw shapeError("Model returned a malformed report.");
   }
 
   return {
