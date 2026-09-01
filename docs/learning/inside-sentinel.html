@@ -413,10 +413,10 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
 
     <div class="dateline">
       <span>Capstone</span>
-      <span>Phases 1 to 6 complete</span>
+      <span>Every phase closed</span>
       <span>19 migrations</span>
-      <span>421 tests</span>
-      <span>Precision 100%</span>
+      <span>539 tests</span>
+      <span>Precision at least 64.6%</span>
     </div>
   </header>
 
@@ -438,6 +438,9 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <li><a href="#fingerprints">When two findings are one problem</a></li>
       <li><a href="#certain">Findings it can prove</a></li>
       <li><a href="#measure">Measuring what it catches</a></li>
+      <li><a href="#rules">Telling the model when to stay quiet</a></li>
+      <li><a href="#review">Reviewing a pull request</a></li>
+      <li><a href="#maths">The maths, and where it disagreed</a></li>
       <li><a href="#bugs">Bugs worth keeping</a></li>
       <li><a href="#defend">Defending it out loud</a></li>
       <li><a href="#left">What is left</a></li>
@@ -1418,6 +1421,289 @@ clean files left alone   <span class="n">12 of 12</span></pre>
     </section>
 
     <!-- ================================================================== -->
+    <section id="rules">
+      <p class="eyebrow">Detection</p>
+      <h2 class="head">Telling the model when to stay quiet</h2>
+
+      <p class="lead">
+        Twenty CWE-keyed rules reach the model before it reads anything. Each
+        carries four fields, and the third is the reason the corpus exists at
+        all.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Field</th><th>Says</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">suspect</td><td>what to look at</td></tr>
+            <tr><td class="mono">confirm</td><td>what must be true before reporting it</td></tr>
+            <tr><td class="mono"><strong>notFinding</strong></td><td><strong>when it is NOT a finding</strong></td></tr>
+            <tr><td class="mono">fix</td><td>what to change</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        The model already knows what SQL injection is. Repeating the
+        definition buys nothing. What it does <em>not</em> reliably know is
+        that a parameterised query is the fix rather than the bug, that
+        SHA-256 over a server-generated token is correct and deliberate, or
+        that a handler with no inline guard usually has one applied centrally
+        where the excerpt cannot show it.
+      </p>
+      <p>
+        <strong>The weakness being addressed is over-reporting, not failing
+        to look.</strong> Every <code>notFinding</code> line corresponds to a
+        false positive that is cheap to produce and expensive to receive.
+      </p>
+
+      <h3>CAG or RAG, settled by measurement</h3>
+      <p>
+        This is the debate from earlier in the project, and it now has a
+        number attached rather than a preference.
+      </p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Measurement</th><th>Value</th></tr></thead>
+          <tbody>
+            <tr><td>Whole rule pack</td><td class="num"><strong>2,935 tokens</strong></td></tr>
+            <tr><td>Share of a 100k context</td><td class="num"><strong>2.9%</strong></td></tr>
+            <tr><td>Cost per uncached audit</td><td class="num"><strong>$0.000147</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Retrieval exists to solve <em>the corpus does not fit</em>. This one
+        fits thirty times over. Building RAG here would mean adding an
+        embedding model, a vector index and a similarity threshold in order
+        to save three thousand tokens.
+      </p>
+      <p>
+        And it would make the system worse, not merely more complex. A
+        retriever that fails to surface the path-traversal rule for a file
+        containing path traversal loses that finding, and the failure is a
+        clean report. Approximate search and a changed embedding model both
+        move results, so one file could be audited twice with different rules
+        in scope, which breaks the guarantee the fingerprint design rests on.
+        And "cosine distance 0.71" is not an answer to why one rule applied
+        and another did not.
+      </p>
+
+      <div class="note">
+        <span class="tag">What was built instead</span>
+        <p>
+          CAG with a deterministic language filter. That is retrieval in
+          structure, with a retriever that cannot be wrong about what a
+          <code>.py</code> file is. Filtering is not only about tokens:
+          sending Python rules while auditing TypeScript invites the model to
+          hunt for an idiom the file cannot contain.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="review">
+      <p class="eyebrow">Integration</p>
+      <h2 class="head">Reviewing a pull request</h2>
+
+      <p class="lead">
+        The webhook used to tell GitHub nothing. Results went to the SIEM feed
+        and the database, so nobody reviewing a pull request ever saw them,
+        and it fired on push, which arrives after the merge.
+      </p>
+
+      <p>
+        Sentinel now audits the pull request, comments inline on the lines it
+        touched, and sets a commit status. The whole file is audited because
+        context decides whether something is a vulnerability, but comments go
+        only on changed lines: a reviewer who opens a one-line change and
+        finds forty comments about code they did not write stops reading all
+        of them, including the one that mattered.
+      </p>
+
+      <h3>The job is subtraction</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Filter</th><th>Removes</th></tr></thead>
+          <tbody>
+            <tr><td>Inside the diff</td><td>findings on code this author did not touch</td></tr>
+            <tr><td><strong>Not dismissed</strong></td><td><strong>anything somebody already judged a false positive</strong></td></tr>
+            <tr><td>Not already said</td><td>a fingerprint reported on an earlier commit</td></tr>
+            <tr><td>Worth interrupting for</td><td>informational findings, which go in the summary</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        The second is what makes the tool trustworthy, and it is only possible
+        because findings have a stable identity. Without one there is no way
+        to ask whether something was said before.
+      </p>
+
+      <div class="note">
+        <span class="tag">The defect this uncovered</span>
+        <p>
+          The webhook called <code>runAudit</code> directly, and
+          <code>runAudit</code> does not take a budget hold - that is the
+          caller's job, which the audit route and the queue worker both do and
+          this route did neither. <strong>Every push spent money outside the
+          monthly ceiling</strong>, and the ledger showed none of it. The cap
+          with a race condition proved closed and a script to demonstrate it
+          was simply never consulted on that path.
+        </p>
+        <p>
+          The fix was not to copy the budget code into a third place, since
+          three call sites each doing their own hold is three places for the
+          next one to be forgotten. It enqueues, and the worker stays the only
+          thing that spends money asynchronously.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <section id="maths">
+      <p class="eyebrow">Foundations</p>
+      <h2 class="head">The maths, and the place it disagreed with me</h2>
+
+      <p class="lead">
+        Three decisions that were guesses now have arithmetic behind them. One
+        of them contradicted a claim already written in the code, and the
+        arithmetic turned out to be right.
+      </p>
+
+      <h3>1. The evaluation was overclaiming</h3>
+      <p>
+        It reported <strong>100% precision from seven observations</strong> as
+        though it were a property of the detector. It is one small sample, and
+        quoting the top of the range it supports is the same overclaim this
+        project criticises a language model for.
+      </p>
+      <p>
+        The textbook formula cannot help. At a perfect score its square root
+        term is zero, so it reports certainty with zero width - and a perfect
+        score is the <em>normal</em> case on a small corpus, not an edge case.
+        The Wilson interval inverts the test rather than approximating the
+        estimate, so it never collapses and cannot leave the unit interval.
+      </p>
+
+      <div class="code good">
+        <div class="cap">npm run evaluate</div>
+<pre>precision  100.0% (95% CI <span class="n">64.6%</span> to 100.0%, n=7)
+
+<span class="c">7 of 7    -&gt;  [64.6%, 100%]     "at least 65%", not "100%"</span>
+<span class="c">70 of 70  -&gt;  [94.8%, 100%]     same score, ten times the evidence</span></pre>
+      </div>
+
+      <p>
+        That second line is the argument for a bigger corpus stated in
+        numbers. The detector did not improve between them; the evidence did.
+        Verified against published reference values, against the algebraic
+        properties any correct implementation must have, and against a
+        4,000-run coverage simulation - the last being the only one that would
+        catch a transposed term.
+      </p>
+
+      <h3>2. Ordering by expected loss</h3>
+      <div class="code">
+        <div class="cap">src/lib/risk.ts</div>
+<pre>risk(f) = P(real | detector) x impact(severity) x exposure(f)</pre>
+      </div>
+
+      <p>
+        <code>P(real)</code> is the Wilson <em>lower bound</em> of what each
+        detector measurably did, so a detector with one lucky correct answer
+        no longer ties with one that has a hundred: 0.21 against 0.96. Impact
+        quadruples per severity step, because a linear scale lets five MEDIUM
+        findings outweigh one CRITICAL, and remote code execution is not five
+        verbose error messages.
+      </p>
+
+      <h3>3. Where it disagreed, and why I did not overrule it</h3>
+      <p>
+        I wrote a test asserting this would reproduce the existing rule that
+        only a <code>certain</code> finding may fail a build. <strong>It
+        failed.</strong>
+      </p>
+
+      <div class="code bad">
+        <div class="cap">the test that failed, correctly</div>
+<pre>certain HIGH        P 0.646 x impact  64  =  <span class="n">41.3</span>
+probable CRITICAL   P 0.210 x impact 256  =  <span class="n">53.8</span></pre>
+      </div>
+
+      <p>
+        I could have tuned the impact base until it passed. I did not, because
+        the ordering is right: a one-in-five chance of something catastrophic
+        genuinely does deserve attention before a two-in-three chance of
+        something merely serious. That is what an expectation means.
+      </p>
+
+      <div class="note">
+        <span class="tag">What the failure actually exposed</span>
+        <p>
+          Two different questions had been run together. <strong>What do I
+          read first</strong> maximises expected loss, because being wrong
+          costs a few seconds of the reader's time. <strong>What may block a
+          merge</strong> is an evidence threshold, because being wrong costs
+          somebody else their afternoon.
+        </p>
+        <p>
+          Expected loss is symmetric about who pays. Blocking is not, since
+          the cost of the error lands on a person who did not choose the risk.
+          So <code>blocksMerge()</code> is a separate rule that ignores
+          severity entirely: a MEDIUM the tool can prove blocks, a CRITICAL it
+          is guessing at does not.
+        </p>
+      </div>
+
+      <h3>4. Which files to audit when the budget runs short</h3>
+      <p>
+        Taking them in arrival order made the deciding factor alphabetical.
+        This is the <strong>0/1 knapsack problem</strong>, and the 0/1 matters:
+        a half-audited file makes the model report confidently on code it
+        cannot see, so the fractional relaxation where greedy is provably
+        optimal does not apply.
+      </p>
+      <p>
+        Greedy by value density has no bound on how badly it can do. With
+        capacity 100 and items worth 2 at weight 1 and 100 at weight 100, it
+        takes the first, finds the second no longer fits, and stops at
+        <strong>2 out of an available 100</strong> - while saying nothing
+        about having gone wrong.
+      </p>
+
+      <div class="code good">
+        <div class="cap">the dynamic program, and its one critical detail</div>
+<pre><span class="k">for</span> each item i:
+  <span class="k">for</span> c <span class="k">from</span> C <span class="k">down to</span> w[i]:          <span class="c">// DESCENDING</span>
+    best[c] = max(best[c], best[c - w[i]] + v[i])</pre>
+      </div>
+
+      <p>
+        The descending inner loop is the entire correctness argument.
+        Ascending lets <code>best[c - w]</code> already include this item, so
+        the same item is taken twice - silently solving the <em>unbounded</em>
+        knapsack instead. One character, and it does not throw. Optimality is
+        established against brute force over every subset on 300 randomised
+        cases, and the greedy version is kept and exported purely so a test can
+        show it losing.
+      </p>
+
+      <div class="note">
+        <span class="tag">The limitation, said out loud</span>
+        <p>
+          The algorithm is exact given its inputs. The <em>value</em> estimate
+          feeding it is a heuristic, because knowing a file's true value means
+          auditing it, which is the thing being rationed. No amount of
+          exactness in the optimiser improves that, and pretending otherwise
+          would be the same failure this whole section exists to correct.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
     <section id="bugs">
       <p class="eyebrow">Evidence</p>
       <h2 class="head">Bugs worth keeping in your pocket</h2>
@@ -1579,14 +1865,46 @@ clean files left alone   <span class="n">12 of 12</span></pre>
       <div class="qa">
         <p class="q">How accurate is it?</p>
         <p>
-          On a 25-file corpus the deterministic detectors score 100% precision
-          and recall, with all twelve clean files left alone. That number
-          comes with a caveat I will state before you ask: the corpus was
-          written by the same person who wrote the detectors, so it shows the
-          detectors handle the cases someone thought of. Its real value is
-          regression, enforced in CI at a floor of 0.9. The model is scored
-          separately and reported as a sample, because it is not
-          deterministic and a single figure from it is an estimate.
+          On a 25-file corpus the deterministic detectors got 7 of 7 with no
+          false positives, and all twelve clean files were left alone. The
+          honest statement is not 100%: from seven observations the 95%
+          Wilson interval is <strong>64.6% to 100%</strong>, so the
+          defensible claim is "at least 65%". Narrowing that means more
+          labelled cases, not a better detector. The corpus was also written
+          by the same person who wrote the detectors, which is the standard
+          weakness of a self-made benchmark. Its real value is regression,
+          enforced in CI at a floor of 0.9.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Why not use embeddings for the rule corpus?</p>
+        <p>
+          Because it is 2,935 tokens, which is 2.9% of a 100k context.
+          Retrieval exists to solve a corpus that does not fit; this one fits
+          thirty times over. Adding an embedding model and a vector index to
+          save three thousand tokens would also make it worse: a retriever
+          that misses the relevant rule loses that finding silently, results
+          move when the embedding model changes, and no ranking distance
+          answers "why this rule and not that one". A language filter is
+          exact, free and explainable.
+        </p>
+      </div>
+
+      <div class="qa">
+        <p class="q">Did the maths ever tell you something you did not expect?</p>
+        <p>
+          Yes, and it is the part I would lead with. I wrote a test asserting
+          the risk score would reproduce a rule already in the code - that
+          only a verified finding may fail a build - and it failed. A probable
+          CRITICAL outranks a certain HIGH, 53.8 against 41.3, because impact
+          quadruples per severity step and certainty was only about three
+          times stronger. That ordering is correct, so rather than tuning a
+          constant until my assertion passed, I concluded the assertion was
+          wrong. What it exposed is that reading order and blocking are
+          different decisions: expected loss is symmetric about who pays and
+          blocking is not, because the cost of being wrong falls on somebody
+          who did not choose the risk.
         </p>
       </div>
 
@@ -1697,8 +2015,10 @@ clean files left alone   <span class="n">12 of 12</span></pre>
         <div class="phase"><span class="id">Phase 4</span><span class="what">Deployment: Docker Compose, Caddy, graceful shutdown, backups</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 5</span><span class="what">Detection credibility: identity, secrets, dependencies, measurement</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 6</span><span class="what">The interface, rebuilt around triage</span><span class="st done">Complete</span></div>
-        <div class="phase"><span class="id">Phase 7</span><span class="what">GitHub check runs: diff-aware, annotated on changed lines</span><span class="st open">Next</span></div>
-        <div class="phase"><span class="id">Phase 8</span><span class="what">Finish MCP over the new data layer, then rule corpus and retrieval</span><span class="st open">Open</span></div>
+        <div class="phase"><span class="id">Phase 7</span><span class="what">Pull request reviews: diff-aware, annotated on changed lines</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 8</span><span class="what">MCP finished, then the rule corpus and the CAG decision</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Maths</span><span class="what">Confidence intervals, expected loss, knapsack allocation</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Parked</span><span class="what">Multi-tenancy, with the cross-tenant leak documented rather than shipped</span><span class="st skip">Declined</span></div>
       </div>
 
       <p>
@@ -1711,17 +2031,29 @@ clean files left alone   <span class="n">12 of 12</span></pre>
       </p>
 
       <p>
-        Phase 7 is worth doing now and was not worth doing before. Posting
-        findings onto a pull request is only useful once there are findings
-        worth posting and a fingerprint to stop the same one being posted
-        every week.
+        Multi-tenancy is the one thing deliberately not built, and the reason
+        is written down rather than glossed. <code>weakness_identity</code>
+        keys on a fingerprint that contains nothing about who owns the code,
+        so two users with the same vulnerable line share one identity - and
+        one of them dismissing it silently hides it from the other. Closing
+        that needs a tenant dimension through the ledger and the identity
+        table, plus a decision about whose API key pays. It was scoped out
+        rather than shipped as a cross-tenant leak.
       </p>
 
       <p>
-        The current state: 421 tests with a database attached, 240 without,
-        19 migrations, <code>tsc</code> and <code>vite build</code> both
-        clean, deployable with three commands, everything on
-        <code>claude/sentinel-config-check-cc839w</code>.
+        The current state: 539 tests, 19 migrations, <code>tsc</code> and
+        <code>vite build</code> both clean, deployable with three commands,
+        everything on <code>claude/sentinel-config-check-cc839w</code>.
+      </p>
+
+      <p>
+        One measurement remains outstanding and it needs a provider key:
+        <code>npm run evaluate -- --model</code> against
+        <code>--no-rules</code>, to show whether the rule pack actually moves
+        precision. The switch exists so the claim can be tested rather than
+        assumed. If it does not move, the pack is costing tokens for nothing
+        and should be cut.
       </p>
     </section>
 
