@@ -78,7 +78,22 @@ export const GRAVITY_STYLE: Record<
   },
 };
 
-/** Findings, worst first. Stable: equal severities keep their given order. */
+/**
+ * Findings, worst first by the severity WORD.
+ *
+ * SUPERSEDED BY byRisk() IN src/lib/risk.ts, AND KEPT DELIBERATELY.
+ *   The report panel ranked this way until phase 10. It cannot answer "which
+ *   of these four CRITICALs first", and it treats a mechanically verified
+ *   credential and a language model's opinion as equal when both carry the
+ *   same label.
+ *
+ *   It stays exported so a test can rank the same findings both ways and show
+ *   the orders differ. A claim that one ranking beats another is worth more
+ *   when the loser is present and losing - the same reason allocateGreedy()
+ *   is still in the codebase.
+ *
+ * Stable: equal severities keep their given order.
+ */
 export function byGravity<T extends { severity: string }>(items: T[]): T[] {
   return [...items].sort(
     (a, b) => gravityOrder(a.severity) - gravityOrder(b.severity),

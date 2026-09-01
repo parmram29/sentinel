@@ -415,7 +415,7 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <span>Capstone</span>
       <span>Every phase closed</span>
       <span>19 migrations</span>
-      <span>546 tests</span>
+      <span>552 tests</span>
       <span>Precision at least 90.4%</span>
     </div>
   </header>
@@ -1031,6 +1031,69 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
         than what, which means a sort in SQL and a sort in the browser can never
         disagree. Unknown severities map to 4, never to 0, so a value nobody
         anticipated shows up as noise rather than screaming for attention.
+      </p>
+
+      <h3>Then the order stopped being the severity word</h3>
+
+      <p>
+        Sorting by <code>gravity_order</code> was still sorting by the label
+        the model chose. It cannot answer <em>which of these four criticals
+        first</em>, and it treats two very different claims as equal: a
+        committed AWS key matched against a published issuer prefix, and a
+        possible injection in the opinion of a language model. Both arrive
+        labelled Critical. One is a fact.
+      </p>
+
+      <p>
+        The pull request path had ranked by expected loss since phase 7. The
+        screen had not, which is the wrong way round, because the screen is
+        where most of the triage actually happens. Phase 10 pointed the panel
+        at the same <code>byRisk()</code> the reviewer path uses.
+      </p>
+
+      <div class="code good">
+        <div class="cap">what the panel renders now</div>
+<pre>2 findings   <span class="c">ranked by expected loss</span>
+
+<span class="n">HIGH</span>       AWS access key committed to source     <span class="n">Verified</span>
+           <span class="c">Why this rank</span>
+           <span class="c">High (impact 64) from the secret detector, certain,</span>
+           <span class="c">36/36 correct on the corpus, so P(real) is about 0.90.</span>
+           CWE-798
+
+<span class="s">CRITICAL</span>   possible SQL injection in the login query   Assessed</pre>
+      </div>
+
+      <p>
+        <strong>The High sits above the Critical, and the reason is on
+        screen.</strong> That sentence carries the corpus number from phase 9
+        all the way to the reader: 36 of 36 gives a Wilson lower bound of
+        0.90, and 0.90 x 64 beats 0.21 x 256.
+      </p>
+
+      <div class="note">
+        <span class="tag">Why the explanation is not a tooltip</span>
+        <p>
+          Ranking by expected loss means a High can legitimately outrank a
+          Critical. To a reader who cannot see why, that is indistinguishable
+          from a bug - and the reasonable response to a list you believe is
+          broken is to stop reading it in order, which discards the entire
+          point of having computed a score.
+        </p>
+        <p>
+          So the numbers are shown. Every one of them is reconstructible from
+          that sentence, which is the property <code>similarity 0.71</code>
+          does not have. It is the same argument that chose a deterministic
+          retriever over embeddings for the rule pack.
+        </p>
+      </div>
+
+      <p>
+        The <strong>Verified</strong> and <strong>Assessed</strong> badges are
+        the same <code>certain</code> versus <code>probable</code> distinction
+        that decides what may fail a build. A reader choosing what to spend an
+        afternoon on is making a smaller version of that judgement, so they
+        get the same evidence to make it with.
       </p>
 
       <p>
@@ -2149,6 +2212,7 @@ Continue? [y/N]</pre>
         <div class="phase"><span class="id">Phase 8</span><span class="what">MCP finished, then the rule corpus and the CAG decision</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Maths</span><span class="what">Confidence intervals, expected loss, knapsack allocation</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Phase 9</span><span class="what">The corpus grown to 100 cases, and the three defects that exposed</span><span class="st done">Complete</span></div>
+        <div class="phase"><span class="id">Phase 10</span><span class="what">The interface ranks by expected loss and shows the evidence</span><span class="st done">Complete</span></div>
         <div class="phase"><span class="id">Parked</span><span class="what">Multi-tenancy, with the cross-tenant leak documented rather than shipped</span><span class="st skip">Declined</span></div>
       </div>
 

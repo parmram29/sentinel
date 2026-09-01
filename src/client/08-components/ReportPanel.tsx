@@ -1,6 +1,6 @@
 /**
  * ===========================================================================
- *  C8.6  REPORT PANEL - findings, worst first
+ *  C8.6  REPORT PANEL - findings, ranked by expected loss
  * ===========================================================================
  *
  *  WHAT CHANGED, AND WHY IT IS NOT A COSMETIC CHANGE
@@ -9,9 +9,36 @@
  *    which in a security tool is the one thing that must not be true - the
  *    product's entire job is saying what to fix first.
  *
- *    Now it triages. Findings sort by gravity_order (src/lib/gravity.ts), the
- *    worst one opens expanded, and a proportional bar shows the shape of the
- *    problem before you read a word.
+ *    Now it triages. The worst one opens expanded, and a proportional bar
+ *    shows the shape of the problem before you read a word.
+ *
+ *  ===========================================================================
+ *  THE ORDER IS EXPECTED LOSS, NOT THE SEVERITY WORD (L.5)
+ *  ===========================================================================
+ *    This sorted by gravity_order until phase 10, which ranks by the label
+ *    the model chose. That cannot answer "which of these four CRITICALs
+ *    first", and worse, it treats two very different claims as equal: a
+ *    committed AWS key matched against a published issuer prefix, and a
+ *    possible injection in the opinion of a language model. Both may be
+ *    labelled CRITICAL. One is a fact.
+ *
+ *    byRisk() ranks by P(real | detector) x impact x exposure, where P(real)
+ *    is the Wilson LOWER BOUND of what that detector actually did on the
+ *    labelled corpus. The review path (6.7) has ranked this way since phase
+ *    7. Until now the maths shipped to GitHub reviewers and not to the person
+ *    looking at the screen, which is the wrong way round: the screen is where
+ *    most of the triage actually happens.
+ *
+ *  WHY THE EXPLANATION IS ON SCREEN AND NOT IN A TOOLTIP
+ *    Ranking by expected loss means a HIGH can legitimately outrank a
+ *    CRITICAL, and to a reader who cannot see why, that is indistinguishable
+ *    from a bug. The first thing they will do is stop trusting the order,
+ *    which throws away the entire point of computing it.
+ *
+ *    So every row carries its evidence, and the expanded view carries the
+ *    sentence the score came from, with the numbers in it. A ranking a
+ *    reviewer cannot interrogate is a ranking they will not trust, and
+ *    rightly.
  *
  *  WHY THE COUNTS BAR IS ONE BAR AND NOT FIVE TILES
  *    Five tiles make the reader do arithmetic across boxes to work out
@@ -33,10 +60,10 @@ import { AlertTriangle, ChevronRight, Loader2 } from "lucide-react";
 import type { AuditResult, Finding } from "../../types";
 import {
   GRAVITY_STYLE,
-  byGravity,
   gravityCounts,
   normaliseGravity,
 } from "../../lib/gravity";
+import { byRisk, scoreFinding } from "../../lib/risk";
 import KanaimaMark from "../09-brand/KanaimaMark";
 
 interface Props {
@@ -50,7 +77,10 @@ export default function ReportPanel({ auditResult, isAuditing, error }: Props) {
   if (error) return <Failed error={error} />;
   if (!auditResult) return <Idle />;
 
-  const findings = byGravity(auditResult.findings ?? []);
+  // ORDERED BY EXPECTED LOSS (L.5), not by the severity word. A reader works
+  // from the top and stops when they run out of attention, so the order is
+  // the part of the report that decides what actually gets fixed.
+  const findings = byRisk(auditResult.findings ?? []);
   const counts = gravityCounts(findings);
 
   return (
@@ -137,7 +167,7 @@ function Verdict({
         <span className="font-display text-[22px] leading-none uppercase tracking-[-0.015em]">
           {total} finding{total === 1 ? "" : "s"}
         </span>
-        <span className="font-mono text-[11px] text-muted">worst first</span>
+        <span className="font-mono text-[11px] text-muted">ranked by expected loss</span>
       </div>
 
       {/* One bar, proportional. Five tiles would make the reader do
@@ -198,6 +228,7 @@ function FindingRow({
           {gravity}
         </span>
         <span className="flex-1 text-[13.5px] text-bone">{finding.finding}</span>
+        <Evidence finding={finding} />
         <span className="font-mono text-[10.5px] text-muted shrink-0">
           {finding.domain}
         </span>
@@ -210,6 +241,8 @@ function FindingRow({
               {finding.affectedCode}
             </pre>
           )}
+
+          <WhyThisRank finding={finding} />
 
           <div className="flex flex-col gap-1.5">
             <h3 className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
@@ -233,6 +266,76 @@ function FindingRow({
             </ol>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Whether this finding is a fact or an opinion.
+ *
+ * THE MOST IMPORTANT FIVE CHARACTERS ON THE ROW.
+ *   A committed AWS key matched against a published issuer prefix and a
+ *   possible injection in the opinion of a language model can both arrive
+ *   labelled CRITICAL. Showing them identically asks the reader to treat a
+ *   measurement and a guess as the same kind of claim.
+ *
+ *   This is the same 'certain' versus 'probable' distinction that decides
+ *   what may fail a build in 6.7, which is exactly why it belongs on screen
+ *   too: a reader deciding what to spend an afternoon on is making a smaller
+ *   version of the same judgement.
+ */
+function Evidence({ finding }: { finding: Finding }) {
+  const certain = finding.confidence === "certain";
+
+  return (
+    <span
+      title={
+        certain
+          ? "Matched mechanically against a published format. Not inferred."
+          : "An assessment. It may be wrong."
+      }
+      className={`shrink-0 border px-1.5 py-px font-mono text-[9px] uppercase tracking-[0.14em] ${
+        certain
+          ? "border-[var(--color-gravity-3)]/50 text-[var(--color-gravity-3)]"
+          : "border-line text-muted"
+      }`}
+    >
+      {certain ? "Verified" : "Assessed"}
+    </span>
+  );
+}
+
+/**
+ * The sentence the ranking came from.
+ *
+ * Ranking by expected loss means a HIGH can legitimately sit above a
+ * CRITICAL. To a reader who cannot see why, that is indistinguishable from a
+ * bug, and the reasonable response to a list you think is broken is to stop
+ * reading it in order - which discards the whole point of computing a score.
+ *
+ * So the numbers are shown, not hidden behind a tooltip. Every one of them is
+ * reconstructible from the sentence, which is the property that
+ * "similarity 0.71" does not have.
+ */
+function WhyThisRank({ finding }: { finding: Finding }) {
+  const { explanation } = scoreFinding(finding);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h3 className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
+        Why this rank
+      </h3>
+      <p className="text-[12.5px] leading-relaxed text-muted">{explanation}</p>
+      {finding.cwe && (
+        <a
+          href={`https://cwe.mitre.org/data/definitions/${finding.cwe.replace(/^CWE-/, "")}.html`}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="w-fit font-mono text-[10.5px] text-eyeshine-dim underline decoration-dotted underline-offset-4 hover:text-eyeshine focus-visible:outline focus-visible:outline-1 focus-visible:outline-eyeshine"
+        >
+          {finding.cwe}
+        </a>
       )}
     </div>
   );
