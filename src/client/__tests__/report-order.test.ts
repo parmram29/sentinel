@@ -104,11 +104,18 @@ describe("C8.6 every ranked finding can explain itself", () => {
     expect(explanation.length).toBeGreaterThan(20);
   });
 
-  it("says plainly when the detector behind a finding is unmeasured", () => {
-    // The model has no corpus numbers yet, and the interface must not imply
-    // otherwise by showing a confident-looking figure.
-    expect(scoreFinding(guessedInjection).explanation).toContain(
-      "not yet measured",
-    );
+  it("shows the model's measured record, not a confident-looking blank", () => {
+    // WRITTEN WHEN THE MODEL HAD NO NUMBERS, AND UPDATED WHEN IT GOT SOME.
+    //   This asserted "not yet measured", which was true until a paid
+    //   100-file run produced 53 of 121. The interface has always had to
+    //   avoid implying more confidence than the evidence supports; what
+    //   changed is that there is now evidence to show.
+    //
+    //   Showing 53/121 is the honest version: a reader can see the model is
+    //   right well under half the time it speaks, and weigh the finding
+    //   accordingly.
+    const { explanation } = scoreFinding(guessedInjection);
+    expect(explanation).toContain("53/121 correct on the corpus");
+    expect(explanation).not.toContain("not yet measured");
   });
 });

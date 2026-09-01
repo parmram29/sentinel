@@ -320,10 +320,30 @@ minor findings outweigh a catastrophic one, which is the wrong answer for any
 base.
 
 **"Your P(real) for the model detector is a made-up constant."**
-It is 0.35, deliberately below a coin flip, and it applies only because the
-model has not been measured yet - that needs a `--model` run against a
-provider. The constant is pessimistic on purpose so that the way to raise it
-is to measure, not to edit it.
+It was: 0.35, deliberately below a coin flip, pessimistic on purpose so the
+only way to raise it was to measure rather than edit it.
+
+It has now been measured, on a paid 100-file run against qwen-plus with the
+rule pack on:
+
+```
+precision  43.8%   95% CI [35.3%, 52.7%]   n=121
+recall     93.0%   95% CI [83.3%, 97.2%]   n=57
+```
+
+**The lower bound is 0.353 against a placeholder of 0.35.** The guess was
+right to three decimal places, which is luck rather than judgement - but it
+does mean nothing in the ranking ever rested on a flattering number.
+
+The shape is more interesting than the figure. The model finds nearly
+everything and is wrong more often than it is right when it speaks. That is
+the over-reporting the rule pack exists to correct, and it is why
+`blocksMerge()` refuses to let a model finding fail a build: at 0.353 it sits
+well below the 0.6 evidence threshold, and it should.
+
+It also moved the crossover. A certain HIGH still outranks a probable
+CRITICAL, but by 57.8 to 54.2 rather than 57.9 to 53.8 - a margin of 1.07x.
+The test pins it under 1.15 so the next measurement has to be looked at.
 
 **"Does the knapsack actually change anything in practice?"**
 On a pull request small enough that everything fits, no - and that is most of

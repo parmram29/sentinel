@@ -11,29 +11,11 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 2 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 1 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 1 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
-
-### model-evidence
-
-`src/lib/risk.ts:173`
-
-The model is the only detector with no measurement. Unblocking it
-needs a provider key in .env on a machine that has one, then:
-
-    npm run evaluate -- --model
-
-and replacing the zeros below with the printed counts. Do NOT edit
-the number to something that looks reasonable: 0.35 is deliberately
-below a coin flip so the only way to raise it is to measure.
-
-Changing this WILL move the ranking. At 36/36 for secrets a certain
-HIGH outranks a probable CRITICAL by 57.9 to 53.8, and that reverses
-again if the model measures above about 0.23. The test in
-risk.test.ts pins the crossover and will tell you.
 
 ### rulepack-effect
 
@@ -85,6 +67,25 @@ Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
 doing without the other.
 
 ## KNOWN
+
+### model-evidence
+
+`src/lib/risk.ts:175`
+
+Measured, and the measurement is one sample. The corpus scored again
+will not give exactly 53/121, so treat this as an estimate with an
+interval rather than a constant: precision 0.438, 95% CI 0.353 to
+0.527, from qwen-plus with the rule pack on.
+
+Re-measure after any change to the prompt, the rule pack or the
+model, with `npm run evaluate -- --model`, and replace both numbers
+below. Do not nudge them by hand - the value of the figure is that it
+was observed.
+
+Changing it moves the ranking. At 0.353 a certain HIGH still outranks
+a probable CRITICAL, 57.8 to 54.2, but the margin is 1.07x and
+risk.test.ts asserts it stays under 1.15 so a future measurement has
+to be looked at rather than absorbed.
 
 ### secret-in-argv
 

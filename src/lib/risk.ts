@@ -15,7 +15,7 @@
  *      a possible SQL injection, in the opinion of a language model
  *
  *    Both may be labelled CRITICAL. One is a fact; the other is a guess from
- *    a system whose precision has never been measured at all (L.4).
+ *    a system measured at 43.8% precision, lower bound 35.3% (L.4).
  *    Sorting them together says they deserve the same attention.
  *
  *  ===========================================================================
@@ -150,9 +150,10 @@ import type { Confidence, Detector, Finding } from "../types.js";
  * do not tune them to produce a preferred ordering, because the whole value
  * of the number is that it was measured rather than chosen.
  *
- * The model has no entry yet: scoring it needs a run with --model against a
- * provider, and inventing a number for it would defeat the purpose. Until
- * then it falls to UNMEASURED below, which is deliberately pessimistic.
+ * Every detector now has an entry. The model's took a paid 100-file run
+ * against a provider to obtain, which is the whole reason the placeholder was
+ * set below a coin flip rather than at something plausible: the only way to
+ * move it was to measure it.
  */
 export const DETECTOR_EVIDENCE: Record<
   Detector,
@@ -170,23 +171,38 @@ export const DETECTOR_EVIDENCE: Record<
   // labelled corpus, so it claims the same evidence as one confirmed case.
   dependency: { correct: 1, reported: 1 },
   //
-  //  RESUME(model-evidence) BLOCKED
-  //    The model is the only detector with no measurement. Unblocking it
-  //    needs a provider key in .env on a machine that has one, then:
   //
-  //        npm run evaluate -- --model
+  //  RESUME(model-evidence) KNOWN
+  //    Measured, and the measurement is one sample. The corpus scored again
+  //    will not give exactly 53/121, so treat this as an estimate with an
+  //    interval rather than a constant: precision 0.438, 95% CI 0.353 to
+  //    0.527, from qwen-plus with the rule pack on.
   //
-  //    and replacing the zeros below with the printed counts. Do NOT edit
-  //    the number to something that looks reasonable: 0.35 is deliberately
-  //    below a coin flip so the only way to raise it is to measure.
+  //    Re-measure after any change to the prompt, the rule pack or the
+  //    model, with `npm run evaluate -- --model`, and replace both numbers
+  //    below. Do not nudge them by hand - the value of the figure is that it
+  //    was observed.
   //
-  //    Changing this WILL move the ranking. At 36/36 for secrets a certain
-  //    HIGH outranks a probable CRITICAL by 57.9 to 53.8, and that reverses
-  //    again if the model measures above about 0.23. The test in
-  //    risk.test.ts pins the crossover and will tell you.
+  //    Changing it moves the ranking. At 0.353 a certain HIGH still outranks
+  //    a probable CRITICAL, 57.8 to 54.2, but the margin is 1.07x and
+  //    risk.test.ts asserts it stays under 1.15 so a future measurement has
+  //    to be looked at rather than absorbed.
   //
-  // Not yet measured. See above.
-  model: { correct: 0, reported: 0 },
+  // MEASURED AT LAST: 53 of 121 on the 100-case corpus, qwen-plus with the
+  // rule pack on. Wilson lower bound 0.353.
+  //
+  //   The placeholder it replaces was 0.35, chosen to sit below a coin flip
+  //   so that the only way to raise it was to measure. It turned out to be
+  //   right to three decimal places, which is luck rather than judgement -
+  //   but it does mean nothing in the ranking moved because somebody picked
+  //   a flattering number.
+  //
+  //   The shape of the result matters more than the figure. Recall is 0.930
+  //   and precision is 0.438: the model finds nearly everything and is
+  //   wrong more often than it is right when it speaks. That is precisely
+  //   the over-reporting the rule pack exists to correct, and precisely why
+  //   blocksMerge() refuses to let a model finding fail a build.
+  model: { correct: 53, reported: 121 },
 };
 
 /**

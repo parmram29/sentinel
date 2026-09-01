@@ -86,12 +86,15 @@ describe("L.5 reliability is measured, not asserted", () => {
     expect(r).toBeLessThan(0.98);
   });
 
-  it("puts an unmeasured detector below a coin flip", () => {
-    // The way to raise this is to measure, not to raise the constant.
+  it("keeps the model below a coin flip, now on evidence rather than a guess", () => {
+    // It was 0.35 as a deliberately pessimistic placeholder. Measured, it is
+    // 0.353 - the guess was right to three decimals, which is luck, but it
+    // does mean the ranking never depended on a flattering number.
     expect(detectorReliability("model")).toBeLessThan(0.5);
+    expect(detectorReliability("model")).toBeCloseTo(0.353, 3);
   });
 
-  it("ranks a measured detector above an unmeasured one", () => {
+  it("ranks the stronger evidence above the weaker", () => {
     expect(detectorReliability("secret")).toBeGreaterThan(
       detectorReliability("model"),
     );
@@ -169,7 +172,7 @@ describe("L.5 ranking is expected loss, and it is not the blocking rule", () => 
     ).toBe(true);
     expect(
       blocksMerge(f({ severity: "Critical", detector: "model", confidence: "certain" })),
-    ).toBe(false); // model is unmeasured, so below the threshold
+    ).toBe(false); // measured at 0.353, below the 0.6 blocking threshold
   });
 
   it("still ranks a certain CRITICAL above a certain HIGH", () => {
@@ -267,10 +270,23 @@ describe("L.5 the score can be interrogated", () => {
     expect(s.explanation).toContain("P(real)");
   });
 
-  it("says plainly when a detector has never been measured", () => {
+  it("reports the model's measured counts, now that it has some", () => {
+    // THIS TEST USED TO ASSERT THE OPPOSITE, and the change is the point.
+    //
+    //   It read: expect(s.explanation).toContain("not yet measured"). That
+    //   was true for as long as the model had never been run against the
+    //   corpus, and it stopped being true the moment somebody paid for a
+    //   100-file evaluation. Updating it is the work landing, not a test
+    //   being weakened.
+    //
+    //   53 of 121 with the rule pack on: qwen-plus finds nearly everything
+    //   (recall 0.930) and is wrong more often than right when it speaks
+    //   (precision 0.438).
     const s = scoreFinding(f({ detector: "model" }));
-    expect(s.explanation).toContain("not yet measured");
+    expect(s.explanation).toContain("53/121 correct on the corpus");
+    expect(s.explanation).not.toContain("not yet measured");
   });
+
 
   it("returns the factors, not just the product", () => {
     const s = scoreFinding(f({ severity: "High" }), { onRequestPath: true });
