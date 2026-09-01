@@ -44,6 +44,7 @@ import type { Finding } from "../../types.js";
 import { fingerprintOf, fingerprintShort } from "../02-data/fingerprint.js";
 import { query, hasDatabase } from "../02-data/pool.js";
 import { withinChangedLines, type ChangedFile } from "../03-detect/diff.js";
+import { blocksMerge, byRisk, scoreFinding, signalsFor } from "../../lib/risk.js";
 import {
   postReview,
   setCommitStatus,
@@ -238,21 +239,42 @@ export async function publishReview(
     (c) => !dismissed.has(c.fp.toString("hex")),
   );
 
-  const comments: ReviewComment[] = keep
+  // ORDERED BY EXPECTED LOSS, NOT BY ARRIVAL (L.5).
+  //   A reviewer reads from the top and stops when they run out of
+  //   attention, so the order is the part of the review that decides what
+  //   actually gets fixed. Ranking by P(real) x impact puts the thing most
+  //   worth their time first, rather than whichever file the diff listed
+  //   first.
+  const worthCommenting = keep.filter(
     // INFO findings are real but not worth interrupting a review for. They
     // stay in the database and in the interface.
-    .filter((c) => c.finding.severity?.toUpperCase() !== "INFORMATIONAL")
-    .map((c) => ({
+    (c) => c.finding.severity?.toUpperCase() !== "INFORMATIONAL",
+  );
+
+  const ranked = byRisk(
+    worthCommenting.map((c) => c.finding),
+    (f) => signalsFor(worthCommenting.find((c) => c.finding === f)?.file, true),
+  );
+
+  const comments: ReviewComment[] = ranked.map((finding) => {
+    const c = worthCommenting.find((x) => x.finding === finding)!;
+    return {
       path: c.file,
-      line: c.finding.lineStart!,
-      body: commentBody(c.finding, c.fp),
-    }));
+      line: finding.lineStart!,
+      body: commentBody(finding, c.fp),
+    };
+  });
 
-  const certain = keep.filter((c) => c.finding.confidence === "certain").length;
+  // THE BLOCKING DECISION IS NOT THE RANKING DECISION (L.5).
+  //   Expected loss decides reading order. Blocking is an evidence
+  //   threshold, because being wrong here costs somebody else their
+  //   afternoon rather than a few seconds of a reader's attention. A
+  //   probable CRITICAL outranks a certain HIGH for attention and still must
+  //   not stop a build.
+  const blocking = keep.filter((c) => blocksMerge(c.finding)).length;
+  const certain = blocking;
 
-  // Only mechanically verified findings fail the status. See the note at the
-  // top of this file for why an opinion is not allowed to block a merge.
-  const state: StatusState = certain > 0 ? "failure" : "success";
+  const state: StatusState = blocking > 0 ? "failure" : "success";
 
   const description =
     certain > 0

@@ -38,6 +38,7 @@
  */
 import { loadCorpus, type Case } from "../src/eval/corpus.js";
 import { judge, pct, summarise, type Judgement } from "../src/eval/metrics.js";
+import { formatInterval, wilson } from "../src/lib/statistics.js";
 import { scanForSecrets } from "../src/server/03-detect/secret.js";
 import type { Finding } from "../src/types.js";
 
@@ -142,6 +143,29 @@ async function main() {
   console.log(`  precision  ${bar(m.precision)}  ${pct(m.precision)}`);
   console.log(`  recall     ${bar(m.recall)}  ${pct(m.recall)}`);
   console.log(`  F1         ${bar(m.f1)}  ${pct(m.f1)}`);
+
+  // THE POINT ESTIMATES ABOVE ARE ONE SAMPLE, AND A SMALL ONE.
+  //   Reporting "100%" from seven observations as though it were a property
+  //   of the detector is the same overclaim this project criticises a model
+  //   for: a confident number without evidence proportional to the
+  //   confidence. The interval is what the evidence actually supports.
+  //
+  //   Precision is measured over everything reported (tp + fp); recall over
+  //   everything that was really there (tp + fn). See L.4 for why the Wilson
+  //   interval and not the textbook one.
+  const precisionCI = wilson(m.truePositives, m.truePositives + m.falsePositives);
+  const recallCI = wilson(m.truePositives, m.truePositives + m.falseNegatives);
+
+  console.log();
+  console.log(`  precision  ${formatInterval(precisionCI)}`);
+  console.log(`  recall     ${formatInterval(recallCI)}`);
+  console.log();
+  console.log(
+    `  Read the intervals, not the percentages. On this corpus the true\n` +
+      `  precision is at least ${(precisionCI.lower * 100).toFixed(1)}%, ` +
+      `which is the defensible claim.\n` +
+      `  Narrowing it means more labelled cases, not a better detector.`,
+  );
   console.log();
   console.log(
     `  clean files left alone   ${m.cleanFilesQuiet} of ${m.cleanFilesTotal}`,

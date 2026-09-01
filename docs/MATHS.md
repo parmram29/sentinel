@@ -1,0 +1,284 @@
+# The maths behind Sentinel
+
+Three pieces, and they build on each other. Each one replaced something that
+was previously a guess.
+
+| | Replaces | Where |
+|---|---|---|
+| **Wilson score intervals** | quoting `100%` from 7 samples as a fact | `src/lib/statistics.ts` |
+| **Expected loss** | ordering findings by a severity word | `src/lib/risk.ts` |
+| **0/1 knapsack** | auditing files in whatever order the diff listed | `src/lib/allocate.ts` |
+
+The order matters: the interval feeds the risk score, and the risk score is
+what makes an allocation worth optimising.
+
+---
+
+## 1. Confidence intervals: what the evaluation is entitled to claim
+
+### The problem
+
+The evaluation harness reported:
+
+```
+true positives   7
+false positives  0
+precision        100.0%
+```
+
+**"100%" is a point estimate from seven observations**, presented as a
+property of the detector. It is not. It is one small sample.
+
+The right question is not "what was the rate" but *"what rates are consistent
+with having seen 7 out of 7"*. That answer is a range, and quoting the top of
+it is the same overclaim this project criticises a language model for.
+
+### Why the textbook formula fails here
+
+The normal approximation, or Wald interval, is what most people reach for:
+
+$$\hat{p} \pm z\sqrt{\frac{\hat{p}(1-\hat{p})}{n}}$$
+
+At $\hat{p} = 1$ the square root is zero, so the interval is $[1, 1]$. Seven
+correct answers and it reports **absolute certainty with zero width**. It
+collapses identically at $\hat{p} = 0$, and at small $n$ it happily returns
+bounds below 0 or above 1, which are not probabilities.
+
+A perfect score is exactly what a detector will most often produce on a small
+corpus, so this is not an edge case here. It is the normal case.
+
+### The Wilson interval
+
+Wilson (1927) inverts the test rather than approximating the estimate. Instead
+of asking which values sit near $\hat{p}$, it asks *for which true $p$ would
+observing $\hat{p}$ not be surprising*, and solves that for $p$:
+
+$$\text{centre} = \frac{\hat{p} + \frac{z^2}{2n}}{1 + \frac{z^2}{n}}
+\qquad
+\text{half} = \frac{z}{1 + \frac{z^2}{n}}\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}$$
+
+Two properties fall out, and both matter:
+
+- **It never collapses.** The $\frac{z^2}{2n}$ term pulls the centre off the
+  boundary, so 7/7 gives a centre near 0.82 and real width around it.
+- **It stays in $[0,1]$.** The bounds are roots of a quadratic in $p$ that
+  cannot leave the unit interval.
+
+### What it does to our own numbers
+
+```
+7 of 7    ->  95% CI [0.646, 1.000]     "at least 65%", not "100%"
+70 of 70  ->  95% CI [0.948, 1.000]     same score, ten times the evidence
+```
+
+**That comparison is the argument for a bigger corpus, in numbers rather than
+as an intuition.** The detector did not improve between those two lines; the
+evidence did.
+
+`npm run evaluate` now prints the interval, and says plainly that the
+defensible claim is the lower bound.
+
+### How it is verified
+
+Three independent ways, because testing a formula against its own
+implementation proves nothing:
+
+1. Against published reference values for seven cases.
+2. Against algebraic properties any correct implementation must have:
+   symmetry under swapping successes and failures, narrowing with $n$,
+   widening with confidence, containing the point estimate.
+3. **A 4,000-run Monte Carlo coverage simulation**, which is the actual
+   definition of a 95% interval. A formula can look right and fail this;
+   nothing else would catch a transposed term.
+
+---
+
+## 2. Expected loss: what to read first
+
+### The problem
+
+Findings were ordered by severity word. That cannot answer "which of these
+four CRITICALs first", and worse, it treats two very different claims as
+equal:
+
+- a committed AWS key, matched against a published issuer prefix
+- a possible SQL injection, in the opinion of a language model
+
+Both may be labelled CRITICAL. One is a fact.
+
+### The model
+
+$$\text{risk}(f) = P(\text{real} \mid \text{detector}) \times \text{impact}(\text{severity}) \times \text{exposure}(f)$$
+
+**$P(\text{real})$ is measured, not asserted.** It is the Wilson *lower bound*
+of what that detector actually did on the labelled corpus. The lower bound is
+the point: a detector with one lucky correct answer has a raw precision of
+1.0, identical to one with a hundred. The lower bound separates them - 0.21
+against 0.96 - so a detector **earns** its ranking as evidence accumulates.
+
+This is the same construction used to rank items by rating when some have very
+few votes, and the mirror image of an upper confidence bound in bandit
+problems, with the sign flipped because here optimism is the dangerous
+direction.
+
+**Impact is geometric, not linear:**
+
+```
+INFO 1    LOW 4    MEDIUM 16    HIGH 64    CRITICAL 256
+```
+
+A linear 1-5 scale would let five MEDIUMs outweigh one CRITICAL. Remote code
+execution is not five verbose error messages. Severity is already a rough log
+scale of consequence, so the numeric scale should be exponential to match.
+
+**Exposure is deliberately weak.** Reachability needs a call graph and taint
+analysis, which this project does not have. So it is a few honest multipliers
+on a request path, in changed code, in test code - each within a factor of
+two of 1.0. It nudges an ordering; it does not pretend to be an analysis.
+
+### The result that came out wrong, and was right
+
+The expectation was that this would reproduce the hand-written rule in the
+GitHub integration: only a `certain` finding may fail a build. **The test
+asserting that failed:**
+
+```
+certain HIGH        P 0.646 x impact  64  =  41.3
+probable CRITICAL   P 0.210 x impact 256  =  53.8
+```
+
+Impact quadruples per severity step, so certainty would need to be more than
+4x stronger to overcome one step. It is about 3x.
+
+**And the ordering is correct.** A one-in-five chance of something
+catastrophic deserves attention before a two-in-three chance of something
+merely serious. That is what an expectation means. Tuning a constant until the
+original assertion passed would have been fitting the model to a guess.
+
+What the failure actually exposed is that **two different questions had been
+run together**:
+
+| Question | Criterion | Why |
+|---|---|---|
+| What do I read first? | maximise expected loss | being wrong costs seconds of a reader's time |
+| What may block a merge? | an evidence threshold | being wrong costs somebody else their afternoon |
+
+Expected loss is symmetric about who pays. Blocking is not - the cost of the
+error lands on a person who did not choose to take the risk. So `blocksMerge()`
+is a separate rule, thresholded on evidence and **explicitly not on severity**:
+a MEDIUM the tool can prove blocks, a CRITICAL it is guessing at does not.
+
+---
+
+## 3. Knapsack: which files to audit
+
+### The problem
+
+A pull request changes fifteen files; the budget pays for nine. The code took
+them in arrival order and stopped when the budget refused - so the deciding
+factor was effectively alphabetical.
+
+### The formulation
+
+This is the **0/1 knapsack problem**:
+
+$$\max \sum_i v_i x_i \quad \text{subject to} \quad \sum_i w_i x_i \le C, \quad x_i \in \{0,1\}$$
+
+where $w_i$ is estimated token cost, $v_i$ is estimated value, $C$ is the
+remaining budget.
+
+**"0/1" is not a detail.** A file cannot be half audited - a model given the
+first 60% will confidently report on code it cannot see the rest of - so the
+fractional relaxation, where greedy is provably optimal, does not apply.
+
+### Why not greedy
+
+Sort by value per token, take from the top. One line, usually fine, and it has
+**no bound on how bad it can be**:
+
+```
+capacity 100
+A   weight   1   value   2      ratio 2.0
+B   weight 100   value 100      ratio 1.0
+```
+
+Greedy takes A, then B no longer fits, and stops at **2 out of an available
+100**. Nothing about the result announces that it went wrong. Scaled up: a
+budget spent on a dozen tiny files while the one that mattered was skipped.
+
+### The algorithm
+
+```
+for each item i:
+  for c from C down to w_i:
+    best[c] = max(best[c], best[c - w_i] + v_i)
+```
+
+**The descending inner loop is the entire correctness argument.** Iterating
+upward lets `best[c - w_i]` already include item *i*, so the same item can be
+taken twice - which silently solves the *unbounded* knapsack, a different
+problem with a wrong answer. It is a one-character difference and it does not
+throw.
+
+$O(nC)$ time, $O(C)$ space. With costs quantised (rounded **up**, so a plan
+never claims something fits when it does not) $C$ stays small and this runs in
+microseconds on tens of files.
+
+### How optimality is established
+
+Not by asserting answers for hand-picked inputs, which only proves the code
+agrees with whoever wrote the test. Instead: **300 randomised cases compared
+against brute force over every subset**. Brute force is obviously correct and
+obviously too slow - exactly what a reference implementation should be. That
+is also what would catch the ascending-loop bug.
+
+The greedy version is kept in the codebase, exported, purely so a test can
+demonstrate it collapsing on the case above. A claim that one algorithm beats
+another is worth more when the loser is present and losing.
+
+### The honest limitation
+
+The algorithm is exact given its inputs. **The value estimate is a
+heuristic**, and it is the weak part.
+
+Knowing the true value of auditing a file requires auditing it - the thing
+being rationed. So value comes from what is free to know first: findings the
+deterministic detectors already produced, file size sub-linearly (a file twice
+as long holds more boilerplate, not twice the bugs), a discount for vendored
+and generated code that nobody will fix, and a premium for paths where
+security decisions concentrate.
+
+No amount of exactness in the optimiser improves that estimate. Saying so is
+better than presenting the whole answer as rigorous because part of it is.
+
+---
+
+## What a reviewer might ask
+
+**"Why Wilson and not a bootstrap or a Bayesian credible interval?"**
+A bootstrap resamples the observed data, and with 7 observations all correct
+every resample is also all correct, so it reports zero width - the same
+failure as Wald. A Jeffreys credible interval is a reasonable alternative and
+gives a similar answer here; Wilson was chosen because it is frequentist,
+matches how precision and recall are conventionally reported, and needs no
+prior to defend. `smoothedRate()` does use a Jeffreys posterior mean, for the
+separate job of a point estimate that behaves at $n=0$.
+
+**"Isn't the impact scale arbitrary?"**
+The base of 4 is a judgement and is labelled as one in the code. What is not
+arbitrary is that the scale is *geometric*: any linear scale lets a handful of
+minor findings outweigh a catastrophic one, which is the wrong answer for any
+base.
+
+**"Your P(real) for the model detector is a made-up constant."**
+It is 0.35, deliberately below a coin flip, and it applies only because the
+model has not been measured yet - that needs a `--model` run against a
+provider. The constant is pessimistic on purpose so that the way to raise it
+is to measure, not to edit it.
+
+**"Does the knapsack actually change anything in practice?"**
+On a pull request small enough that everything fits, no - and that is most of
+them. It matters when the budget is tight, which is exactly when a bad choice
+is expensive. A test demonstrates the case: a 400 KB vendored bundle and a
+1.6 KB auth config with a confirmed finding, budget for one. Arrival order
+takes the bundle.

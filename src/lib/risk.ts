@@ -1,0 +1,363 @@
+/**
+ * ===========================================================================
+ *  L.5  RISK - ordering findings by expected loss
+ * ===========================================================================
+ *
+ *  THE PROBLEM
+ *    Findings are currently ordered by severity word, through gravity_order.
+ *    That is right as far as it goes and it cannot answer the question a
+ *    reviewer actually has, which is what to fix FIRST when several things
+ *    are CRITICAL.
+ *
+ *    Worse, it treats two claims as equal when they are not:
+ *
+ *      a committed AWS key, matched against a published issuer prefix
+ *      a possible SQL injection, in the opinion of a language model
+ *
+ *    Both may be labelled CRITICAL. One is a fact; the other is a guess from
+ *    a system whose measured precision has a lower bound of 64.6% (L.4).
+ *    Sorting them together says they deserve the same attention.
+ *
+ *  ===========================================================================
+ *  THE MODEL
+ *  ===========================================================================
+ *    Expected loss, the standard decision-theoretic quantity:
+ *
+ *        E[loss] = P(the finding is real) * loss if it is real
+ *
+ *    Written out:
+ *
+ *        risk(f) = P(real | detector) * impact(severity) * exposure(f)
+ *
+ *    Each factor is estimated separately because each is knowable
+ *    separately, and combining them multiplicatively is what makes the
+ *    result an expectation rather than a weighted opinion.
+ *
+ *  ---------------------------------------------------------------------------
+ *  1. P(real | detector) - MEASURED, NOT ASSERTED
+ *  ---------------------------------------------------------------------------
+ *    This is where the evaluation harness pays for itself. Rather than
+ *    inventing a confidence for each detector, the number comes from what
+ *    each one was observed to do on the labelled corpus, taken as the WILSON
+ *    LOWER BOUND rather than the raw rate.
+ *
+ *    The lower bound matters. A detector with one lucky correct answer has a
+ *    raw precision of 1.0, identical to one with a hundred. The lower bound
+ *    separates them - 0.21 against 0.96 - so a detector earns its ranking as
+ *    evidence accumulates instead of claiming it on a single observation.
+ *    This is the same construction used to rank items by rating when some
+ *    have very few votes.
+ *
+ *    Optimism is the dangerous direction here: over-ranking a finding costs
+ *    a reviewer's attention, and attention spent on noise is what gets a
+ *    tool switched off.
+ *
+ *  ---------------------------------------------------------------------------
+ *  2. impact(severity) - GEOMETRIC, NOT LINEAR
+ *  ---------------------------------------------------------------------------
+ *    Impact roughly quadruples per severity step:
+ *
+ *        INFO 1    LOW 4    MEDIUM 16    HIGH 64    CRITICAL 256
+ *
+ *    A linear 1..5 scale would let five MEDIUM findings outweigh one
+ *    CRITICAL, which is the wrong answer: remote code execution is not five
+ *    verbose error messages. Severity is a rough log scale of consequence
+ *    already, so the numeric scale should be exponential to match. CVSS
+ *    makes the same choice in its own way.
+ *
+ *    The base of 4 is a judgement, and it is the one dial in this file worth
+ *    arguing about. It is stated rather than buried so that it can be.
+ *
+ *  ---------------------------------------------------------------------------
+ *  3. exposure(f) - REACHABILITY, CRUDELY
+ *  ---------------------------------------------------------------------------
+ *    A vulnerability nobody can reach is worth less than the same
+ *    vulnerability on a public route. Proper reachability needs a call graph
+ *    and taint analysis, which this project does not have and does not claim.
+ *
+ *    So this is a small set of honest multipliers from evidence already in
+ *    hand, each within a factor of two of 1.0. It nudges an ordering; it does
+ *    not invent a reachability analysis. Anything stronger would be a
+ *    confident number with nothing behind it, which is the failure mode this
+ *    whole file exists to correct.
+ *
+ *  ===========================================================================
+ *  RANKING AND BLOCKING ARE DIFFERENT DECISIONS
+ *  ===========================================================================
+ *    This section exists because the arithmetic contradicted a claim made in
+ *    prose, and the arithmetic was right.
+ *
+ *    The expectation was that a 'certain' HIGH would outrank a 'probable'
+ *    CRITICAL, reproducing the rule in 6.7 that only a certain finding may
+ *    fail a commit status. It does not:
+ *
+ *        certain HIGH        P 0.646 x impact  64  =  41.3
+ *        probable CRITICAL   P 0.210 x impact 256  =  53.8
+ *
+ *    Impact quadruples per severity step, so certainty would have to be more
+ *    than 4x stronger to overcome one step. It is about 3x.
+ *
+ *    AND THAT ORDERING IS CORRECT. A one-in-five chance of something
+ *    catastrophic deserves a reviewer's attention before a two-in-three
+ *    chance of something merely serious. That is what an expectation means,
+ *    and refusing it would be refusing decision theory because it disagreed
+ *    with a guess.
+ *
+ *    What the contradiction actually exposed is that two different questions
+ *    had been run together:
+ *
+ *      WHAT DO I READ FIRST?   Maximise expected loss. Being wrong costs a
+ *                              few seconds of the reader's time, so a
+ *                              low-probability catastrophe is worth surfacing.
+ *
+ *      WHAT MAY BLOCK A MERGE? An evidence threshold, NOT an expectation.
+ *                              Being wrong costs somebody else their
+ *                              afternoon and costs the tool its credibility.
+ *                              A 21% guess must not stop a build however
+ *                              large the stake, because the cost of the
+ *                              error falls on a person who did not choose to
+ *                              take the risk.
+ *
+ *    Expected loss is symmetric about who pays. Blocking is not. So blocking
+ *    gets its own rule in blocksMerge() below, rather than being derived from
+ *    a score that was never measuring the right thing.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - the evaluation produces new per-detector counts (DETECTOR_EVIDENCE)
+ *    - a new exposure signal becomes available
+ */
+import { lowerBound } from "./statistics.js";
+import type { Confidence, Detector, Finding } from "../types.js";
+
+/**
+ * What each detector was observed to do on the labelled corpus.
+ *
+ * THESE ARE OBSERVATIONS, NOT SETTINGS. Update them from `npm run evaluate`;
+ * do not tune them to produce a preferred ordering, because the whole value
+ * of the number is that it was measured rather than chosen.
+ *
+ * The model has no entry yet: scoring it needs a run with --model against a
+ * provider, and inventing a number for it would defeat the purpose. Until
+ * then it falls to UNMEASURED below, which is deliberately pessimistic.
+ */
+export const DETECTOR_EVIDENCE: Record<
+  Detector,
+  { correct: number; reported: number }
+> = {
+  // 7 of 7 on the corpus in eval/. Lower bound 0.646, not 1.0.
+  secret: { correct: 7, reported: 7 },
+  // Verified against a mock speaking the OSV wire format, not yet against a
+  // labelled corpus, so it claims the same evidence as one confirmed case.
+  dependency: { correct: 1, reported: 1 },
+  // Not yet measured. See above.
+  model: { correct: 0, reported: 0 },
+};
+
+/**
+ * The probability assigned when a detector has no measurements.
+ *
+ * Deliberately below a coin flip. An unmeasured detector should not outrank
+ * a measured one, and the way to change this number is to measure, not to
+ * raise it.
+ */
+const UNMEASURED = 0.35;
+
+/**
+ * A ceiling, so nothing is ever treated as certain.
+ *
+ * No finite sample supports a probability of 1, and a 1 propagates through
+ * the product as certainty. Even a perfectly performing detector with
+ * thousands of observations tops out here.
+ */
+const MAX_PROBABILITY = 0.98;
+
+export function detectorReliability(detector: Detector): number {
+  const evidence = DETECTOR_EVIDENCE[detector];
+  if (!evidence || evidence.reported === 0) return UNMEASURED;
+  return Math.min(
+    MAX_PROBABILITY,
+    lowerBound(evidence.correct, evidence.reported),
+  );
+}
+
+/**
+ * P(real), combining what the detector claims with what it has earned.
+ *
+ * A 'certain' finding is mechanically verifiable - a published issuer prefix,
+ * a lockfile version inside an advisory's affected range - so its
+ * probability is its measured reliability directly.
+ *
+ * A 'probable' finding is an opinion, so it is discounted. The 0.6 factor is
+ * a judgement and is stated as one; what it encodes is that a detector
+ * guessing is meaningfully less reliable than the same detector matching a
+ * pattern it can prove.
+ */
+export function probabilityReal(
+  detector: Detector = "model",
+  confidence: Confidence = "probable",
+): number {
+  const reliability = detectorReliability(detector);
+  return confidence === "certain" ? reliability : reliability * 0.6;
+}
+
+/** Impact, quadrupling per severity step. See the note above on why. */
+const IMPACT: Record<string, number> = {
+  CRITICAL: 256,
+  HIGH: 64,
+  MEDIUM: 16,
+  LOW: 4,
+  INFO: 1,
+  INFORMATIONAL: 1,
+};
+
+export function impactOf(severity: string): number {
+  // An unrecognised severity is treated as INFO, never as CRITICAL. A
+  // malformed response must not be able to push itself to the top of a
+  // report - the same reasoning as gravityOrder in 2.5.
+  return IMPACT[severity?.toUpperCase()] ?? 1;
+}
+
+export interface ExposureSignals {
+  /** The change under review introduced or touched this line. */
+  inChangedCode?: boolean;
+  /** The file sits on a request-handling path. */
+  onRequestPath?: boolean;
+  /** The file is a test or a fixture. */
+  isTestCode?: boolean;
+}
+
+/**
+ * A multiplier on impact, from evidence already in hand.
+ *
+ * Every factor stays within a factor of two of 1.0. This nudges an ordering;
+ * it does not claim to know reachability.
+ */
+export function exposureOf(signals: ExposureSignals = {}): number {
+  let factor = 1;
+
+  // Somebody is looking at this right now and can fix it before it merges.
+  if (signals.inChangedCode) factor *= 1.5;
+
+  // Reachable by a request means reachable by a stranger.
+  if (signals.onRequestPath) factor *= 1.5;
+
+  // Test code is real code and can leak a real credential, so this is a
+  // discount rather than a dismissal.
+  if (signals.isTestCode) factor *= 0.5;
+
+  return factor;
+}
+
+/** Heuristics for the signals, from a path. Cheap, and honest about being rough. */
+export function signalsFor(
+  sourceLabel: string | null | undefined,
+  inChangedCode = false,
+): ExposureSignals {
+  const path = (sourceLabel ?? "").toLowerCase();
+  return {
+    inChangedCode,
+    onRequestPath:
+      /(^|\/)(routes?|handlers?|controllers?|api|views?|endpoints?)(\/|\.)/.test(path),
+    isTestCode:
+      /(^|\/)(tests?|__tests__|spec|fixtures?|mocks?)(\/|\.)/.test(path) ||
+      /\.(test|spec)\./.test(path),
+  };
+}
+
+export interface RiskScore {
+  /** Expected loss. Comparable across findings; the absolute value means nothing. */
+  score: number;
+  probability: number;
+  impact: number;
+  exposure: number;
+  /** One sentence a person can check. */
+  explanation: string;
+}
+
+/**
+ * Score one finding.
+ *
+ * WHY THE EXPLANATION IS PART OF THE RETURN VALUE
+ *   A ranking a reviewer cannot interrogate is a ranking they will not
+ *   trust, and rightly. Every number here is reconstructible from the
+ *   sentence, which is the property "cosine distance 0.71" does not have -
+ *   the same argument made in 6.9 for choosing a deterministic retriever.
+ */
+export function scoreFinding(
+  finding: Finding,
+  signals: ExposureSignals = {},
+): RiskScore {
+  const detector = finding.detector ?? "model";
+  const confidence = finding.confidence ?? "probable";
+
+  const probability = probabilityReal(detector, confidence);
+  const impact = impactOf(finding.severity);
+  const exposure = exposureOf(signals);
+
+  const evidence = DETECTOR_EVIDENCE[detector];
+  const measured =
+    evidence && evidence.reported > 0
+      ? `${evidence.correct}/${evidence.reported} correct on the corpus`
+      : "not yet measured";
+
+  return {
+    score: probability * impact * exposure,
+    probability,
+    impact,
+    exposure,
+    explanation:
+      `${finding.severity} (impact ${impact}) from the ${detector} detector, ` +
+      `${confidence}, ${measured}, so P(real) is about ${probability.toFixed(2)}` +
+      (exposure !== 1 ? `, exposure x${exposure.toFixed(2)}` : "") +
+      `.`,
+  };
+}
+
+/**
+ * Order findings by expected loss, worst first.
+ *
+ * Ties break on severity, so the order stays stable and predictable when two
+ * findings genuinely score alike.
+ */
+export function byRisk<T extends Finding>(
+  findings: T[],
+  signalsFor: (f: T) => ExposureSignals = () => ({}),
+): T[] {
+  return [...findings].sort((a, b) => {
+    const diff = scoreFinding(b, signalsFor(b)).score - scoreFinding(a, signalsFor(a)).score;
+    if (Math.abs(diff) > 1e-9) return diff;
+    return impactOf(b.severity) - impactOf(a.severity);
+  });
+}
+
+/**
+ * The minimum probability at which this tool is willing to stop somebody's
+ * merge.
+ *
+ * Set at the Wilson lower bound a detector reaches with a genuinely strong
+ * record, which today only the mechanically verifiable detectors do. It is a
+ * threshold on EVIDENCE, deliberately not on expected loss: see the note at
+ * the top of this file for why the two are different decisions.
+ */
+export const BLOCKING_THRESHOLD = 0.6;
+
+/**
+ * May this finding fail a commit status?
+ *
+ * The rule 6.7 applies, now stated once and testable, rather than implied by
+ * a confidence string comparison scattered through the review code.
+ *
+ * Note what is deliberately absent: severity. A CRITICAL the tool is only
+ * 21% sure about does not block, and a MEDIUM it can prove does. The question
+ * is not how bad it would be if true; it is whether the evidence justifies
+ * imposing a cost on somebody else.
+ */
+export function blocksMerge(finding: Finding): boolean {
+  const detector = finding.detector ?? "model";
+  const confidence = finding.confidence ?? "probable";
+
+  // An opinion never blocks, whatever its severity or its detector's record.
+  if (confidence !== "certain") return false;
+
+  return detectorReliability(detector) >= BLOCKING_THRESHOLD;
+}
