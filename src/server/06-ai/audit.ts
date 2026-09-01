@@ -276,7 +276,25 @@ async function qwenToolCall(
 
   let report;
   try {
-    report = JSON.parse(call.function.arguments);
+    // parseJsonReport, NOT JSON.parse, AND THIS COSTS REAL MONEY.
+    //
+    //   The JSON-mode fallback below has always parsed tolerantly: it strips
+    //   a code fence, ignores prose around the object, and takes the
+    //   outermost {...}. This path used bare JSON.parse. Same content, two
+    //   parsers, one of them strict for no reason.
+    //
+    //   So whenever qwen-plus wrapped its tool arguments in a fence or added
+    //   a sentence, the tool call "failed" and the fallback then parsed the
+    //   very same text successfully. On a real 100-file evaluation that
+    //   fired on roughly every other file, and every fallback is a SECOND
+    //   BILLED CALL - about 1.5x the cost of the run, for nothing.
+    //
+    //   Some gateways also hand back `arguments` already decoded rather than
+    //   as a string, which JSON.parse turns into "[object Object]".
+    const args: unknown = call.function.arguments;
+    report =
+      typeof args === "string" ? parseJsonReport(args) : (args as unknown);
+    if (!report || typeof report !== "object") throw new Error("not an object");
   } catch {
     // shapeError, NOT a plain Error, and the difference is the whole audit.
     //

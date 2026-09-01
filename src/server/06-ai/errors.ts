@@ -133,8 +133,31 @@ export function classifyAuditError(
   if (
     (status && status >= 400 && status < 500) ||
     /schema|tool|function|parameter/i.test(detail)
-  )
-    return say("request", "The provider rejected the shape of the audit request.");
+  ) {
+    // OURS OR THEIRS? THE MESSAGE MUST NOT GUESS.
+    //   shapeError() is raised by our own parser, with status 400, when the
+    //   provider answered but not in a usable shape. classifyAuditError then
+    //   wrapped our own wording in `(provider said: "...")` - so a real run
+    //   printed `provider said: "Model returned a malformed report."`, which
+    //   the provider never said.
+    //
+    //   That is worse than terse. It sends whoever is debugging to the
+    //   provider's dashboard looking for an error that is not there, when
+    //   the fault is in this repository.
+    if (/^Model returned /.test(detail))
+      return {
+        kind: "request",
+        message: `Sentinel could not read the response: ${detail}`,
+      };
 
+    return say("request", "The provider rejected the shape of the audit request.");
+  }
+
+  // THE BRACES ABOVE ARE LEAD-BEARING, and adding the check without them was
+  // a real bug caught by the two tests below. The outer `if` had no braces,
+  // so the nested `if` became its only statement and this line became
+  // unreachable - every unclassified error would have been reported as
+  // 'request', which is the one kind that is RETRIED. A network failure or a
+  // bad key would have been asked a second time and billed twice.
   return say("unknown", "The audit call failed.");
 }

@@ -48,8 +48,33 @@ let provider: Server;
 let toolCalls = 0;
 let jsonCalls = 0;
 
-/** Set by each test to decide what the forced tool call returns. */
-let brokenArguments = true;
+/**
+ * What the forced tool call returns. Each is a real shape a gateway has been
+ * seen to produce, not an invented one.
+ */
+type Mode = "fenced" | "prose" | "object" | "truncated" | "clean";
+let mode: Mode = "truncated";
+
+function argumentsFor(): unknown {
+  const json = JSON.stringify(REPORT);
+  switch (mode) {
+    // The two that were costing a second billed call each: the fallback
+    // parsed both of these happily, the tool path did not.
+    case "fenced":
+      return "```json\n" + json + "\n```";
+    case "prose":
+      return `Here is the audit:\n${json}\nLet me know if you need more.`;
+    // Some gateways hand back arguments already decoded.
+    case "object":
+      return REPORT;
+    // Genuinely unrecoverable: starts valid, stops.
+    case "truncated":
+      return json.slice(0, 40);
+    case "clean":
+    default:
+      return json;
+  }
+}
 
 beforeAll(async () => {
   const mock = express();
@@ -87,13 +112,10 @@ beforeAll(async () => {
                 type: "function",
                 function: {
                   name: "report_audit",
-                  // TRUNCATED JSON, which is what a provider actually returns
-                  // when it goes wrong: a string that starts out valid and
-                  // stops. Not a random token, because that would be a shape
-                  // the parser might reject for some other reason.
-                  arguments: brokenArguments
-                    ? JSON.stringify(REPORT).slice(0, 40)
-                    : JSON.stringify(REPORT),
+                  // The shape under test. Each mode is one a gateway has
+                  // actually been seen to produce, rather than a random
+                  // token that would fail for some unrelated reason.
+                  arguments: argumentsFor(),
                 },
               },
             ],
@@ -126,7 +148,7 @@ describe("6.5 unparseable tool arguments are recovered, not fatal", () => {
   it("retries in JSON mode and returns a usable report", async () => {
     toolCalls = 0;
     jsonCalls = 0;
-    brokenArguments = true;
+    mode = "truncated";
 
     const { runAudit } = await import("../06-ai/audit.js");
     const outcome = await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
@@ -143,12 +165,39 @@ describe("6.5 unparseable tool arguments are recovered, not fatal", () => {
     expect(outcome.path).toBe("json");
   });
 
+  it.each(["fenced", "prose", "object"] as const)(
+    "parses %s arguments on the first call, with no second call",
+    async (shape) => {
+      // THE EXPENSIVE BUG.
+      //   The JSON-mode fallback has always stripped a fence, ignored
+      //   surrounding prose, and taken the outermost object. The tool path
+      //   used bare JSON.parse, so the SAME text failed there and then
+      //   parsed fine on the retry.
+      //
+      //   On a real 100-file run that fired on roughly every other file, and
+      //   each fallback is a second billed call. Asserting jsonCalls === 0 is
+      //   asserting the run costs what it should.
+      toolCalls = 0;
+      jsonCalls = 0;
+      mode = shape;
+
+      const { runAudit } = await import("../06-ai/audit.js");
+      const outcome = await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+
+      const report = outcome.report as { findings?: unknown[] };
+      expect(report.findings).toHaveLength(1);
+      expect(toolCalls).toBe(1);
+      expect(jsonCalls).toBe(0);
+      expect(outcome.path).toBe("tool");
+    },
+  );
+
   it("does not use the fallback when the tool call is fine", async () => {
     // The fix must not turn the fallback into the normal route. A silent
     // extra call per audit would double the cost of every run.
     toolCalls = 0;
     jsonCalls = 0;
-    brokenArguments = false;
+    mode = "clean";
 
     const { runAudit } = await import("../06-ai/audit.js");
     const outcome = await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
