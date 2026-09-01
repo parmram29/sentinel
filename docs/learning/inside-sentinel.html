@@ -441,6 +441,7 @@ td.num  { font-variant-numeric: tabular-nums; text-align: right; }
       <li><a href="#rules">Telling the model when to stay quiet</a></li>
       <li><a href="#review">Reviewing a pull request</a></li>
       <li><a href="#maths">The maths, and where it disagreed</a></li>
+      <li><a href="#spend">Asking before it spends</a></li>
       <li><a href="#bugs">Bugs worth keeping</a></li>
       <li><a href="#defend">Defending it out loud</a></li>
       <li><a href="#left">What is left</a></li>
@@ -1704,6 +1705,78 @@ probable CRITICAL   P 0.210 x impact 256  =  <span class="n">53.8</span></pre>
     </section>
 
     <!-- ================================================================== -->
+    <section id="spend">
+      <p class="eyebrow">Restraint</p>
+      <h2 class="head">Asking before it spends</h2>
+
+      <p class="lead">
+        The monthly ceiling protects every path to the provider except one,
+        and the exception is deliberate. Understanding why it is an exception
+        is more interesting than the guard itself.
+      </p>
+
+      <p>
+        <code>runAudit</code> does not take a budget hold. Taking one is the
+        caller's job, and the audit route and the queue worker both do it. The
+        evaluation harness calls <code>runAudit</code> directly and does not,
+        because an evaluation refused halfway through would produce a
+        <strong>partial score</strong> - precision measured over the first nine
+        files it happened to reach. A partial score reported as a whole one is
+        worse than no score at all.
+      </p>
+
+      <p>
+        The same reasoning does <em>not</em> apply to the webhook, which used
+        to skip the budget too. There it was a genuine defect, and it was
+        fixed by enqueuing. The distinction is who chose: nobody chooses to
+        trigger a webhook, whereas somebody types
+        <code>npm run evaluate -- --model</code>.
+      </p>
+
+      <p>
+        So the protection here is <strong>informed consent rather than a
+        cap</strong>, because the failure mode being guarded against is a
+        surprise bill, not an unbounded one. The run prints the model and the
+        worst case and asks. Below 25 cents it does not bother, since a
+        question nobody needs to answer trains people to stop reading it.
+      </p>
+
+      <div class="code">
+        <div class="cap">what the preflight prints</div>
+<pre>model      <span class="s">qwen-plus</span>
+cost       up to <span class="n">$0.4807</span> for 25 files
+           (worst case: every audit uses the full 16,000 output tokens)
+
+Continue? [y/N]</pre>
+      </div>
+
+      <p>
+        The numbers are the argument for building it. On the configured model
+        the corpus costs <strong>48 cents</strong>. With
+        <code>AUDIT_MODEL</code> mistyped to point at a frontier model, the
+        same command costs <strong>over ten dollars</strong> - the entire
+        monthly budget, spent in one keystroke, on a run whose only output is
+        a number. The guard exists to make that visible before the money is
+        gone rather than after.
+      </p>
+
+      <div class="note">
+        <span class="tag">The part worth explaining</span>
+        <p>
+          It <em>refuses</em> rather than prompts when standard input is not a
+          terminal. Prompting there waits for an answer that will never
+          arrive, so the script hangs instead of failing - and in continuous
+          integration a hung job holds a runner until somebody notices, which
+          is worse than an immediate refusal.
+        </p>
+        <p>
+          This was not reasoned out in advance. It was found by running the
+          command with stdin closed and watching it sit there.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
     <section id="bugs">
       <p class="eyebrow">Evidence</p>
       <h2 class="head">Bugs worth keeping in your pocket</h2>
@@ -1823,6 +1896,17 @@ probable CRITICAL   P 0.210 x impact 256  =  <span class="n">53.8</span></pre>
         credential that happens to be shaped like a link.
         <strong>Lesson:</strong> the value of measuring is not the score, it
         is the two defects the score made visible.
+      </p>
+
+      <h3>10. A prompt with nobody there to answer it</h3>
+      <p>
+        The cost preflight asked <code>Continue? [y/N]</code> and waited. Run
+        with standard input closed, it waited for ever - not an error, not a
+        failure, just a process sitting still. In continuous integration that
+        holds a runner until a person notices something is wrong.
+        <strong>Lesson:</strong> a program that asks a question must first
+        establish that somebody can hear it, and hanging is a worse failure
+        than refusing because nothing announces it.
       </p>
 
       <div class="note">
@@ -2042,18 +2126,43 @@ probable CRITICAL   P 0.210 x impact 256  =  <span class="n">53.8</span></pre>
       </p>
 
       <p>
-        The current state: 539 tests, 19 migrations, <code>tsc</code> and
-        <code>vite build</code> both clean, deployable with three commands,
-        everything on <code>claude/sentinel-config-check-cc839w</code>.
+        The current state, all of it verified by running it rather than
+        asserted: <strong>79 commits, 15,926 lines of source, 539 tests across
+        27 files passing against a real PostgreSQL 16</strong>, 19 migrations,
+        <code>tsc</code> and <code>vite build</code> both clean, deployable
+        with three commands, everything on
+        <code>claude/sentinel-config-check-cc839w</code>.
       </p>
 
+      <h3>The three gaps, stated plainly</h3>
+
       <p>
-        One measurement remains outstanding and it needs a provider key:
+        <strong>1. The model has never been measured.</strong> It is the one
+        detector with a placeholder instead of a number, and closing that
+        needs a provider key:
         <code>npm run evaluate -- --model</code> against
         <code>--no-rules</code>, to show whether the rule pack actually moves
         precision. The switch exists so the claim can be tested rather than
         assumed. If it does not move, the pack is costing tokens for nothing
-        and should be cut.
+        and should be cut. Until then <code>DETECTOR_EVIDENCE</code> carries
+        0.35 for the model, deliberately below a coin flip, so that the way to
+        raise it is to measure rather than to edit it.
+      </p>
+
+      <p>
+        <strong>2. Multi-tenancy is not built</strong>, for the reason above.
+      </p>
+
+      <p>
+        <strong>3. Twenty-five labelled cases is a small corpus</strong>, and
+        this is the honest one. The Wilson interval is wide <em>because</em>
+        of it: even a flawless model run could only earn a lower bound near
+        65%, since the evidence cannot support a stronger claim no matter what
+        performs how well. Growing the corpus is the highest-leverage work
+        remaining, it needs no API key, and it improves no detector at all -
+        it improves what the detectors are entitled to say. That distinction
+        is the whole argument of the maths, and acting on it is more
+        convincing than restating it.
       </p>
     </section>
 
