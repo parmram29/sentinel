@@ -8,6 +8,7 @@
  *    npm run evaluate -- --model   also run the language model (costs money)
  *    npm run evaluate -- --verbose list every miss and every false positive
  *    npm run evaluate -- --model --no-rules   the same, with the rule pack off
+ *    npm run evaluate -- --model --yes        skip the cost confirmation
  *
  *  WHY THE DEFAULT EXCLUDES THE MODEL
  *    Three reasons, and they are all about what a number is worth.
@@ -57,6 +58,78 @@ const VERBOSE = process.argv.includes("--verbose");
 //   nothing and should be cut rather than kept out of sentiment.
 if (process.argv.includes("--no-rules")) process.env.RULEPACK = "false";
 
+const ASSUME_YES = process.argv.includes("--yes");
+
+/**
+ * WHY THIS RUN IS NOT COVERED BY THE MONTHLY CEILING.
+ *
+ *   The evaluation calls runAudit directly, and runAudit does not take a
+ *   budget hold - that is the caller's job. The audit route and the queue
+ *   worker do it; this script does not, and deliberately so: an evaluation
+ *   refused halfway through because the ceiling ran out would produce a
+ *   PARTIAL score, and a partial score reported as a whole one is worse than
+ *   no score. Precision measured over the first nine files it happened to
+ *   reach is not precision.
+ *
+ *   The same reasoning does NOT apply to the webhook, which used to skip the
+ *   budget too and where it was a genuine defect: nobody chooses to trigger a
+ *   webhook, whereas somebody types this command.
+ *
+ *   So instead of a hold, this shows the estimated cost and asks. The
+ *   protection is informed consent rather than a cap, because the failure
+ *   mode being guarded against here is a surprise bill, not an unbounded one.
+ */
+async function confirmSpend(cases: Case[]): Promise<boolean> {
+  const { estimateCost } = await import("../src/lib/estimate.js");
+  const { MAX_TOKENS } = await import("../src/server/01-config/limits.js");
+  const { OPERATOR_MODEL, rateFor } = await import("../src/server/01-config/models.js");
+
+  const rate = rateFor(OPERATOR_MODEL);
+  const worstCase = cases.reduce(
+    (sum, c) => sum + estimateCost(c.source.length, MAX_TOKENS, rate),
+    0,
+  );
+
+  console.log(`  model      ${OPERATOR_MODEL}`);
+  console.log(
+    `  cost       up to $${worstCase.toFixed(4)} for ${cases.length} files`,
+  );
+  console.log(
+    `             (worst case: every audit uses the full ${MAX_TOKENS.toLocaleString()} output tokens)`,
+  );
+  console.log();
+
+  if (ASSUME_YES) return true;
+
+  // A ceiling that would be embarrassing to hit by accident. Below it the
+  // question is noise; above it, a typo in AUDIT_MODEL could be expensive.
+  if (worstCase < 0.25) return true;
+
+  // NO TTY MEANS NOBODY IS THERE TO ANSWER.
+  //   Prompting anyway waits for input that will never arrive, so the script
+  //   hangs rather than failing - which in CI is worse than refusing,
+  //   because a hung job holds a runner until somebody notices. Caught by
+  //   running it with stdin closed.
+  if (!process.stdin.isTTY) {
+    console.log(
+      `  Refusing: this would spend money and there is no terminal to confirm at.\n` +
+        `  Pass --yes if you meant it.`,
+    );
+    return false;
+  }
+
+  process.stdout.write(`  Continue? [y/N] `);
+  const answer = await new Promise<string>((resolve) => {
+    process.stdin.resume();
+    process.stdin.once("data", (d) => {
+      process.stdin.pause();
+      resolve(d.toString().trim().toLowerCase());
+    });
+  });
+
+  return answer === "y" || answer === "yes";
+}
+
 /** Detect everything that needs no provider. */
 function deterministic(kase: Case): Finding[] {
   return scanForSecrets(kase.source, { sourceLabel: kase.name });
@@ -105,6 +178,11 @@ async function main() {
   if (!WITH_MODEL)
     console.log(`             (model excluded; pass --model to include it)`);
   console.log();
+
+  if (WITH_MODEL && !(await confirmSpend(scored))) {
+    console.log("  Cancelled. Nothing was spent.\n");
+    return;
+  }
 
   const judgements: Judgement[] = [];
 
