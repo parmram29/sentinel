@@ -117,12 +117,24 @@ cd /opt/sentinel
 
 ```bash
 cp deploy/env.example .env
-openssl rand -base64 32          # copy this for POSTGRES_PASSWORD
+openssl rand -hex 32             # copy this for POSTGRES_PASSWORD
 nano .env
 ```
 
 Fill in at minimum `SENTINEL_DOMAIN`, `ACME_EMAIL`, `POSTGRES_PASSWORD`, the
 API key for your provider, and `ALLOWED_OPERATORS`.
+
+**Hex, not base64, for the password.** Compose pastes it straight into
+`postgres://user:PASSWORD@db:5432/sentinel` with no encoding, so a `/`, `@`
+or `#` breaks the URL and the app cannot reach its own database. Base64
+carries a `/` about half the time. Hex cannot.
+
+**`ALLOWED_OPERATORS` is the one that fails quietly.** Compose refuses to
+start without `SENTINEL_DOMAIN`, `ACME_EMAIL` or `POSTGRES_PASSWORD`, so you
+cannot forget those. Nothing refuses to start on an empty
+`ALLOWED_OPERATORS` - the stack comes up, the site serves, and every login is
+denied, because an empty allowlist denies everyone by design. The startup
+banner warns; read it.
 
 `.env` is gitignored and excluded from the Docker build context. Nothing in
 it is ever committed and nothing in it reaches an image layer. Generate the
