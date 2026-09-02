@@ -267,6 +267,33 @@ existing clients are the template.
 
 ## Switching to DeepSeek (or anything else on Alibaba Model Studio)
 
+### First: is it actually available on your account?
+
+```bash
+npm run models -- --grep deepseek
+```
+
+This asks the provider what your key may call. It costs nothing - listing
+models is not an inference call - and it beats reading a console, because it
+answers for the account and key the app will actually use.
+
+```
+  ! deepseek-v3    $    5 in  $   25 out   NOT PRICED - charged at the fallback rate
+  ! deepseek-r1    $    5 in  $   25 out   NOT PRICED - charged at the fallback rate
+```
+
+If nothing comes back, the model is not activated yet. In Model Studio that
+is done from the model catalogue in the console: find the DeepSeek models and
+activate or subscribe to them for your workspace, in the same region your
+`QWEN_BASE_URL` points at. Region matters - a model activated in Singapore is
+not available on the US endpoint. Re-run the command until the name appears;
+that is the only confirmation worth having.
+
+The `!` and the fallback rate are the second half of the answer, and the half
+that costs money. See below.
+
+### Then: the switch itself
+
 Model Studio serves DeepSeek from the same endpoint, with the same key, as
 Qwen. So the switch is one line:
 
