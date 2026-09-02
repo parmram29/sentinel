@@ -96,10 +96,48 @@ ok(`PUBLIC_DEMO           ${publicDemo ? "on" : "off (login required)"}`);
 head("Model settings");
 
 /** Values as written in .env, so shell overrides can be spotted. */
+/**
+ * A key set twice in .env, with the LAST one winning.
+ *
+ * WHY THIS IS WORTH ITS OWN CHECK.
+ *   dotenv parses top to bottom into an object, so a later assignment
+ *   silently replaces an earlier one. Nothing warns. That turns an ordinary
+ *   editing mistake - pasting a setting into a new section while the
+ *   original is still further down - into a configuration that is quietly
+ *   not what anybody wrote.
+ *
+ *   Seen for real: AUDIT_MODEL and PUBLIC_MODEL were both set to DeepSeek
+ *   models, and PUBLIC_MODEL= appeared blank again in a later section. The
+ *   blank won, PUBLIC_MODEL fell back to the AI_PROVIDER default, and the
+ *   demo served a different vendor from the audits with nothing anywhere
+ *   saying so.
+ *
+ *   The blank case is the nastiest, because the value that wins is not even
+ *   visible in the file - it comes from a default in the code.
+ */
+function duplicateKeys(text: string): Map<string, number[]> {
+  const lines = new Map<string, number[]>();
+  text.split("\n").forEach((line, i) => {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=/);
+    if (!m) return;
+    lines.set(m[1], [...(lines.get(m[1]) ?? []), i + 1]);
+  });
+  return new Map([...lines].filter(([, at]) => at.length > 1));
+}
+
 function readDotEnv(): Record<string, string> {
   const out: Record<string, string> = {};
   try {
     const text = fs.readFileSync(path.join(process.cwd(), ".env"), "utf8");
+
+    for (const [key, at] of duplicateKeys(text)) {
+      bad(
+        `${key} is set ${at.length} times in .env (lines ${at.join(", ")}). ` +
+          `The LAST one wins, so line ${at[at.length - 1]} is the value in ` +
+          `effect. Delete the others.`,
+      );
+    }
+
     for (const line of text.split("\n")) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
       if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
