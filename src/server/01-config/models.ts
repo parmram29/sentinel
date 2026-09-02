@@ -192,6 +192,40 @@ export const PRICING: Record<string, ModelRate> = {
   "qwen-flash-us": { input: 0.05, output: 0.4 },
   "qwen-plus-us": { input: 0.4, output: 1.2 },
   "qwen-max-us": { input: 2.0, output: 6.0 },
+
+  // -------------------------------------------------------------------
+  // DeepSeek, served from the same Model Studio endpoint as Qwen.
+  // -------------------------------------------------------------------
+  // Alibaba Model Studio, International deployment. These are ALIBABA'S
+  // RESALE RATES, not DeepSeek's own API rates - the two differ, and billing
+  // here comes from Alibaba.
+  "deepseek-v4-pro": { input: 0.435, output: 0.87 },
+  "deepseek-v4-flash": { input: 0.14, output: 0.28 },
+
+  // THE DATED SNAPSHOTS ARE PRICED AT DOUBLE, ON PURPOSE.
+  //
+  //   Model Studio moved these to peak/off-peak pricing on 2026-08-17, and
+  //   the peak rate could not be confirmed from a first-party page. Where a
+  //   published peak/off-peak pair was visible for these models elsewhere,
+  //   peak was twice off-peak, so double the base rate is the assumption.
+  //
+  //   IT ERRS HIGH DELIBERATELY. The invariant for this table is that it must
+  //   never UNDER-charge: under-charging spends real money past a ceiling
+  //   that was promised, while over-charging only refuses audits early, which
+  //   is visible and recoverable. Guessing low here would break the one
+  //   promise the budget makes.
+  //
+  //   CONFIRM THESE IN YOUR OWN CONSOLE and correct them. Billing is per
+  //   account and per region, and a rate read off somebody else's page is
+  //   evidence, not proof.
+  "deepseek-v4-pro-0813": { input: 0.87, output: 1.74 },
+  "deepseek-v4-flash-0731": { input: 0.28, output: 0.56 },
+
+  // deepseek-v3.2 IS DELIBERATELY ABSENT. The account can call it, but no
+  // rate for it was confirmed, and an invented number here is worse than no
+  // number: the fallback over-charges visibly and the banner says so, while
+  // a made-up rate is silently wrong in whichever direction it happens to
+  // be. Add it when you have read the figure, not before.
 };
 
 export const FALLBACK_RATE: ModelRate = { input: 5, output: 25 };

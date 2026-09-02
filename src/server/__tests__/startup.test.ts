@@ -328,3 +328,51 @@ describe("1.3 the region suffix belongs to qwen names, not to the provider", () 
     expect(withRegion("qwen-plus")).toBe("qwen-plus");
   });
 });
+
+describe("1.3 the pricing table errs high, never low", () => {
+  it("prices the DeepSeek models the account can reach", async () => {
+    const { PRICING } = await import("../01-config/models.js");
+    expect(PRICING["deepseek-v4-pro"]).toBeDefined();
+    expect(PRICING["deepseek-v4-flash"]).toBeDefined();
+  });
+
+  it("never prices a dated snapshot below its floating name", async () => {
+    // THE INVARIANT, NOT A STYLE RULE.
+    //   The dated snapshots moved to peak/off-peak pricing and the peak rate
+    //   could not be confirmed first-hand, so they are priced at double the
+    //   base. That looks like a mistake to anyone tidying up, and lowering it
+    //   would break the one promise this table makes: it may over-charge, and
+    //   it may never UNDER-charge.
+    //
+    //   Under-charging spends real money past a ceiling somebody was told
+    //   would hold. Over-charging refuses an audit early, which is visible
+    //   and recoverable. Those costs are not symmetric.
+    const { PRICING } = await import("../01-config/models.js");
+    for (const [dated, floating] of [
+      ["deepseek-v4-pro-0813", "deepseek-v4-pro"],
+      ["deepseek-v4-flash-0731", "deepseek-v4-flash"],
+    ] as const) {
+      expect(PRICING[dated].input).toBeGreaterThanOrEqual(PRICING[floating].input);
+      expect(PRICING[dated].output).toBeGreaterThanOrEqual(PRICING[floating].output);
+    }
+  });
+
+  it("leaves an unconfirmed model out rather than inventing a rate", async () => {
+    // deepseek-v3.2 is callable and unpriced on purpose. The fallback
+    // over-charges loudly and the banner names it; a fabricated rate would
+    // be silently wrong in whichever direction it landed.
+    const { PRICING, FALLBACK_RATE, rateFor } = await import("../01-config/models.js");
+    expect("deepseek-v3.2" in PRICING).toBe(false);
+    expect(rateFor("deepseek-v3.2")).toEqual(FALLBACK_RATE);
+  });
+
+  it("keeps the fallback above every tabulated rate", async () => {
+    // The fallback is only safe while it is the most expensive line here. A
+    // cheaper one added above it would make unknown models under-charge.
+    const { PRICING, FALLBACK_RATE } = await import("../01-config/models.js");
+    for (const [name, rate] of Object.entries(PRICING)) {
+      expect(rate.input, `${name} input`).toBeLessThanOrEqual(FALLBACK_RATE.input);
+      expect(rate.output, `${name} output`).toBeLessThanOrEqual(FALLBACK_RATE.output);
+    }
+  });
+});
