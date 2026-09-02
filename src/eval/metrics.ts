@@ -60,6 +60,16 @@ export interface Judgement {
   /** What went wrong, for the report. Empty on a perfect case. */
   missed: Label[];
   spurious: Finding[];
+  /**
+   * The findings that DID match a label.
+   *
+   * The count alone was enough for a score, and throwing the findings away
+   * meant the positive class of a labelled dataset was discarded on every
+   * run. A paid evaluation judges every finding as real or not; that is
+   * exactly the training data a per-finding model needs (L.7), and it was
+   * being computed and dropped.
+   */
+  matched: Finding[];
 }
 
 export interface Metrics {
@@ -122,6 +132,7 @@ export function judge(kase: Case, findings: Finding[]): Judgement {
   }
 
   const spurious = findings.filter((_, i) => !claimed.has(i));
+  const matched = findings.filter((_, i) => claimed.has(i));
 
   return {
     caseName: kase.name,
@@ -130,6 +141,7 @@ export function judge(kase: Case, findings: Finding[]): Judgement {
     falseNegatives: missed.length,
     missed,
     spurious,
+    matched,
   };
 }
 

@@ -10,6 +10,7 @@
  *    npm run evaluate -- --model --no-rules   the same, with the rule pack off
  *    npm run evaluate -- --model --yes        skip the cost confirmation
  *    npm run evaluate -- --model --concurrency 8   more audits in flight
+ *    npm run evaluate -- --model --dump data.jsonl  keep the labelled rows
  *
  *  WHY THE DEFAULT EXCLUDES THE MODEL
  *    Three reasons, and they are all about what a number is worth.
@@ -41,6 +42,7 @@
 import { loadCorpus, type Case } from "../src/eval/corpus.js";
 import { judge, pct, summarise, type Judgement } from "../src/eval/metrics.js";
 import { formatInterval, wilson } from "../src/lib/statistics.js";
+import { extractFeatures, FEATURE_NAMES, toVector } from "../src/lib/features.js";
 import { scanForSecrets } from "../src/server/03-detect/secret.js";
 import { classifyAuditError, type AuditErrorKind } from "../src/server/06-ai/errors.js";
 import type { Finding } from "../src/types.js";
@@ -87,6 +89,28 @@ function argNumber(flag: string, fallback: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
 }
 const CONCURRENCY = WITH_MODEL ? argNumber("--concurrency", 4) : 1;
+
+/**
+ * Where to write the labelled findings, if anywhere.
+ *
+ * WHY THIS IS WORTH A FLAG.
+ *   A --model run already decides, for every single finding, whether it was
+ *   real. That judgement is the expensive part - it is what the money buys -
+ *   and until now it was reduced to four counters and thrown away.
+ *
+ *   So the run reported "53 true, 68 false" and discarded the 121 rows that
+ *   statement was made of, which are exactly the labelled examples a
+ *   per-finding model needs (L.7). Writing them out costs nothing and makes
+ *   the next run's dataset a by-product of a run you were doing anyway.
+ *
+ *   Off by default: a script that silently writes files is a script that
+ *   surprises somebody.
+ */
+function argString(flag: string): string | undefined {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+const DUMP_TO = argString("--dump");
 
 /**
  * WHY THIS RUN IS NOT COVERED BY THE MONTHLY CEILING.
@@ -218,6 +242,14 @@ async function main() {
 
   const judgements: Judgement[] = [];
   const failed: Array<{ name: string; reason: string }> = [];
+  const dataset: Array<{
+    label: 0 | 1;
+    case: string;
+    cwe: string | null;
+    severity: string | null;
+    detector: string;
+    features: number[];
+  }> = [];
 
   /**
    * ONE BAD RESPONSE MUST NOT DESTROY THE RUN.
@@ -313,6 +345,30 @@ async function main() {
         judgements.push(j);
         rows[i] = renderJudgement(kase, j);
         fatalStreak = 0;
+
+        // FEATURES ARE EXTRACTED HERE, NOT IN THE TRAINING SCRIPT.
+        //   Training happens in Python and scoring happens in TypeScript, so
+        //   computing the features twice would invite training/serving skew -
+        //   a mismatch that produces no error and quietly wrong predictions.
+        //   One definition, exported.
+        if (DUMP_TO) {
+          const context = { sourceLabel: kase.name, findingsInSameFile: findings.length };
+          for (const [label, group] of [
+            [1, j.matched],
+            [0, j.spurious],
+          ] as const) {
+            for (const f of group) {
+              dataset.push({
+                label,
+                case: kase.name,
+                cwe: f.cwe ?? null,
+                severity: f.severity ?? null,
+                detector: f.detector ?? "model",
+                features: toVector(extractFeatures(f, context)),
+              });
+            }
+          }
+        }
       } catch (err: any) {
         const { kind } = classifyAuditError(err, OPERATOR_MODEL);
         const reason = String(err?.message ?? err).slice(0, 120);
@@ -345,6 +401,25 @@ async function main() {
     }
     console.log(`\n  ABORTED: ${abortReason}.`);
     console.log(`  Fix the provider account, then run this again.`);
+  }
+
+  if (DUMP_TO && dataset.length > 0) {
+    const { writeFile } = await import("node:fs/promises");
+
+    // JSONL with a header line naming the feature order. The Python side
+    // must never assume the order; if a feature is added here and the header
+    // is ignored, the model learns from columns that shifted under it.
+    const lines = [
+      JSON.stringify({ featureNames: FEATURE_NAMES, rows: dataset.length }),
+      ...dataset.map((r) => JSON.stringify(r)),
+    ];
+    await writeFile(DUMP_TO, lines.join("\n") + "\n", "utf8");
+
+    const positives = dataset.filter((r) => r.label === 1).length;
+    console.log(
+      `\n  Wrote ${dataset.length} labelled findings to ${DUMP_TO} ` +
+        `(${positives} real, ${dataset.length - positives} false).`,
+    );
   }
 
   // Summarise over what actually ran, not over what was asked for, or every

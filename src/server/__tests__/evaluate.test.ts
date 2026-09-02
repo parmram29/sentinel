@@ -169,6 +169,7 @@ describe("eval/2 the summary refuses to flatter", () => {
         falseNegatives: 1,
         missed: [],
         spurious: [],
+        matched: [],
       },
     ];
     const m = summarise(judgements, cases);
