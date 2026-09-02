@@ -44,6 +44,7 @@ import {
   withRegion,
 } from "../src/server/01-config/models.js";
 import { MODEL_LADDER } from "../src/server/06-ai/ladder.js";
+import { supportsForcedToolCall } from "../src/server/06-ai/audit.js";
 
 const ok = (m: string) => console.log(`  \x1b[32m[ok]\x1b[0m ${m}`);
 const bad = (m: string) => console.log(`  \x1b[31m[!!]\x1b[0m ${m}`);
@@ -273,32 +274,97 @@ async function checkQwen(apiKey: string) {
 
   const client = new OpenAI({ apiKey, baseURL });
 
-  // 1. Reachability.
+  // 1. Reachability - ASKED THE WAY THE SERVER WOULD ASK.
+  //
+  //   This used to force a tool call unconditionally, and then reported a
+  //   hard failure for DeepSeek with the advice "try a different model".
+  //   That was wrong twice over: the server does not force a tool call for
+  //   these models any more, so the thing doctor tested was not the thing
+  //   that runs; and the audit works perfectly well through JSON mode, so
+  //   the model needed no changing.
+  //
+  //   A diagnostic that tests a path the product does not take will
+  //   eventually condemn a working configuration. That is worse than no
+  //   check, because somebody acts on it.
+  const forced = supportsForcedToolCall(demo);
   const t0 = Date.now();
-  const resp = await client.chat.completions.create({
-    model: demo,
-    max_tokens: 100,
-    messages: [{ role: "user", content: "Reply using the ping tool." }],
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: AUDIT_TOOL.name,
-          description: AUDIT_TOOL.description,
-          parameters: AUDIT_TOOL.schema as any,
+
+  if (forced) {
+    const resp = await client.chat.completions.create({
+      model: demo,
+      max_tokens: 100,
+      messages: [{ role: "user", content: "Reply using the ping tool." }],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: AUDIT_TOOL.name,
+            description: AUDIT_TOOL.description,
+            parameters: AUDIT_TOOL.schema as any,
+          },
         },
-      },
-    ],
-    tool_choice: { type: "function", function: { name: AUDIT_TOOL.name } },
-  });
-  const call = resp.choices[0]?.message?.tool_calls?.[0];
-  if (!call) throw new Error("Model replied but returned no tool call.");
-  JSON.parse((call as any).function.arguments);
-  ok(`reachable - forced function call succeeded in ${Date.now() - t0}ms`);
+      ],
+      tool_choice: { type: "function", function: { name: AUDIT_TOOL.name } },
+    });
+    const call = resp.choices[0]?.message?.tool_calls?.[0];
+    if (!call) throw new Error("Model replied but returned no tool call.");
+    JSON.parse((call as any).function.arguments);
+    ok(`reachable - forced function call succeeded in ${Date.now() - t0}ms`);
+  } else {
+    const resp = await client.chat.completions.create({
+      model: demo,
+      max_tokens: 100,
+      messages: [
+        {
+          role: "user",
+          content: 'Reply with only this JSON object: {"status":"ok"}',
+        },
+      ],
+    });
+    const text = resp.choices[0]?.message?.content ?? "";
+    if (!/\{[\s\S]*\}/.test(text))
+      throw new Error(`Model replied without a JSON object: ${text.slice(0, 80)}`);
+    ok(
+      `reachable - JSON mode succeeded in ${Date.now() - t0}ms ` +
+        `(${demo} does not accept forced tool calls, and the server does not ask it to)`,
+    );
+  }
 
   for (const tier of audit) {
     // 2. The real audit request, once per ladder tier.
     const t1 = Date.now();
+
+    // A tier the server would not force a tool call on is not tested with
+    // one either. Doing so produced a warning on every run for a
+    // configuration that works, and a warning that is always there is a
+    // warning nobody reads.
+    if (!supportsForcedToolCall(tier)) {
+      try {
+        const j = await client.chat.completions.create({
+          model: tier,
+          max_tokens: MAX_TOKENS,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: `${SYSTEM_INSTRUCTION}\n\n${JSON_MODE_INSTRUCTION}` },
+            { role: "user", content: SAMPLE_PAYLOAD },
+          ],
+        });
+        const text = j.choices[0]?.message?.content ?? "";
+        const first = text.indexOf("{");
+        const last = text.lastIndexOf("}");
+        if (first === -1 || last <= first)
+          throw new Error(`no JSON object in the reply: ${text.slice(0, 80)}`);
+        JSON.parse(text.slice(first, last + 1));
+        ok(
+          `${tier}: real audit request succeeded in ${Date.now() - t1}ms via JSON mode ` +
+            `(${j.usage?.prompt_tokens ?? "?"} in / ${j.usage?.completion_tokens ?? "?"} out)`,
+        );
+      } catch (err: any) {
+        bad(`${tier}: JSON mode failed: ${err?.error?.message ?? err?.message ?? err}`);
+      }
+      continue;
+    }
+
     try {
       const real = await client.chat.completions.create({
         model: tier,
