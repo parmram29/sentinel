@@ -75,11 +75,14 @@
  *  WHY providerFor() DISPATCHES ON THE MODEL NAME, NOT ON AI_PROVIDER
  *  ---------------------------------------------------------------------
  *  Because the ladder (6.1) can escalate across vendors within one session,
- *  so a single global setting cannot answer "who serves THIS call". Anything
- *  starting with "qwen" goes to the OpenAI-compatible client; everything
- *  else goes to Anthropic. If you point QWEN_BASE_URL at Ollama and your
- *  model is not called qwen-something, name it with a qwen prefix or extend
- *  providerFor in 1.1.
+ *  so a single global setting cannot answer "who serves THIS call".
+ *
+ *  The names in OPENAI_COMPATIBLE_PREFIXES (1.1) go to the OpenAI-compatible
+ *  client - today "qwen" and "deepseek" - and everything else goes to
+ *  Anthropic. If you point QWEN_BASE_URL at Ollama and your model is not
+ *  called one of those, ADD ITS PREFIX TO THAT LIST. Renaming the model to
+ *  start with "qwen" also works and is worse: it makes every log line and
+ *  every stored finding claim a vendor that did not serve it.
  *
  *  EDIT THIS FILE WHEN
  *    - a provider changes its prices (PRICING, 1.3.3)
