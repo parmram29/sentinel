@@ -27,7 +27,12 @@
  *  EDIT THIS FILE WHEN
  *    - a provider exposes its catalogue somewhere other than /models
  */
-import { PRICING, rateFor, FALLBACK_RATE } from "../src/server/01-config/models.js";
+import {
+  FALLBACK_RATE,
+  PRICING,
+  qwenBaseUrl,
+  rateFor,
+} from "../src/server/01-config/models.js";
 
 function argStr(flag: string): string | undefined {
   const i = process.argv.indexOf(flag);
@@ -35,14 +40,24 @@ function argStr(flag: string): string | undefined {
 }
 
 async function main() {
-  const base = (process.env.QWEN_BASE_URL ?? "").replace(/\/+$/, "");
+  // qwenBaseUrl(), NOT process.env.QWEN_BASE_URL.
+  //
+  //   A BLANK QWEN_BASE_URL IS CORRECT AND MEANS "the default endpoint" -
+  //   that is what .env.example tells people to leave it as. Reading the raw
+  //   variable saw an empty string and refused to run, telling the user to
+  //   set something that was already right.
+  //
+  //   The config layer exists to resolve exactly this, and going around it
+  //   reimplemented the question badly. Anything that needs a setting should
+  //   ask 01-config for it rather than read process.env directly.
+  const base = qwenBaseUrl().replace(/\/+$/, "");
   const key = process.env.QWEN_API_KEY;
 
-  if (!base || !key) {
+  if (!key) {
     console.log(
-      `\n  Set QWEN_BASE_URL and QWEN_API_KEY in .env first.\n` +
-        `  Those configure the OpenAI-compatible client; despite the name it\n` +
-        `  serves DeepSeek and anything else on the same endpoint.\n`,
+      `\n  Set QWEN_API_KEY in .env first. It configures the\n` +
+        `  OpenAI-compatible client, which despite the name serves DeepSeek\n` +
+        `  and anything else on the same endpoint.\n`,
     );
     process.exit(1);
   }
