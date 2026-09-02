@@ -102,8 +102,26 @@ export const AI_PROVIDER = envStr("AI_PROVIDER", "qwen").toLowerCase() as AiProv
  * ladder (6.1) can span both providers within one session, so a single global
  * setting cannot answer "who serves this particular call".
  */
+/**
+ * Model-name prefixes served by the OPENAI-COMPATIBLE client.
+ *
+ * "qwen" is not the only thing that path can serve, and treating it as such
+ * was a real trap. Alibaba Model Studio hosts DeepSeek from the same endpoint
+ * with the same key, so switching AUDIT_MODEL to a deepseek name is correct
+ * in every visible way - and it failed with "No ANTHROPIC_API_KEY
+ * configured", because the dispatch below fell through to Anthropic on a name
+ * that did not begin with "qwen".
+ *
+ * The error named the wrong provider, the wrong variable, and a key the user
+ * had no reason to own. Add a prefix here when pointing at another
+ * OpenAI-compatible vendor whose names do not start with one of these.
+ */
+const OPENAI_COMPATIBLE_PREFIXES = ["qwen", "deepseek"];
+
 export function providerFor(model: string): AiProvider {
-  return model.startsWith("qwen") ? "qwen" : "anthropic";
+  return OPENAI_COMPATIBLE_PREFIXES.some((p) => model.startsWith(p))
+    ? "qwen"
+    : "anthropic";
 }
 
 // ---------------------------------------------------------------------------

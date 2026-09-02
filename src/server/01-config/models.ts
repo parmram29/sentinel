@@ -121,8 +121,22 @@ function qwenSuffix(): string {
 /** Apply the region suffix to a Qwen model name that is missing it. */
 export function withRegion(model: string): string {
   const suffix = qwenSuffix();
+
+  // ONLY qwen-* NAMES TAKE THE SUFFIX, and this is narrower than
+  // providerFor() on purpose.
+  //
+  //   "-us" is an Alibaba naming convention for THEIR OWN Qwen models. Other
+  //   models served from the same endpoint - DeepSeek among them - are not
+  //   named that way, so applying the rule by provider rather than by name
+  //   would turn a working "deepseek-v3" into a "deepseek-v3-us" that
+  //   resolves nowhere.
+  //
+  //   providerFor() answers "who serves this". That is a different question
+  //   from "is this name spelled the way Alibaba spells its own models", and
+  //   conflating them is how the suffix bug in the header happened the first
+  //   three times.
   const needsSuffix =
-    providerFor(model) === "qwen" && suffix && !model.endsWith(suffix);
+    model.startsWith("qwen") && suffix && !model.endsWith(suffix);
   return needsSuffix ? `${model}${suffix}` : model;
 }
 

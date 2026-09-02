@@ -278,3 +278,53 @@ describe("1.1 blank means ABSENT, not empty", () => {
     expect(environmentProblems()).toEqual([]);
   });
 });
+
+/**
+ * Serving a model that is not Qwen from the Qwen-shaped path.
+ *
+ * Alibaba Model Studio hosts DeepSeek from the same endpoint, with the same
+ * key, as Qwen. Switching AUDIT_MODEL to a deepseek name is therefore correct
+ * in every way a person can see - and it used to fail with "No
+ * ANTHROPIC_API_KEY configured", because dispatch fell through to Anthropic
+ * on any name not starting with "qwen".
+ */
+describe("1.1 dispatch is by name, and the name list is not just qwen", () => {
+  it("sends a deepseek model to the OpenAI-compatible client", async () => {
+    const { providerFor } = await import("../01-config/env.js");
+    expect(providerFor("deepseek-v3")).toBe("qwen");
+    expect(providerFor("deepseek-r1")).toBe("qwen");
+  });
+
+  it("still sends an Anthropic model to Anthropic", async () => {
+    const { providerFor } = await import("../01-config/env.js");
+    expect(providerFor("claude-opus-4-6")).toBe("anthropic");
+    expect(providerFor("claude-haiku-4-5")).toBe("anthropic");
+  });
+
+  it("still sends qwen to the OpenAI-compatible client", async () => {
+    const { providerFor } = await import("../01-config/env.js");
+    expect(providerFor("qwen-plus")).toBe("qwen");
+  });
+});
+
+describe("1.3 the region suffix belongs to qwen names, not to the provider", () => {
+  it("does not append -us to a deepseek model on the US endpoint", async () => {
+    // "-us" is how Alibaba spells ITS OWN model names. Applying it by
+    // provider rather than by name would turn a working deepseek-v3 into a
+    // deepseek-v3-us that resolves nowhere - a failure that only appears in
+    // one region, which is the worst kind to debug.
+    process.env.QWEN_BASE_URL = "https://dashscope-us.aliyuncs.com/compatible-mode/v1";
+    const { withRegion } = await import("../01-config/models.js");
+
+    expect(withRegion("deepseek-v3")).toBe("deepseek-v3");
+    expect(withRegion("qwen-plus")).toBe("qwen-plus-us");
+  });
+
+  it("appends nothing on the international endpoint", async () => {
+    process.env.QWEN_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
+    const { withRegion } = await import("../01-config/models.js");
+
+    expect(withRegion("deepseek-v3")).toBe("deepseek-v3");
+    expect(withRegion("qwen-plus")).toBe("qwen-plus");
+  });
+});

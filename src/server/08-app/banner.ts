@@ -19,7 +19,12 @@ import {
   PUBLIC_MAX_PAYLOAD,
   RATE_LIMITS,
 } from "../01-config/limits.js";
-import { OPERATOR_MODEL, PUBLIC_MODEL } from "../01-config/models.js";
+import {
+  FALLBACK_RATE,
+  OPERATOR_MODEL,
+  PRICING,
+  PUBLIC_MODEL,
+} from "../01-config/models.js";
 import { MODEL_LADDER, ladderTiers } from "../06-ai/ladder.js";
 import { ALLOWED_OPERATORS } from "../05-auth/access.js";
 import { HONEYPOT_PATHS } from "../03-security/honeypot.js";
@@ -61,6 +66,31 @@ export function printBanner(port: number) {
     console.warn(
       `[Sentinel] ! ALLOWED_OPERATORS is empty - every account will be denied. Set it in .env.`,
     );
+
+  // AN UNTABULATED MODEL IS PRICED AT THE MOST EXPENSIVE RATE IN THE TABLE.
+  //
+  //   That is the safe direction to be wrong in - a model nobody priced must
+  //   never UNDER-charge a budget - but it is still wrong, and it is wrong
+  //   silently. Swapping AUDIT_MODEL to a model that is not in PRICING makes
+  //   the budget drain several times faster than the real cost, and audits
+  //   then start being refused for a ceiling that was never actually
+  //   reached. The symptom looks like a bug in the governor.
+  //
+  //   Nothing said so until somebody switched to DeepSeek and had to be told
+  //   in a chat window. Now the banner says it, at the moment it becomes
+  //   true, beside the model it is true about.
+  for (const [role, model] of [
+    ["AUDIT_MODEL", OPERATOR_MODEL],
+    ["PUBLIC_MODEL", PUBLIC_MODEL],
+  ] as const) {
+    if (model && !(model in PRICING))
+      console.warn(
+        `[Sentinel] ! ${role}="${model}" is not in the pricing table, so it is ` +
+          `charged at the fallback rate of $${FALLBACK_RATE.input}/$${FALLBACK_RATE.output} ` +
+          `per million tokens. Add its real rates to PRICING in 1.3.3, or the ` +
+          `budget will be consumed faster than the money actually is.`,
+      );
+  }
 
   row(
     "Public demo",

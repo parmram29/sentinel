@@ -264,3 +264,70 @@ existing clients are the template.
 | Audits refused, budget looks empty | A model missing from `PRICING`, being charged at `FALLBACK_RATE`. |
 | Every old finding reappears as new | Fingerprints changed. Expected only if you edited `fingerprint.ts`; otherwise the path normaliser should have prevented it. |
 | `model not found` from the provider | Region suffix. See `withRegion` in `models.ts`: the US endpoint needs `-us` names. |
+
+## Switching to DeepSeek (or anything else on Alibaba Model Studio)
+
+Model Studio serves DeepSeek from the same endpoint, with the same key, as
+Qwen. So the switch is one line:
+
+```
+AUDIT_MODEL=deepseek-v3
+```
+
+`QWEN_API_KEY` and `QWEN_BASE_URL` stay exactly as they are, despite the
+names. They configure the OpenAI-compatible client, and Qwen is simply the
+first thing that path was pointed at.
+
+### Two things that used to bite
+
+**Dispatch is by model name.** `providerFor()` decides which client serves a
+call from the name, not from `AI_PROVIDER`, because the model ladder can
+escalate across vendors inside one session and a single global setting cannot
+answer "who serves THIS call". It used to match only `qwen`, so `deepseek-v3`
+fell through to Anthropic and failed with `No ANTHROPIC_API_KEY configured` -
+an error naming the wrong provider, the wrong variable, and a key you have no
+reason to own. `OPENAI_COMPATIBLE_PREFIXES` in `01-config/env.ts` now lists
+both. Add to it when pointing at a vendor whose names start with something
+else.
+
+**The `-us` suffix is a Qwen naming convention, not a region flag.** On the
+US (Virginia) endpoint, Alibaba's own models are `qwen-plus-us`. DeepSeek is
+not spelled that way, so the suffix is applied by NAME rather than by
+provider - otherwise a working `deepseek-v3` would become a `deepseek-v3-us`
+that resolves nowhere, and only in one region.
+
+### Then add the price
+
+```ts
+// src/server/01-config/models.ts, section 1.3.3
+"deepseek-v3": { input: ?, output: ? },   // USD per million tokens
+```
+
+**Take the numbers from Model Studio's own pricing page.** They are not
+guessed here on purpose: a wrong rate in this table is a wrong budget, and
+the whole point of the ledger is that the ceiling means something.
+
+Until it is in the table the model is charged at `FALLBACK_RATE`, the most
+expensive rate there is. That is the safe direction - an unpriced model must
+never UNDER-charge - but your $10 budget will be consumed several times
+faster than the real spend, and audits will start being refused for a ceiling
+you never actually reached. The startup banner now warns when the configured
+model is not in the table, so this is visible rather than mysterious:
+
+```
+[Sentinel] ! AUDIT_MODEL="deepseek-v3" is not in the pricing table, so it is
+             charged at the fallback rate of $5/$25 per million tokens.
+```
+
+### And re-measure
+
+`DETECTOR_EVIDENCE` in `src/lib/risk.ts` holds 53/121, measured on
+**qwen-plus specifically**. A different model has a different precision, so
+that number now describes something you are no longer running:
+
+```bash
+npm run evaluate -- --model
+```
+
+The `RESUME(model-evidence)` marker says the same thing at the line you would
+edit. `npm run resume` lists it.
