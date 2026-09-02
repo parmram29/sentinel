@@ -26,6 +26,25 @@ import fs from "fs";
 import path from "path";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 
+// FROM THE CONFIG LAYER, NOT FROM process.env.
+//   This script used to resolve every setting itself, with ?? defaults. That
+//   is the bug envStr (1.1) exists to prevent: a blank line in .env is an
+//   empty STRING, which is defined, so ?? keeps it. Every blank the user had
+//   left at its documented default arrived here as "".
+//
+//   The damage was not a wrong label. baseURL became "", so the OpenAI SDK
+//   fell back to api.openai.com and the DashScope key was rejected by
+//   OpenAI - and doctor then blamed the user's region. A diagnostic that
+//   misdiagnoses is worse than one that says nothing, because it is believed.
+import { MAX_TOKENS } from "../src/server/01-config/limits.js";
+import {
+  OPERATOR_MODEL,
+  PUBLIC_MODEL,
+  qwenBaseUrl,
+  withRegion,
+} from "../src/server/01-config/models.js";
+import { MODEL_LADDER } from "../src/server/06-ai/ladder.js";
+
 const ok = (m: string) => console.log(`  \x1b[32m[ok]\x1b[0m ${m}`);
 const bad = (m: string) => console.log(`  \x1b[31m[!!]\x1b[0m ${m}`);
 const warn = (m: string) => console.log(`  \x1b[33m*\x1b[0m ${m}`);
@@ -51,11 +70,18 @@ if (!["anthropic", "qwen"].includes(provider))
   fail(`AI_PROVIDER is "${provider}" - must be "anthropic" or "qwen"`);
 else ok(`AI_PROVIDER            ${provider}`);
 
-for (const key of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
-  const v = process.env[key];
-  if (!v) fail(`${key.padEnd(21)} missing - the server will not start`);
-  else ok(`${key.padEnd(21)} ${key.includes("KEY") ? mask(v) : v}`);
-}
+// SUPABASE IS GONE, AND THIS USED TO INSIST ON IT.
+//   Phase 2 replaced it with argon2id and a sessions table this project owns.
+//   The check stayed, reporting "missing - the server will not start" about
+//   two variables the server has not read since. The server starts fine
+//   without them.
+//
+//   That is worse than a cosmetic lie. A diagnostic exists to be believed, so
+//   a false blocker sends somebody to provision an account they do not need,
+//   and teaches them that this tool's failures can be ignored - which is
+//   exactly when it reports a real one. Same lesson as the startup banner
+//   that still named Supabase in 8.2.
+
 
 const providerKeyName =
   provider === "qwen" ? "QWEN_API_KEY" : "ANTHROPIC_API_KEY";
@@ -203,37 +229,36 @@ const SAMPLE_PAYLOAD = `Audit the following payload:
 const DB_PASSWORD = "hunter2";
 app.get("/u/:id", (req, res) => db.query("SELECT * FROM users WHERE id = " + req.params.id));`;
 
-const MAX_TOKENS = Number(process.env.AUDIT_MAX_TOKENS ?? 16_000);
-
 const JSON_MODE_INSTRUCTION = `RESPONSE FORMAT
 Return ONLY a single JSON object conforming exactly to this JSON Schema. No prose, no explanation, no markdown code fences.
 
 ${JSON.stringify(AUDIT_RESPONSE_SCHEMA)}`;
 
 function qwenModels() {
-  const baseURL =
-    process.env.QWEN_BASE_URL ??
-    "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
+  // Every value below is what the SERVER will use, because it comes from the
+  // same functions the server calls. Doctor's whole promise is that it tests
+  // the real configuration, and it can only keep that by refusing to have an
+  // opinion of its own about what a setting means.
+  const baseURL = qwenBaseUrl();
   const region = /dashscope-us\./.test(baseURL)
     ? "US (Virginia)"
     : /dashscope-intl\./.test(baseURL)
       ? "Singapore / International"
       : "Beijing / China";
-  const suffix = /dashscope-us\./.test(baseURL) ? "-us" : "";
-  const demo = process.env.PUBLIC_MODEL ?? `qwen-flash${suffix}`;
-  // The audit an operator runs goes through the ladder, not PUBLIC_MODEL, so
-  // that is the name worth testing for the failure the operator actually hits.
-  const ladder = (process.env.MODEL_LADDER ?? "qwen-flash,qwen-plus")
-    .split(",")
-    .map((m) => m.trim())
-    .filter(Boolean)
-    .map((m) => (suffix && !m.endsWith(suffix) ? `${m}${suffix}` : m));
+
+  const demo = withRegion(PUBLIC_MODEL);
+
   // Every tier gets tested, not just the first. The ladder picks by payload
-  // size, so a repo of small files can pass for weeks on qwen-flash and then
-  // fail the first time someone audits a 20 KB file on qwen-plus - a tier that
-  // had never once been exercised.
-  const audit = process.env.AUDIT_MODEL ? [process.env.AUDIT_MODEL] : ladder;
-  return { baseURL, region, demo, audit: audit.length ? audit : [demo] };
+  // size, so a repo of small files can pass for weeks on the cheap tier and
+  // then fail the first time someone audits a 20 KB file on the expensive one
+  // - a tier that had never once been exercised.
+  //
+  // An empty ladder is not an error: selectModel() falls back to
+  // OPERATOR_MODEL for it (6.1), so that is what gets tested.
+  const ladder = MODEL_LADDER.map(withRegion);
+  const audit = ladder.length > 0 ? ladder : [withRegion(OPERATOR_MODEL)];
+
+  return { baseURL, region, demo, audit };
 }
 
 async function checkQwen(apiKey: string) {
