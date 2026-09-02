@@ -174,6 +174,39 @@ that line says the model you expect before answering `y`: a mistyped
 `AUDIT_MODEL` pointing at a frontier model turns a $1.92 run into a $10 one,
 which is the entire monthly budget.
 
+**It runs four audits at once.** Billing is per token, not per second, so
+concurrency costs the same and finishes several times sooner. Measured
+against a mock with a 300ms response:
+
+```
+concurrency 1    31.6s
+concurrency 4     8.7s     (the default)
+concurrency 8     5.3s
+```
+
+Raise it with `--concurrency 8` if your account's rate limit allows, or drop
+to `--concurrency 1` for the old sequential behaviour. The ceiling is rate
+limits, not cost: a 429 storm turns a slow run into a failed one. Output
+order and the final score are identical at every setting - results are held
+by index and flushed in corpus order - so two runs stay comparable.
+
+**It gives up on a provider that keeps saying no.** After three consecutive
+`auth`, `quota` or `model` failures it stops:
+
+```
+ABORTED: 3 consecutive auth failures - asking again cannot fix this.
+Fix the provider account, then run this again.
+```
+
+This exists because a run exhausted its free quota halfway through and then
+made 51 more doomed calls before reporting a score that was unusable anyway.
+Skipping one bad file is right; hammering a provider that has refused fifty
+times is not. The streak resets on any success, so a merely flaky provider
+never trips it.
+
+Anything not attempted is recorded as failed, so the denominator can never
+quietly include files nobody measured.
+
 The second run is the one that matters. It is the same corpus with the rule
 pack off, and comparing the two precision lower bounds is the only way to
 know whether the pack earns its tokens. If it does not move them, the honest

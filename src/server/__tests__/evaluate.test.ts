@@ -270,3 +270,47 @@ describe("eval/2 the scorekeeper refuses to guess", () => {
     );
   });
 });
+
+/**
+ * The evaluation loop's failure and concurrency behaviour (added after two
+ * real runs went wrong in different ways).
+ *
+ * These test the CONTRACT the loop relies on rather than reaching into
+ * scripts/, which is a CLI entry point. The loop is proven end to end by
+ * running it against a mock provider; what is pinned here is the
+ * classification it branches on, because that is the part a future change to
+ * errors.ts could silently break.
+ */
+describe("eval loop: what counts as worth giving up on", () => {
+  it("treats an exhausted quota as fatal, not as something to retry", async () => {
+    // The real message, from a run that hit it halfway through 100 files and
+    // then made 51 more doomed calls.
+    const { classifyAuditError, RECOVERABLE } = await import("../06-ai/errors.js");
+    const err = Object.assign(
+      new Error("403 The free quota has been exhausted."),
+      { status: 403 },
+    );
+
+    const { kind } = classifyAuditError(err, "qwen-plus");
+    expect(["auth", "quota"]).toContain(kind);
+    expect(RECOVERABLE).not.toContain(kind);
+  });
+
+  it("does not treat a malformed response as fatal", async () => {
+    // The abort must never fire on the shape failures that recover on their
+    // own, or a run would give up on a provider that is merely being untidy.
+    const { classifyAuditError } = await import("../06-ai/errors.js");
+    const err = Object.assign(new Error("Model returned a malformed report."), {
+      status: 400,
+    });
+    expect(classifyAuditError(err, "qwen-plus").kind).toBe("request");
+  });
+
+  it("does not treat a network blip as fatal", async () => {
+    const { classifyAuditError } = await import("../06-ai/errors.js");
+    const err = Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    expect(["network", "unknown"]).toContain(
+      classifyAuditError(err, "qwen-plus").kind,
+    );
+  });
+});

@@ -9,6 +9,7 @@
  *    npm run evaluate -- --verbose list every miss and every false positive
  *    npm run evaluate -- --model --no-rules   the same, with the rule pack off
  *    npm run evaluate -- --model --yes        skip the cost confirmation
+ *    npm run evaluate -- --model --concurrency 8   more audits in flight
  *
  *  WHY THE DEFAULT EXCLUDES THE MODEL
  *    Three reasons, and they are all about what a number is worth.
@@ -41,6 +42,7 @@ import { loadCorpus, type Case } from "../src/eval/corpus.js";
 import { judge, pct, summarise, type Judgement } from "../src/eval/metrics.js";
 import { formatInterval, wilson } from "../src/lib/statistics.js";
 import { scanForSecrets } from "../src/server/03-detect/secret.js";
+import { classifyAuditError, type AuditErrorKind } from "../src/server/06-ai/errors.js";
 import type { Finding } from "../src/types.js";
 
 const WITH_MODEL = process.argv.includes("--model");
@@ -59,6 +61,32 @@ const VERBOSE = process.argv.includes("--verbose");
 if (process.argv.includes("--no-rules")) process.env.RULEPACK = "false";
 
 const ASSUME_YES = process.argv.includes("--yes");
+
+/**
+ * How many audits are in flight at once.
+ *
+ * WHY THIS IS NOT 1, AND WHY IT IS NOT 20.
+ *   The loop used to be strictly sequential: ask, wait, ask. A 100-file run
+ *   against a real provider is then 100 round-trips end to end, which took
+ *   the better part of a quarter of an hour while the machine sat idle. The
+ *   time was not compute, it was latency.
+ *
+ *   Billing is per TOKEN, not per second, so running several at once costs
+ *   exactly the same and finishes several times sooner.
+ *
+ *   The ceiling is rate limits. Providers meter requests per minute, and a
+ *   429 storm mid-run is a worse outcome than waiting - it turns a slow run
+ *   into a failed one. Four is deliberately modest: a clear improvement that
+ *   is unlikely to trip anybody's limit. Raise it with --concurrency if your
+ *   account allows, and drop it to 1 to get the old behaviour back.
+ */
+function argNumber(flag: string, fallback: number): number {
+  const i = process.argv.indexOf(flag);
+  const raw = i >= 0 ? process.argv[i + 1] : undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
+}
+const CONCURRENCY = WITH_MODEL ? argNumber("--concurrency", 4) : 1;
 
 /**
  * WHY THIS RUN IS NOT COVERED BY THE MONTHLY CEILING.
@@ -184,42 +212,51 @@ async function main() {
     return;
   }
 
+  // Resolved once, and only used to give classifyAuditError enough context
+  // for its provider-specific hints.
+  const { OPERATOR_MODEL } = await import("../src/server/01-config/models.js");
+
   const judgements: Judgement[] = [];
   const failed: Array<{ name: string; reason: string }> = [];
 
-  for (const kase of scored) {
-    // ONE BAD RESPONSE MUST NOT DESTROY THE RUN.
-    //
-    //   It used to. A real run against qwen-plus died on the sixth file of
-    //   twenty-five with "Model returned a malformed report", and the
-    //   process exited with a stack trace: no score, no partial result, and
-    //   the five files already audited had been paid for and thrown away.
-    //
-    //   That is the worst possible shape for a failure in a script whose
-    //   whole job is spending money to produce a number. The provider is a
-    //   third party that will occasionally answer badly, at any scale, and a
-    //   100-file run is four times the exposure.
-    //
-    //   So a failing case is RECORDED AND SKIPPED. The run continues, the
-    //   score is computed over what actually completed, and the summary says
-    //   how many were lost - because a precision figure quietly measured over
-    //   24 of 25 files is the partial score this script already refuses to
-    //   report.
-    let findings;
-    try {
-      findings = WITH_MODEL
-        ? [...deterministic(kase), ...(await withModel(kase))]
-        : deterministic(kase);
-    } catch (err: any) {
-      const reason = String(err?.message ?? err).slice(0, 120);
-      failed.push({ name: kase.name, reason });
-      console.log(`  !!  ${kase.name.padEnd(26)} ${reason}`);
-      continue;
-    }
+  /**
+   * ONE BAD RESPONSE MUST NOT DESTROY THE RUN.
+   *
+   *   It used to. A run against qwen-plus died on the sixth file of
+   *   twenty-five with "Model returned a malformed report": no score, no
+   *   partial result, and the five already audited had been paid for and
+   *   thrown away. That is the worst possible shape of failure in a script
+   *   whose whole job is spending money to produce a number.
+   *
+   *   So a failing case is RECORDED AND SKIPPED, and the summary says how
+   *   many were lost.
+   *
+   * AND FIFTY-ONE FAILURES IN A ROW MUST NOT BE PATIENTLY RETRIED.
+   *
+   *   A later run exhausted its free quota halfway through and made 51 more
+   *   doomed calls, each a network round-trip, before reporting a score that
+   *   was unusable anyway. Skipping a bad file is right; continuing to
+   *   hammer a provider that has said "no" fifty times is not.
+   *
+   *   FATAL kinds are the ones asking again cannot fix: a rejected key, an
+   *   exhausted quota, a model that does not exist. After ABORT_AFTER of
+   *   them with no success in between, the run stops and says why.
+   *
+   *   The streak resets on ANY success, so a provider that is merely flaky
+   *   never trips it - only one that is consistently refusing.
+   */
+  const FATAL: AuditErrorKind[] = ["auth", "quota", "model"];
+  const ABORT_AFTER = 3;
+  let fatalStreak = 0;
+  let abortReason: string | null = null;
 
-    const j = judge(kase, findings);
-    judgements.push(j);
+  interface Row {
+    line: string;
+    extra: string[];
+  }
+  const rows: Array<Row | null> = new Array(scored.length).fill(null);
 
+  function renderJudgement(kase: Case, j: Judgement): Row {
     const ok = j.falsePositives === 0 && j.falseNegatives === 0;
     const mark = ok ? "  ok  " : "  --  ";
     const detail = ok
@@ -228,13 +265,86 @@ async function main() {
         : `found ${j.truePositives}`
       : `${j.truePositives} found, ${j.falseNegatives} missed, ${j.falsePositives} spurious`;
 
-    console.log(`${mark}${kase.name.padEnd(26)} ${detail}`);
-
+    const extra: string[] = [];
     if (VERBOSE) {
-      for (const m of j.missed) console.log(`         MISSED   ${m.cwe} line ${m.line}  ${m.note}`);
-      for (const s of j.spurious)
-        console.log(`         SPURIOUS ${s.cwe ?? "no cwe"} line ${s.lineStart ?? "?"}  ${s.finding.slice(0, 70)}`);
+      for (const m of j.missed)
+        extra.push(`         MISSED   ${m.cwe} line ${m.line}  ${m.note}`);
+      for (const sp of j.spurious)
+        extra.push(
+          `         SPURIOUS ${sp.cwe ?? "no cwe"} line ${sp.lineStart ?? "?"}  ${sp.finding.slice(0, 70)}`,
+        );
     }
+    return { line: `${mark}${kase.name.padEnd(26)} ${detail}`, extra };
+  }
+
+  // PRINTED IN CORPUS ORDER EVEN THOUGH THEY FINISH OUT OF ORDER.
+  //   With several audits in flight, completions arrive in whatever order
+  //   the provider answers. Printing them as they land would make two runs
+  //   of the same corpus produce differently ordered output, which is
+  //   miserable to diff and makes a scrolling log hard to follow.
+  //
+  //   So results are held by index and the contiguous prefix is flushed
+  //   whenever it grows. Output stays deterministic and still appears while
+  //   the run is going.
+  let flushed = 0;
+  function flush() {
+    while (flushed < rows.length && rows[flushed]) {
+      const row = rows[flushed]!;
+      console.log(row.line);
+      for (const e of row.extra) console.log(e);
+      flushed++;
+    }
+  }
+
+  let cursor = 0;
+  async function worker() {
+    for (;;) {
+      if (abortReason) return;
+      const i = cursor++;
+      if (i >= scored.length) return;
+      const kase = scored[i];
+
+      try {
+        const findings = WITH_MODEL
+          ? [...deterministic(kase), ...(await withModel(kase))]
+          : deterministic(kase);
+
+        const j = judge(kase, findings);
+        judgements.push(j);
+        rows[i] = renderJudgement(kase, j);
+        fatalStreak = 0;
+      } catch (err: any) {
+        const { kind } = classifyAuditError(err, OPERATOR_MODEL);
+        const reason = String(err?.message ?? err).slice(0, 120);
+        failed.push({ name: kase.name, reason });
+        rows[i] = { line: `  !!  ${kase.name.padEnd(26)} ${reason}`, extra: [] };
+
+        if (FATAL.includes(kind)) {
+          fatalStreak++;
+          if (fatalStreak >= ABORT_AFTER && !abortReason) {
+            abortReason = `${ABORT_AFTER} consecutive ${kind} failures - asking again cannot fix this`;
+          }
+        } else {
+          fatalStreak = 0;
+        }
+      }
+
+      flush();
+    }
+  }
+
+  const lanes = Math.max(1, Math.min(CONCURRENCY, scored.length));
+  await Promise.all(Array.from({ length: lanes }, () => worker()));
+  flush();
+
+  if (abortReason) {
+    // Everything never attempted is recorded too, so the denominator below
+    // cannot quietly include files nobody measured.
+    for (let i = 0; i < scored.length; i++) {
+      if (!rows[i]) failed.push({ name: scored[i].name, reason: "not attempted, run aborted" });
+    }
+    console.log(`\n  ABORTED: ${abortReason}.`);
+    console.log(`  Fix the provider account, then run this again.`);
   }
 
   // Summarise over what actually ran, not over what was asked for, or every
