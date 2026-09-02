@@ -67,6 +67,37 @@ export function printBanner(port: number) {
       `[Sentinel] ! ALLOWED_OPERATORS is empty - every account will be denied. Set it in .env.`,
     );
 
+  // AUDIT_MODEL AND THE LADDER CAN DISAGREE, AND NOTHING ELSE WOULD SAY SO.
+  //
+  //   They are read by different callers. scripts/evaluate.ts measures
+  //   OPERATOR_MODEL directly, while the audit route and the queue pick from
+  //   MODEL_LADDER (6.1) - and MODEL_LADDER has its own default, so leaving
+  //   it blank does not make it follow AUDIT_MODEL.
+  //
+  //   Set AUDIT_MODEL=deepseek-v4-pro and forget the ladder, and the
+  //   evaluation measures DeepSeek while every real audit is served by Qwen.
+  //   Both halves work. The published precision figure simply describes a
+  //   model the application does not run, and nothing anywhere reports a
+  //   problem - which makes it the most expensive kind of quiet.
+  //   AN EMPTY LADDER IS NOT A MISMATCH, and warning about it would be
+  //   crying wolf. selectModel() returns OPERATOR_MODEL when the ladder is
+  //   empty (6.1), so leaving MODEL_LADDER blank is the configuration where
+  //   the two CANNOT disagree. Only a populated ladder that omits the audit
+  //   model is the trap. Caught by testing the warning rather than trusting
+  //   it - the first version fired on the safe case.
+  if (
+    OPERATOR_MODEL &&
+    MODEL_LADDER.length > 0 &&
+    !MODEL_LADDER.includes(OPERATOR_MODEL)
+  )
+    console.warn(
+      `[Sentinel] ! AUDIT_MODEL="${OPERATOR_MODEL}" is not in MODEL_LADDER ` +
+        `(${MODEL_LADDER.join(", ")}). npm run evaluate would measure ` +
+        `"${OPERATOR_MODEL}" while real audits are served from the ladder. ` +
+        `Add it to MODEL_LADDER in .env, or the number describes a model ` +
+        `nobody runs.`,
+    );
+
   // AN UNTABULATED MODEL IS PRICED AT THE MOST EXPENSIVE RATE IN THE TABLE.
   //
   //   That is the safe direction to be wrong in - a model nobody priced must
