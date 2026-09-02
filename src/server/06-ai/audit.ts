@@ -87,6 +87,39 @@ function truncationError(maxTokens: number): Error {
 }
 
 /** Signal that the request SHAPE was refused, so the fallback should run. */
+/**
+ * Models that REFUSE a forced tool call, so the first attempt is wasted.
+ *
+ *  THE FAILURE, FROM A REAL doctor RUN AGAINST deepseek-v4-flash:
+ *
+ *    <400> InternalError.Algo.InvalidParameter: The tool_choice parameter
+ *    does not support being set to required or object in thinking mode
+ *
+ *  The JSON-mode fallback catches this and the audit succeeds, so nothing
+ *  looks broken. What it costs is invisible: EVERY audit makes two billed
+ *  calls instead of one, because the first is guaranteed to fail before it
+ *  is sent. On a 100-file evaluation that is a hundred requests spent
+ *  proving a fact already known.
+ *
+ *  So the tool path is skipped for these models rather than attempted and
+ *  recovered. The fallback stays exactly where it was: this is not a
+ *  replacement for it, it is a way of not calling it on purpose.
+ *
+ *  WHY A LIST AND NOT A PROBE.
+ *    Learning it at runtime means one wasted call per process, and a cache
+ *    that is wrong after a vendor changes something. A named list is
+ *    explicit, costs nothing, and is checkable against the vendor's docs -
+ *    the same argument as the issuer patterns in 3.9.
+ *
+ *  ADD TO THIS when a model rejects tool_choice. The symptom is a warning
+ *  about retrying in JSON mode on EVERY audit rather than occasionally.
+ */
+const NO_FORCED_TOOL_CALL = [/^deepseek-v4/];
+
+export function supportsForcedToolCall(model: string): boolean {
+  return !NO_FORCED_TOOL_CALL.some((p) => p.test(model));
+}
+
 function shapeError(message: string): Error & { status: number } {
   const err = new Error(message) as Error & { status: number };
   err.status = 400;
@@ -152,15 +185,29 @@ export async function runAudit(
   const jsonMode = isQwen ? qwenJsonMode : anthropicJsonMode;
 
   let outcome: AuditOutcome;
-  try {
-    outcome = await toolCall(model, maxTokens, userMessage, rules);
-  } catch (err: any) {
-    const { kind, message } = classifyAuditError(err, model);
-    if (!RECOVERABLE.includes(kind)) throw err;
-    console.warn(
-      `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
-    );
+
+  // A model that cannot accept a forced tool call goes straight to JSON
+  // mode. Attempting it anyway would work - the fallback below catches it -
+  // and would double the cost of every audit to learn something already
+  // known.
+  //
+  // ONE CALL, and the first draft of this made two: it awaited jsonMode
+  // twice, once for the outcome and once inside the merge. That would have
+  // doubled the cost this branch exists to halve, which is the kind of
+  // mistake that hides behind a correct-looking result.
+  if (!supportsForcedToolCall(model)) {
     outcome = await jsonMode(model, maxTokens, userMessage, rules);
+  } else {
+    try {
+      outcome = await toolCall(model, maxTokens, userMessage, rules);
+    } catch (err: any) {
+      const { kind, message } = classifyAuditError(err, model);
+      if (!RECOVERABLE.includes(kind)) throw err;
+      console.warn(
+        `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
+      );
+      outcome = await jsonMode(model, maxTokens, userMessage, rules);
+    }
   }
 
   // Deterministic detectors run alongside the model, not instead of it.

@@ -207,3 +207,54 @@ describe("6.5 unparseable tool arguments are recovered, not fatal", () => {
     expect(outcome.path).toBe("tool");
   });
 });
+
+describe("6.5 a model that refuses forced tool calls skips straight to JSON", () => {
+  it("makes ONE call for deepseek, not two", async () => {
+    // THE COST BUG THIS PREVENTS.
+    //   doctor found it against the real provider before a run was paid for:
+    //
+    //     <400> The tool_choice parameter does not support being set to
+    //     required or object in thinking mode
+    //
+    //   The fallback caught it and the audit succeeded, so nothing looked
+    //   broken. What it cost was invisible: every audit made two billed calls
+    //   instead of one, because the first could never succeed.
+    //
+    //   jsonCalls === 1 with toolCalls === 0 is the whole assertion. Checking
+    //   only that the audit succeeded would pass either way.
+    toolCalls = 0;
+    jsonCalls = 0;
+    mode = "clean";
+
+    const { runAudit } = await import("../06-ai/audit.js");
+    const outcome = await runAudit("const a = 1;", "deepseek-v4-pro", 2000, "a.ts");
+
+    expect(toolCalls).toBe(0);
+    expect(jsonCalls).toBe(1);
+    expect(outcome.path).toBe("json");
+    expect((outcome.report as { findings?: unknown[] }).findings).toHaveLength(1);
+  });
+
+  it("still tries the tool call for models that accept one", async () => {
+    // The skip must stay narrow. Applying it too widely would give up the
+    // forced schema for every model, which is the guarantee the tool path
+    // exists to provide.
+    toolCalls = 0;
+    jsonCalls = 0;
+    mode = "clean";
+
+    const { runAudit } = await import("../06-ai/audit.js");
+    await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+
+    expect(toolCalls).toBe(1);
+    expect(jsonCalls).toBe(0);
+  });
+
+  it("names which models refuse, so the list is checkable", async () => {
+    const { supportsForcedToolCall } = await import("../06-ai/audit.js");
+    expect(supportsForcedToolCall("deepseek-v4-pro")).toBe(false);
+    expect(supportsForcedToolCall("deepseek-v4-flash-0731")).toBe(false);
+    expect(supportsForcedToolCall("qwen-plus")).toBe(true);
+    expect(supportsForcedToolCall("claude-opus-4-6")).toBe(true);
+  });
+});
