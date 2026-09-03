@@ -269,6 +269,26 @@ export function validateEnvironment(): void {
 // ---------------------------------------------------------------------------
 export const IS_PRODUCTION = process.env.NODE_ENV === "production";
 export const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
+
+/**
+ * The interface to bind to.
+ *
+ *  THE DEFAULT IS 0.0.0.0, AND THAT IS WIDER THAN MOST PEOPLE EXPECT.
+ *    Every interface: loopback, ethernet, wifi. On a laptop joined to a
+ *    university or coffee-shop network, the application is reachable by
+ *    everyone else on it, and the login form is served over plain HTTP.
+ *
+ *  IT STAYS 0.0.0.0 ANYWAY, deliberately, because the container needs it.
+ *    Inside Docker, binding to 127.0.0.1 binds to the CONTAINER's loopback,
+ *    so the published port maps to nothing and the service is unreachable
+ *    with no error to explain it. Changing this default to be safer on a
+ *    laptop would silently break every deployment.
+ *
+ *    So the default is the one that cannot break, and the banner says loudly
+ *    what it means. HOST=127.0.0.1 is the right setting for development on a
+ *    machine on somebody else's network.
+ */
+export const HOST = envStr("HOST", "0.0.0.0");
 export const TRUST_PROXY_HOPS = envNum("TRUST_PROXY_HOPS", 0);
 export const CLI_EXECUTION_ENABLED =
   process.env.ENABLE_CLI_EXECUTION === "true";

@@ -28,7 +28,8 @@
     "models": "tsx scripts/models.ts",
     "probe": "tsx scripts/probe-tools.ts",
     "refs": "tsx scripts/references.ts",
-    "kev": "tsx scripts/kev.ts"
+    "kev": "tsx scripts/kev.ts",
+    "reach": "tsx scripts/reach.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",
