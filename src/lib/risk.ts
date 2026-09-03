@@ -193,6 +193,26 @@ export const DETECTOR_EVIDENCE: Record<
   // Verified against a mock speaking the OSV wire format, not yet against a
   // labelled corpus, so it claims the same evidence as one confirmed case.
   dependency: { correct: 1, reported: 1 },
+  // NETWORK SCANNERS (3.14), AND THE HUMILITY IS THE POINT.
+  //
+  //   An open port is mechanically observed - a TCP handshake completed - so
+  //   the instinct is to rate it as highly as the secret detector. It is not
+  //   rated that way, because reliability here is measured on the same scale
+  //   as everything else: against a labelled corpus, which this detector has
+  //   never been run against. There is no corpus of hosts with known-correct
+  //   answers, and building one is real work rather than an afternoon.
+  //
+  //   So it claims one confirmed case, a lower bound of 0.207, exactly like
+  //   the dependency detector did before OSV was measured. A scanner finding
+  //   therefore starts BELOW a measured model finding, which is the right
+  //   default for something whose accuracy nobody has established.
+  //
+  //   RESUME(scanner-evidence) BLOCKED
+  //     Needs a corpus of hosts with known open ports - a handful of
+  //     containers with fixed services would do it, and would make this
+  //     number real. Until then it is a placeholder that only measurement
+  //     can raise.
+  scanner: { correct: 1, reported: 1 },
   //
   //
   //  RESUME(model-evidence) KNOWN

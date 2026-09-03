@@ -12,7 +12,13 @@
  *    dotenv was never imported, and later that a stale process was still
  *    holding the port. Print the resolved configuration, not the intended one.
  */
-import { AI_PROVIDER, CLI_EXECUTION_ENABLED, IS_PRODUCTION } from "../01-config/env.js";
+import {
+  AI_PROVIDER,
+  CLI_EXECUTION_ENABLED,
+  IS_PRODUCTION,
+  SCANNING_ENABLED,
+  envList,
+} from "../01-config/env.js";
 import {
   PUBLIC_DEMO,
   PUBLIC_DAILY_BUDGET_USD,
@@ -154,6 +160,26 @@ export function printBanner(port: number) {
     "CLI execution",
     CLI_EXECUTION_ENABLED ? "ENABLED (operators only)" : "disabled",
   );
+  row(
+    "Net scanning",
+    SCANNING_ENABLED ? "ENABLED (operators only)" : "disabled",
+  );
+
+  // THE BANNER SAYS WHAT THIS MACHINE MAY POINT A SCANNER AT.
+  //
+  //   Scanning a host you do not own can be a criminal offence, and the
+  //   realistic mistake is a typo rather than malice. Printing the permitted
+  //   set at startup means an operator sees a widened boundary at the moment
+  //   they widen it, instead of discovering it from somebody else's abuse
+  //   report.
+  if (SCANNING_ENABLED) {
+    const extra = envList("SCAN_ALLOWED_TARGETS", "");
+    console.warn(
+      `[Sentinel] ! Network scanning is ON. Private ranges only` +
+        (extra.length ? `, plus: ${extra.join(", ")}` : "") +
+        `. Scan only what you own or are authorised to test.`,
+    );
+  }
   row("CrowdSec", crowdSecEnabled() ? "active" : "disabled (no API key)");
   row(
     "Rate limits",

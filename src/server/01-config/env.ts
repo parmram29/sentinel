@@ -272,3 +272,18 @@ export const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 export const TRUST_PROXY_HOPS = envNum("TRUST_PROXY_HOPS", 0);
 export const CLI_EXECUTION_ENABLED =
   process.env.ENABLE_CLI_EXECUTION === "true";
+
+/**
+ * Network scanning (7.9, 3.14).
+ *
+ *  SEPARATE FROM CLI_EXECUTION_ENABLED ON PURPOSE. They are different
+ *  permissions with different consequences: one runs dependency auditors
+ *  against this project's own files, the other sends packets to other
+ *  machines. Somebody who wants `npm audit` from the interface should not
+ *  get a port scanner as a side effect of the same switch.
+ *
+ *  === true, not a truthiness check. Any other value, including "1" or
+ *  "yes", leaves it off - the safe direction for a flag whose consequence is
+ *  traffic aimed at other people's computers.
+ */
+export const SCANNING_ENABLED = process.env.SCANNING_ENABLED === "true";

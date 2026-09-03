@@ -11,11 +11,28 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 1 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
+
+### scanner-evidence
+
+`src/lib/risk.ts:210`
+
+Needs a corpus of hosts with known open ports - a handful of
+containers with fixed services would do it, and would make this
+number real. Until then it is a placeholder that only measurement
+can raise.
+
+### scan-fixtures
+
+`src/server/__tests__/scan-parse.test.ts:16`
+
+Replace with output captured from a real nmap and nikto run on Kali.
+Until then this file tests the parser against a plausible document
+rather than a true one.
 
 ### rulepack-effect
 
@@ -70,7 +87,7 @@ doing without the other.
 
 ### model-evidence
 
-`src/lib/risk.ts:198`
+`src/lib/risk.ts:218`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with
