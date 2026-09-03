@@ -27,8 +27,35 @@
  *    program a list of arguments. Wherever you can choose the second, do -
  *    it is the same principle as parameterised SQL.
  *
+ *  ===========================================================================
+ *  THE SECOND BUG, FOUND WHEN THIS SURFACE WAS ABOUT TO BE WIDENED
+ *  ===========================================================================
+ *    The fix above closed shell injection and left argument smuggling wide
+ *    open. The check was `t === a || t.startsWith(a + " ")`, so every entry
+ *    permitted arbitrary EXTRA arguments:
+ *
+ *        cat package.json ../../.env      allowed
+ *        cat package.json /etc/passwd     allowed
+ *        ls -la /root                     allowed
+ *        npm audit --registry http://...  allowed
+ *
+ *    No shell is involved, so the metacharacter check never fires and
+ *    execFile happily passes the extra arguments to a program delighted to
+ *    accept them. `cat` with a second filename is an arbitrary file read of
+ *    the machine holding QWEN_API_KEY and DATABASE_URL.
+ *
+ *    It had not bitten anybody because CLI_EXECUTION_ENABLED is off by
+ *    default and the route is operator-only. It was found while turning that
+ *    flag ON, which is the moment a dormant hole stops being dormant.
+ *
+ *    THE FIX IS EXACT MATCHING. Every entry below is a complete command, so
+ *    there is nothing for an extra argument to attach to. A command that
+ *    genuinely needs a variable part does not belong here at all - see 3.14,
+ *    where the server owns the whole argument vector and the caller picks
+ *    from a fixed set of profiles.
+ *
  *  EDIT THIS FILE WHEN
- *    - you want to permit another scanner (add the exact command prefix)
+ *    - you want to permit another fixed command (add it in full, exactly)
  */
 
 export const ALLOWED_COMMANDS: readonly string[] = [
@@ -58,7 +85,13 @@ export const ALLOWED_COMMANDS: readonly string[] = [
 const SHELL_METACHARS = /[;&|`$(){}<>\\!#\n\r'"]/;
 
 export function isCommandAllowed(command: string): boolean {
-  const t = command.trim();
+  // Collapse internal whitespace so "npm  audit" is the same command as
+  // "npm audit", rather than a way to miss the comparison.
+  const t = command.trim().replace(/\s+/g, " ");
   if (SHELL_METACHARS.test(t)) return false;
-  return ALLOWED_COMMANDS.some((a) => t === a || t.startsWith(a + " "));
+
+  // EXACT. Not startsWith. See the note above on what the prefix form
+  // permitted, and 3.14 for how a command with a variable part is handled
+  // instead.
+  return ALLOWED_COMMANDS.includes(t);
 }

@@ -68,6 +68,7 @@ import { hasDatabase } from "../02-data/pool.js";
 import { auditRoute } from "../07-routes/audit.js";
 import { urlScanRoute } from "../07-routes/url-scan.js";
 import { executeRoute } from "../07-routes/execute.js";
+import { scanRoute } from "../07-routes/scan.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
@@ -238,6 +239,20 @@ export async function createApp() {
     rejectBearer,
     requireOperator,
     executeRoute,
+  );
+
+  // Privileged: sends packets to other machines.
+  //
+  // The same three locks as /api/execute, for the same reasons, and they are
+  // repeated rather than shared because a helper that applied them would be
+  // a helper somebody could forget to call. rejectBearer first: no MCP or CI
+  // token may ever start a scan, whatever scopes it carries.
+  app.post(
+    "/api/scan",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    scanRoute,
   );
 
   // Machine-to-machine: authenticated by HMAC, so it needs the raw body.

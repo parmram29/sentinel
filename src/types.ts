@@ -1,5 +1,5 @@
 /** Who produced a finding. See migration 180 for why this is recorded. */
-export type Detector = "model" | "dependency" | "secret";
+export type Detector = "model" | "dependency" | "secret" | "scanner";
 
 /**
  * How much the finding can be relied on.
