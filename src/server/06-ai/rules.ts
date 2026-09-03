@@ -103,6 +103,34 @@ import { envNum, envStr } from "../01-config/env.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORPUS_PATH = path.resolve(HERE, "../../../rules/corpus.json");
 
+/**
+ * Where a rule's `fix` text comes from.
+ *
+ *  WHY THIS FIELD EXISTS
+ *    It did not, and the absence was invisible because the report already
+ *    LOOKED sourced: every finding carried a CWE, rendered as a link to
+ *    cwe.mitre.org. That link is decoration. Nothing reads from it, and CWE
+ *    classifies weaknesses rather than prescribing fixes.
+ *
+ *    So twenty rules told people how to change their code on no authority
+ *    but the author's, under a hyperlink that implied otherwise. The
+ *    remediation may well have been right; it was simply not checkable, and
+ *    "trust me" is not a thing a security tool gets to say.
+ *
+ *  WHAT COUNTS AS A REFERENCE
+ *    Normative, stable, publicly readable guidance: the OWASP Cheat Sheet
+ *    Series, NIST special publications, CERT secure coding standards, CWE
+ *    itself. The test beside this file pins the allowlist of hosts.
+ *
+ *    Deliberately excluded: training platforms, conference talks, blog
+ *    posts. Often better teaching, and not standards a reviewer can be held
+ *    to in a pull request.
+ */
+export interface RuleReference {
+  title: string;
+  url: string;
+}
+
 export interface Rule {
   id: string;
   cwe: string;
@@ -113,6 +141,8 @@ export interface Rule {
   confirm: string;
   notFinding: string;
   fix: string;
+  /** At least one. See RuleReference, and `npm run refs` to check them. */
+  references: RuleReference[];
 }
 
 /**
@@ -213,6 +243,19 @@ export function selectRules(options: SelectOptions = {}): Rule[] {
   return kept;
 }
 
+/**
+ * REFERENCES ARE DELIBERATELY NOT SENT TO THE MODEL.
+ *
+ *   They are for the person reading the report, who may want to check the
+ *   advice against a standard. The model gains nothing from a URL it cannot
+ *   fetch, and every rule shipped with one would add tokens to every audit
+ *   for no change in output.
+ *
+ *   That matters more than usual right now: RESUME(rulepack-effect) at the
+ *   top of this file records that the pack's benefit has never been
+ *   measured. Growing the pack before measuring it would make the
+ *   comparison harder to read, not easier.
+ */
 function renderRule(rule: Rule): string {
   return [
     `${rule.id} (${rule.cwe}) ${rule.title}`,

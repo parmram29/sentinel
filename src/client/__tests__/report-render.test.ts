@@ -125,6 +125,37 @@ describe("C8.6 the panel shows what the system knows", () => {
     );
   });
 
+  it("names where the remediation guidance comes from", () => {
+    // THE CLAIM THIS PINS.
+    //   The panel showed a CWE link and nothing else, which reads as the
+    //   source of the advice. It is not: CWE classifies a weakness and
+    //   prescribes no fix. The remediation came from rules/corpus.json and
+    //   from the model, neither cited.
+    const html = render([guessedInjection]);
+    expect(html).toContain("Remediation guidance from");
+    expect(html).toContain("cheatsheetseries.owasp.org");
+  });
+
+  it("shows no source at all for a weakness the corpus does not cover", () => {
+    // THE HONEST GAP. A finding outside the corpus rests on the model alone
+    // and must LOOK like it does. Substituting a generic link here would
+    // restore exactly the false impression this work removed.
+    const html = render([f({ finding: "odd thing", cwe: "CWE-1004" })]);
+    expect(html).not.toContain("Remediation guidance from");
+
+    // The CWE link still appears - it is a real classification and useful.
+    // It is simply not evidence about the fix.
+    expect(html).toContain("cwe.mitre.org/data/definitions/1004.html");
+  });
+
+  it("never builds a CWE link out of something that is not a number", () => {
+    // A model can put anything in that field. The old template literal
+    // pasted it straight into the path, producing a 404 dressed as a
+    // citation.
+    const html = render([f({ finding: "odd", cwe: "CWE-injection" })]);
+    expect(html).not.toContain("cwe.mitre.org");
+  });
+
   it("still treats an empty result as good news", () => {
     const html = render([]);
     expect(html).toContain("Nothing found.");

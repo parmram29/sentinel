@@ -64,6 +64,8 @@ import {
   normaliseGravity,
 } from "../../lib/gravity";
 import { byRisk, scoreFinding } from "../../lib/risk";
+import { cweUrl, referencesForCwe } from "../../lib/references";
+import { CITABLE_RULES } from "../../lib/rule-citations";
 import KanaimaMark from "../09-brand/KanaimaMark";
 
 interface Props {
@@ -321,21 +323,63 @@ function Evidence({ finding }: { finding: Finding }) {
 function WhyThisRank({ finding }: { finding: Finding }) {
   const { explanation } = scoreFinding(finding);
 
+  // cweUrl(), not a template literal built here.
+  //
+  //   Two reasons. A URL assembled inside a JSX attribute is a URL no
+  //   checker can find, so `npm run refs` could not verify it. And the old
+  //   version pasted whatever the model wrote straight into the path: a
+  //   finding with cwe "CWE-injection" rendered a link to a 404 that looked
+  //   exactly like a citation. cweUrl returns null instead.
+  const catalogue = cweUrl(finding.cwe);
+  const sources = referencesForCwe(finding.cwe, CITABLE_RULES);
+
+  const link =
+    "w-fit font-mono text-[10.5px] text-eyeshine-dim underline decoration-dotted" +
+    " underline-offset-4 hover:text-eyeshine focus-visible:outline" +
+    " focus-visible:outline-1 focus-visible:outline-eyeshine";
+
   return (
     <div className="flex flex-col gap-1.5">
       <h3 className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
         Why this rank
       </h3>
       <p className="text-[12.5px] leading-relaxed text-muted">{explanation}</p>
-      {finding.cwe && (
-        <a
-          href={`https://cwe.mitre.org/data/definitions/${finding.cwe.replace(/^CWE-/, "")}.html`}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="w-fit font-mono text-[10.5px] text-eyeshine-dim underline decoration-dotted underline-offset-4 hover:text-eyeshine focus-visible:outline focus-visible:outline-1 focus-visible:outline-eyeshine"
-        >
+      {catalogue && (
+        <a href={catalogue} target="_blank" rel="noreferrer noopener" className={link}>
           {finding.cwe}
         </a>
+      )}
+
+      {/*
+        WHERE THE REMEDIATION COMES FROM.
+
+          The CWE link above is a classification, not a source: it names the
+          weakness and prescribes nothing. Until this block existed the
+          report showed only that link, which was easy to read as the
+          authority behind the advice.
+
+          When the corpus covers this weakness, the standards its fix was
+          written from are named here. When it does not, NOTHING is shown -
+          no substitute, no generic link - because a finding resting on the
+          model alone should look like one.
+      */}
+      {sources.length > 0 && (
+        <div className="mt-1 flex flex-col gap-1">
+          <h3 className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
+            Remediation guidance from
+          </h3>
+          {sources.map((ref) => (
+            <a
+              key={ref.url}
+              href={ref.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className={link}
+            >
+              {ref.title}
+            </a>
+          ))}
+        </div>
       )}
     </div>
   );
