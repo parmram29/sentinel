@@ -206,6 +206,62 @@ function shapeError(message: string): Error & { status: number } {
 }
 
 /**
+ * Escape the raw control characters a model leaves inside JSON strings.
+ *
+ *  WHY THIS IS THE COMMON FAILURE AND NOT AN EDGE CASE
+ *    JSON forbids an unescaped character below 0x20 inside a string. A
+ *    literal newline has to be written \n. Models know this and mostly do it
+ *    - until they are quoting somebody's source code, at which point they
+ *    paste the lines as they found them, newlines and all.
+ *
+ *    Every finding this tool produces carries an affectedCode field. QUOTING
+ *    MULTI-LINE CODE IS THE ENTIRE JOB, so the one thing most likely to
+ *    break the JSON is the thing the schema asks for on every finding.
+ *
+ *  WHY REPAIRING IS SAFE HERE, WHEN REPAIRING JSON USUALLY IS NOT
+ *    This only rewrites bytes that are ILLEGAL WHERE THEY APPEAR. A raw
+ *    newline inside a string literal cannot be valid JSON under any reading,
+ *    so replacing it with \n cannot change the meaning of a document that
+ *    would otherwise have parsed. Nothing outside a string is touched, and a
+ *    document that already parses never reaches this function.
+ */
+function escapeControlCharsInStrings(json: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+
+  for (const ch of json) {
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+
+    const code = ch.charCodeAt(0);
+    if (inString && code < 0x20) {
+      out +=
+        ch === "\n" ? "\\n" : ch === "\r" ? "\\r" : ch === "\t" ? "\\t"
+        : `\\u${code.toString(16).padStart(4, "0")}`;
+      continue;
+    }
+
+    out += ch;
+  }
+
+  return out;
+}
+
+/**
  * Models asked for raw JSON still sometimes wrap it in a fence or add a
  * sentence around it. Take the outermost object rather than failing on it.
  */
@@ -214,12 +270,52 @@ function parseJsonReport(text: string): unknown {
   const body = (fenced ? fenced[1] : text).trim();
   const first = body.indexOf("{");
   const last = body.lastIndexOf("}");
+  // shapeError, NOT a plain Error, AND THE JSON PATH GOT THIS WRONG TOO.
+  //
+  //   The tool path was fixed to throw shapeError. This one was left
+  //   throwing plain Errors, so when the FALLBACK failed, a production log
+  //   read:
+  //
+  //     [unknown] The audit call failed.
+  //       (provider said: "Model returned a malformed report.")
+  //
+  //   Wrong twice in one line. The provider never said that - Sentinel did,
+  //   about the provider - and 'unknown' is the classification for an error
+  //   nobody recognised, when this is the most recognised failure in the
+  //   file. errors.ts carries a comment warning about precisely this
+  //   misattribution; only half of it had been fixed.
   if (first === -1 || last <= first)
-    throw new Error("Model returned no JSON report.");
+    throw shapeError("Model returned no JSON report.");
+
+  const candidate = body.slice(first, last + 1);
+
   try {
-    return JSON.parse(body.slice(first, last + 1));
-  } catch {
-    throw new Error("Model returned a malformed report.");
+    return JSON.parse(candidate);
+  } catch (err: any) {
+    // ONE MORE ATTEMPT, at the single most likely cause. See above for why
+    // this repair cannot turn a valid document into a different one.
+    try {
+      return JSON.parse(escapeControlCharsInStrings(candidate));
+    } catch {
+      // KEEP THE PARSER'S OWN WORDS. This catch used to be bare `catch {}`,
+      // which threw away the only precise information anybody had.
+      //
+      //   "Model returned a malformed report" was true and led nowhere. It
+      //   sent a real debugging session after truncation, and after a token
+      //   ceiling that was raised from 16k to 24k for nothing, because the
+      //   message described the SYMPTOM and V8 had already described the
+      //   CAUSE - down to the character position.
+      //
+      //   The parser's message names the fault and its position and contains
+      //   none of the document, so it is safe to print: a report can quote a
+      //   credential out of somebody's source, and this never quotes the
+      //   report.
+      throw shapeError(
+        `Model returned a malformed report. The parser said: ${
+          err?.message ?? "unknown parse error"
+        }`,
+      );
+    }
   }
 }
 
@@ -451,8 +547,9 @@ async function qwenToolCall(
     const args: unknown = call.function.arguments;
     report =
       typeof args === "string" ? parseJsonReport(args) : (args as unknown);
-    if (!report || typeof report !== "object") throw new Error("not an object");
-  } catch {
+    if (!report || typeof report !== "object")
+      throw new Error("The tool arguments parsed, but not into an object.");
+  } catch (parseErr: any) {
     // shapeError, NOT a plain Error, and the difference is the whole audit.
     //
     //   A few lines up, "the model returned no tool call" throws shapeError
@@ -494,7 +591,14 @@ async function qwenToolCall(
           `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
       );
 
-    throw shapeError("Model returned a malformed report.");
+    // AND CARRY THE REASON OUT WITH IT.
+    //
+    //   This threw a fixed string, so parseJsonReport's diagnosis - which
+    //   names the fault and its character position - was produced and then
+    //   discarded one frame later. The operator saw "malformed report" and
+    //   had nothing to act on, which is how a token ceiling ended up being
+    //   raised twice for a fault that had nothing to do with tokens.
+    throw shapeError(parseErr?.message ?? "Model returned a malformed report.");
   }
 
   return {

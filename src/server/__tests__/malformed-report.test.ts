@@ -61,7 +61,7 @@ let lastJsonBody: any = null;
  * What the forced tool call returns. Each is a real shape a gateway has been
  * seen to produce, not an invented one.
  */
-type Mode = "fenced" | "prose" | "object" | "truncated" | "clean";
+type Mode = "fenced" | "prose" | "object" | "truncated" | "rawNewlines" | "clean";
 let mode: Mode = "truncated";
 
 function argumentsFor(): unknown {
@@ -79,6 +79,18 @@ function argumentsFor(): unknown {
     // Genuinely unrecoverable: starts valid, stops.
     case "truncated":
       return json.slice(0, 40);
+    // Illegal JSON, and the shape a model produces whenever it quotes code:
+    // the newlines inside the string are raw rather than escaped.
+    case "rawNewlines":
+      return JSON.stringify({
+        findings: [
+          {
+            ...REPORT.findings[0],
+            affectedCode: "PLACEHOLDER",
+          },
+        ],
+        seniorDeveloperTips: [],
+      }).replace('"PLACEHOLDER"', '"if (a == b) {\n  login();\n}"');
     case "clean":
     default:
       return json;
@@ -287,6 +299,50 @@ describe("6.5 a model that refuses forced tool calls while reasoning", () => {
     // off does not fix. Every model gets a forced attempt today.
     expect(supportsForcedToolCall("deepseek-v4-pro")).toBe(true);
     expect(supportsForcedToolCall("qwen-plus")).toBe(true);
+  });
+});
+
+describe("6.5 a report that quotes multi-line code still parses", () => {
+  it("repairs raw newlines inside string literals", async () => {
+    // THE FAILURE THIS EXISTS FOR, and it is not an edge case.
+    //
+    //   JSON forbids an unescaped character below 0x20 inside a string: a
+    //   literal newline must be written \n. Models mostly comply, until they
+    //   are quoting somebody's source code, at which point they paste the
+    //   lines as they found them.
+    //
+    //   Every finding carries an affectedCode field, so QUOTING MULTI-LINE
+    //   CODE IS THE JOB. The single most likely thing to break the JSON is
+    //   the thing the schema asks for on every finding.
+    //
+    //   Diagnosed only after the parser's own message was finally allowed
+    //   out of the catch block. Before that it read "malformed report", and
+    //   a real debugging session went after truncation instead, raising a
+    //   token ceiling twice for a fault that had nothing to do with tokens.
+    toolCalls = 0;
+    jsonCalls = 0;
+    mode = "rawNewlines";
+
+    const { runAudit } = await import("../06-ai/audit.js");
+    const outcome = await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+
+    const report = outcome.report as {
+      findings?: Array<{ affectedCode?: string }>;
+    };
+    expect(report.findings).toHaveLength(1);
+
+    // Repaired, not mangled: the newline survives as a real newline in the
+    // decoded value. A repair that silently dropped it would "pass" here
+    // while corrupting every quoted snippet in the product.
+    expect(report.findings?.[0]?.affectedCode).toBe(
+      "if (a == b) {\n  login();\n}",
+    );
+
+    // And it cost ONE call. Recovering in the tool path is the whole point;
+    // falling back would have billed twice for text that was always usable.
+    expect(toolCalls).toBe(1);
+    expect(jsonCalls).toBe(0);
+    expect(outcome.path).toBe("tool");
   });
 });
 
