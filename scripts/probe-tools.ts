@@ -71,6 +71,8 @@ interface Shape {
   /** What it would mean if this one worked. */
   meaning: string;
   body: Record<string, unknown>;
+  /** Overrides the default system prompt, where the shape needs a specific one. */
+  system?: string;
 }
 
 const SHAPES: Shape[] = [
@@ -107,12 +109,30 @@ const SHAPES: Shape[] = [
     body: { tools: [TOOL], tool_choice: "auto" },
   },
   {
-    name: "JSON mode (what runs today)",
+    name: "JSON mode (the old fallback)",
     meaning:
-      "The control. If this is the only one that passes, the current\n" +
-      "     workaround is not a workaround, it is the answer, and the 5 percent\n" +
-      "     parse-failure rate is the honest cost of this model.",
+      "The control. If this is the only one that passes, the JSON-mode\n" +
+      "     fallback is not a workaround, it is the answer, and the parse-failure\n" +
+      "     rate is the honest cost of this model.",
     body: { response_format: { type: "json_object" } },
+    // THE FIRST VERSION OF THIS SHAPE FAILED, AND THE PROBE WAS WRONG, NOT
+    // THE SERVER.
+    //
+    //   <400> 'messages' must contain the word 'json' in some form, to use
+    //   'response_format' of type 'json_object'
+    //
+    //   That looked like a live bug in the audit path until the actual
+    //   request was checked: jsonMode() appends JSON_MODE_INSTRUCTION, which
+    //   says "Return ONLY a single JSON object", so production has always
+    //   satisfied the rule. The probe used a shorter system prompt and
+    //   tripped a requirement production never meets.
+    //
+    //   A control that does not send what production sends is not a control.
+    //   It nearly produced a confident report of a bug that did not exist,
+    //   which would have been worse than finding nothing.
+    system:
+      "You are a security auditor. Return ONLY a single JSON object " +
+      "describing what you find. No prose, no markdown fences.",
   },
 ];
 
@@ -141,7 +161,9 @@ async function main() {
         messages: [
           {
             role: "system",
-            content: "You are a security auditor. Report findings in the required structure.",
+            content:
+              shape.system ??
+              "You are a security auditor. Report findings in the required structure.",
           },
           { role: "user", content: SAMPLE },
         ],

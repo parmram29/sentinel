@@ -227,12 +227,28 @@ with a 95% CI of [35.3%, 52.7%], which overlaps the above across a wide band.
 The two samples cannot distinguish the models. Higher, yes; better, not
 demonstrated.
 
-**Expect about 5 files in 100 to fail on deepseek-v4-pro.** It rejects forced
-tool calls, so the audit runs in JSON mode, which is a weaker guarantee than
-a provider-enforced schema. Those files are listed under an `INCOMPLETE`
-banner and excluded from the denominator, which is why `n` is 97 and not
-higher. qwen-plus, with the forced schema, lost none. Failures well above
-that rate mean something else is wrong.
+**That run lost 5 files in 100, and it should not happen again.** DeepSeek
+refused a forced tool call, so the audit fell back to JSON mode, which is a
+weaker guarantee than a provider-enforced schema, and 5 files returned output
+that would not parse. They are listed under an `INCOMPLETE` banner and
+excluded from the denominator, which is why `n` is 97.
+
+The cause was `tool_choice` conflicting with DeepSeek's reasoning mode, not a
+model without tools. The audit now sends `enable_thinking: false` on the tool
+path for those models and gets the schema back. **The numbers above predate
+that fix**, so the next `--model` run measures a different thing: schema
+enforced, and reasoning off, which is a different model. Expect the failures
+to disappear and the precision to move in some direction.
+
+If a model ever does start failing this way, ask the provider rather than
+guessing:
+
+```bash
+npm run probe
+```
+
+Four small requests, a fraction of a cent, and it names the request shape the
+model will accept.
 
 ---
 

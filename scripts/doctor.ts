@@ -44,7 +44,7 @@ import {
   withRegion,
 } from "../src/server/01-config/models.js";
 import { MODEL_LADDER } from "../src/server/06-ai/ladder.js";
-import { supportsForcedToolCall } from "../src/server/06-ai/audit.js";
+import { needsThinkingDisabled, supportsForcedToolCall } from "../src/server/06-ai/audit.js";
 
 const ok = (m: string) => console.log(`  \x1b[32m[ok]\x1b[0m ${m}`);
 const bad = (m: string) => console.log(`  \x1b[31m[!!]\x1b[0m ${m}`);
@@ -278,14 +278,20 @@ async function checkQwen(apiKey: string) {
   //
   //   This used to force a tool call unconditionally, and then reported a
   //   hard failure for DeepSeek with the advice "try a different model".
-  //   That was wrong twice over: the server does not force a tool call for
-  //   these models any more, so the thing doctor tested was not the thing
-  //   that runs; and the audit works perfectly well through JSON mode, so
-  //   the model needed no changing.
+  //   That was wrong twice over: the server did not force a tool call for
+  //   these models, so the thing doctor tested was not the thing that runs;
+  //   and the audit worked perfectly well through JSON mode, so the model
+  //   needed no changing.
   //
   //   A diagnostic that tests a path the product does not take will
   //   eventually condemn a working configuration. That is worse than no
   //   check, because somebody acts on it.
+  //
+  //   THE SAME RULE APPLIES TO enable_thinking, and it is why the parameter
+  //   is spread in below rather than left out. The server now sends it to
+  //   deepseek so it can force a tool call; doctor omitting it would
+  //   reproduce the original 400 and report a broken configuration that
+  //   works. Whatever runAudit sends, this has to send.
   const forced = supportsForcedToolCall(demo);
   const t0 = Date.now();
 
@@ -305,7 +311,8 @@ async function checkQwen(apiKey: string) {
         },
       ],
       tool_choice: { type: "function", function: { name: AUDIT_TOOL.name } },
-    });
+      ...(needsThinkingDisabled(demo) ? { enable_thinking: false } : {}),
+    } as any);
     const call = resp.choices[0]?.message?.tool_calls?.[0];
     if (!call) throw new Error("Model replied but returned no tool call.");
     JSON.parse((call as any).function.arguments);
@@ -384,7 +391,8 @@ async function checkQwen(apiKey: string) {
           },
         ],
         tool_choice: { type: "function", function: { name: "audit_report" } },
-      });
+        ...(needsThinkingDisabled(tier) ? { enable_thinking: false } : {}),
+      } as any);
       if (real.choices[0]?.finish_reason === "length")
         throw new Error(
           `report truncated at ${MAX_TOKENS} tokens - lower AUDIT_MAX_TOKENS is not the fix here, raise it`,

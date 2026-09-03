@@ -86,39 +86,69 @@ function truncationError(maxTokens: number): Error {
   );
 }
 
-/** Signal that the request SHAPE was refused, so the fallback should run. */
 /**
- * Models that REFUSE a forced tool call, so the first attempt is wasted.
+ * Models whose reasoning mode has to be switched OFF to force a tool call.
  *
- *  THE FAILURE, FROM A REAL doctor RUN AGAINST deepseek-v4-flash:
+ *  THE FAILURE, FROM A REAL doctor RUN AGAINST deepseek-v4-flash. The last
+ *  three words are the entire diagnosis and were misread the first time:
  *
  *    <400> InternalError.Algo.InvalidParameter: The tool_choice parameter
- *    does not support being set to required or object in thinking mode
+ *    does not support being set to required or object IN THINKING MODE
  *
- *  The JSON-mode fallback catches this and the audit succeeds, so nothing
- *  looks broken. What it costs is invisible: EVERY audit makes two billed
- *  calls instead of one, because the first is guaranteed to fail before it
- *  is sent. On a 100-file evaluation that is a hundred requests spent
- *  proving a fact already known.
+ *  THAT IS NOT "THIS MODEL HAS NO TOOLS". It is two features that cannot be
+ *  combined: the model has tools, thinking mode is on by default, and the
+ *  gateway will not accept a forced tool_choice beside it. Nothing here was
+ *  sending enable_thinking at all, so the vendor's default settled a
+ *  conflict nobody had noticed was a conflict.
  *
- *  So the tool path is skipped for these models rather than attempted and
- *  recovered. The fallback stays exactly where it was: this is not a
- *  replacement for it, it is a way of not calling it on purpose.
+ *  This file previously answered by giving up - deepseek skipped the tool
+ *  path entirely and went straight to JSON mode. That stopped paying for a
+ *  call guaranteed to fail, which was worth doing, but it surrendered the
+ *  provider-enforced schema, and the measured price of that was 5 of 100
+ *  files returning output that would not parse.
  *
- *  WHY A LIST AND NOT A PROBE.
- *    Learning it at runtime means one wasted call per process, and a cache
+ *  `npm run probe` asked the provider directly rather than guessing:
+ *
+ *    forced tool call                  400, thinking mode conflict
+ *    forced tool call, thinking off    OK
+ *    optional tool call                OK
+ *
+ *  So the schema is recoverable, for one extra request parameter.
+ *
+ *  WHY A LIST AND NOT A PROBE AT RUNTIME.
+ *    Learning it per process means one wasted call each time, and a cache
  *    that is wrong after a vendor changes something. A named list is
  *    explicit, costs nothing, and is checkable against the vendor's docs -
- *    the same argument as the issuer patterns in 3.9.
+ *    the same argument as the issuer patterns in 3.9. `npm run probe` is
+ *    how the list gets checked, deliberately by hand.
  *
- *  ADD TO THIS when a model rejects tool_choice. The symptom is a warning
- *  about retrying in JSON mode on EVERY audit rather than occasionally.
+ *  ADD TO THIS when a model rejects tool_choice while reasoning. The symptom
+ *  is a warning about retrying in JSON mode on EVERY audit rather than
+ *  occasionally. Run `npm run probe` before adding anything: if thinking-off
+ *  does not fix it, the model belongs in NO_FORCED_TOOL_CALL instead.
  */
-const NO_FORCED_TOOL_CALL = [/^deepseek-v4/];
+const NEEDS_THINKING_DISABLED = [/^deepseek-v4/];
+
+export function needsThinkingDisabled(model: string): boolean {
+  return NEEDS_THINKING_DISABLED.some((p) => p.test(model));
+}
+
+/**
+ * Models that refuse a forced tool call NO MATTER WHAT, so the first attempt
+ * is wasted and is skipped.
+ *
+ *  Empty today, and kept rather than deleted because the escape hatch is the
+ *  point: a model may yet reject tool_choice for a reason that switching
+ *  reasoning off does not fix. `npm run probe` distinguishes the two cases -
+ *  if no forced shape passes, the model goes here.
+ */
+const NO_FORCED_TOOL_CALL: RegExp[] = [];
 
 export function supportsForcedToolCall(model: string): boolean {
   return !NO_FORCED_TOOL_CALL.some((p) => p.test(model));
 }
+
+/** Signal that the request SHAPE was refused, so the fallback should run. */
 
 function shapeError(message: string): Error & { status: number } {
   const err = new Error(message) as Error & { status: number };
@@ -309,7 +339,20 @@ async function qwenToolCall(
     ],
     // Not "you may use this tool" - "you MUST".
     tool_choice: { type: "function", function: { name: TOOL_NAME } },
-  });
+
+    // THE PARAMETER THAT BUYS BACK THE SCHEMA.
+    //
+    //   deepseek-v4 runs with reasoning on by default, and this gateway
+    //   refuses a forced tool_choice beside it. Switching reasoning off is
+    //   what makes the two compatible; see NEEDS_THINKING_DISABLED above for
+    //   the error that says so and the probe that confirmed it.
+    //
+    //   Spread rather than set unconditionally, because it is a DashScope
+    //   extension to the OpenAI-compatible body. Sending it to a provider
+    //   that has never heard of it is a good way to earn a 400 from a model
+    //   that was working fine, so it goes only to the models that need it.
+    ...(needsThinkingDisabled(model) ? { enable_thinking: false } : {}),
+  } as any);
 
   if (resp.choices[0]?.finish_reason === "length")
     throw truncationError(maxTokens);

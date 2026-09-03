@@ -351,12 +351,20 @@ that way is that the overlapping-interval test is precisely what confidence
 intervals are for. Reporting 43.8% to 51.5% as a gain would be using the
 point estimates while ignoring the machinery built to stop exactly that.
 
-**The smaller $n$ is itself a finding.** deepseek-v4-pro rejects forced tool
-calls, so it runs in JSON mode, and 5 of 100 files returned output that would
-not parse. qwen-plus, with a provider-enforced schema, lost none. That is a
-5% loss of coverage traded for a precision gain that could not be
-demonstrated - a real cost against an unproven benefit, which is worth
-writing down in that order.
+**The smaller $n$ was itself a finding, and it turned out to be fixable.**
+deepseek-v4-pro refused the forced tool call, so it ran in JSON mode, and 5
+of 100 files returned output that would not parse. qwen-plus, with a
+provider-enforced schema, lost none. At the time that read as a 5% loss of
+coverage traded for a precision gain that could not be demonstrated.
+
+The trade was not real. The provider's error said `tool_choice` is
+unsupported *in thinking mode* - two features conflicting, not one missing -
+and the audit was sending no reasoning parameter at all, so the vendor's
+default was settling it. Sending `enable_thinking: false` on the tool path
+restores the schema. So the deepseek row above is a measurement of a
+configuration that no longer exists, and the next run measures schema
+enforced with reasoning off, which is a third model rather than a cleaner
+reading of the second.
 
 The shape is unchanged and more interesting than either figure. The model
 finds nearly everything and is wrong about as often as it is right when it

@@ -49,6 +49,15 @@ let toolCalls = 0;
 let jsonCalls = 0;
 
 /**
+ * The last request body of each kind, so a test can assert on what was SENT
+ * and not only on what came back. enable_thinking has no visible effect on a
+ * mock's reply, so a test that only checked the report would pass whether the
+ * parameter was sent or not.
+ */
+let lastToolBody: any = null;
+let lastJsonBody: any = null;
+
+/**
  * What the forced tool call returns. Each is a real shape a gateway has been
  * seen to produce, not an invented one.
  */
@@ -87,6 +96,7 @@ beforeAll(async () => {
 
     if (isJsonMode) {
       jsonCalls++;
+      lastJsonBody = req.body;
       return res.json({
         choices: [
           {
@@ -99,6 +109,7 @@ beforeAll(async () => {
     }
 
     toolCalls++;
+    lastToolBody = req.body;
     return res.json({
       choices: [
         {
@@ -208,20 +219,28 @@ describe("6.5 unparseable tool arguments are recovered, not fatal", () => {
   });
 });
 
-describe("6.5 a model that refuses forced tool calls skips straight to JSON", () => {
-  it("makes ONE call for deepseek, not two", async () => {
-    // THE COST BUG THIS PREVENTS.
-    //   doctor found it against the real provider before a run was paid for:
+describe("6.5 a model that refuses forced tool calls while reasoning", () => {
+  it("keeps the forced schema for deepseek by switching thinking off", async () => {
+    // THIS TEST USED TO ASSERT THE OPPOSITE, and the reversal is the point.
+    //
+    //   It read: toolCalls === 0, jsonCalls === 1, path 'json'. deepseek was
+    //   treated as a model without tools and sent straight to JSON mode,
+    //   because of this:
     //
     //     <400> The tool_choice parameter does not support being set to
-    //     required or object in thinking mode
+    //     required or object IN THINKING MODE
     //
-    //   The fallback caught it and the audit succeeded, so nothing looked
-    //   broken. What it cost was invisible: every audit made two billed calls
-    //   instead of one, because the first could never succeed.
+    //   Those last three words were skipped. That error is two features
+    //   conflicting, not a missing one, and nothing in the codebase was
+    //   sending enable_thinking, so the vendor's default was quietly settling
+    //   it. `npm run probe` asked the provider and the forced call succeeds
+    //   with reasoning off.
     //
-    //   jsonCalls === 1 with toolCalls === 0 is the whole assertion. Checking
-    //   only that the audit succeeded would pass either way.
+    //   WHAT THE OLD BEHAVIOUR COST: the provider-enforced schema, and with
+    //   it 5 of 100 files on a paid evaluation returning output that would
+    //   not parse. Skipping a doomed call saved money; it also gave up the
+    //   guarantee the tool path exists for, and only one of those was
+    //   noticed at the time.
     toolCalls = 0;
     jsonCalls = 0;
     mode = "clean";
@@ -229,32 +248,82 @@ describe("6.5 a model that refuses forced tool calls skips straight to JSON", ()
     const { runAudit } = await import("../06-ai/audit.js");
     const outcome = await runAudit("const a = 1;", "deepseek-v4-pro", 2000, "a.ts");
 
-    expect(toolCalls).toBe(0);
-    expect(jsonCalls).toBe(1);
-    expect(outcome.path).toBe("json");
+    expect(toolCalls).toBe(1);
+    expect(jsonCalls).toBe(0);
+    expect(outcome.path).toBe("tool");
     expect((outcome.report as { findings?: unknown[] }).findings).toHaveLength(1);
   });
 
-  it("still tries the tool call for models that accept one", async () => {
-    // The skip must stay narrow. Applying it too widely would give up the
-    // forced schema for every model, which is the guarantee the tool path
-    // exists to provide.
+  it("sends enable_thinking only to the models that need it", async () => {
+    // The parameter is a DashScope extension, not part of the OpenAI API.
+    // Sending it to a provider that has never heard of it is a good way to
+    // earn a 400 from a model that was working, so this pins the narrowness
+    // rather than only the presence.
     toolCalls = 0;
-    jsonCalls = 0;
+    lastToolBody = null;
     mode = "clean";
 
     const { runAudit } = await import("../06-ai/audit.js");
-    await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+    await runAudit("const a = 1;", "deepseek-v4-pro", 2000, "a.ts");
+    expect(lastToolBody?.enable_thinking).toBe(false);
 
-    expect(toolCalls).toBe(1);
-    expect(jsonCalls).toBe(0);
+    await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+    expect(lastToolBody).not.toHaveProperty("enable_thinking");
+    expect(toolCalls).toBe(2);
   });
 
-  it("names which models refuse, so the list is checkable", async () => {
-    const { supportsForcedToolCall } = await import("../06-ai/audit.js");
-    expect(supportsForcedToolCall("deepseek-v4-pro")).toBe(false);
-    expect(supportsForcedToolCall("deepseek-v4-flash-0731")).toBe(false);
+  it("names which models need it, so the list is checkable", async () => {
+    const { needsThinkingDisabled, supportsForcedToolCall } = await import(
+      "../06-ai/audit.js"
+    );
+
+    expect(needsThinkingDisabled("deepseek-v4-pro")).toBe(true);
+    expect(needsThinkingDisabled("deepseek-v4-flash-0731")).toBe(true);
+    expect(needsThinkingDisabled("qwen-plus")).toBe(false);
+    expect(needsThinkingDisabled("claude-opus-4-6")).toBe(false);
+
+    // The give-up list is empty now, and the escape hatch is kept rather than
+    // deleted: a model may yet reject tool_choice for a reason that thinking
+    // off does not fix. Every model gets a forced attempt today.
+    expect(supportsForcedToolCall("deepseek-v4-pro")).toBe(true);
     expect(supportsForcedToolCall("qwen-plus")).toBe(true);
-    expect(supportsForcedToolCall("claude-opus-4-6")).toBe(true);
+  });
+});
+
+describe("6.5 JSON mode says the word the gateway requires", () => {
+  it("puts 'json' in the messages, because the provider rejects it otherwise", async () => {
+    // FOUND BY A PROBE THAT WAS ITSELF WRONG, WHICH IS WHY IT IS PINNED HERE.
+    //
+    //   npm run probe sent a JSON-mode request with a short system prompt and
+    //   got back:
+    //
+    //     <400> 'messages' must contain the word 'json' in some form, to use
+    //     'response_format' of type 'json_object'
+    //
+    //   That read as a live bug in the audit path. It was not: jsonMode()
+    //   appends JSON_MODE_INSTRUCTION, which opens "Return ONLY a single JSON
+    //   object", so production has always satisfied the rule by accident of
+    //   wording.
+    //
+    //   BY ACCIDENT OF WORDING IS THE PROBLEM. Anybody rewording that
+    //   instruction without the literal word "json" would break every
+    //   fallback audit against this gateway, and the failure would appear as
+    //   a 400 about response_format rather than as a prompt edit. So the
+    //   dependency is now asserted rather than assumed.
+    toolCalls = 0;
+    jsonCalls = 0;
+    lastJsonBody = null;
+    mode = "clean";
+
+    const { runAudit } = await import("../06-ai/audit.js");
+    // A model with no forced tool call available takes the JSON path. Forcing
+    // the failure with a truncated tool call keeps this independent of which
+    // models happen to be listed above.
+    mode = "truncated";
+    await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+
+    expect(jsonCalls).toBe(1);
+    const sent = JSON.stringify(lastJsonBody?.messages ?? []).toLowerCase();
+    expect(sent).toContain("json");
   });
 });
