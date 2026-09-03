@@ -71,6 +71,31 @@ export function classifyAuditError(
     message: lines.join(" ") + ` (provider said: "${detail}")`,
   });
 
+  // OUR OWN PARSER'S FAILURES, IDENTIFIED BY A FLAG RATHER THAN BY WORDING.
+  //
+  //   This used to be `/^Model returned /.test(detail)` further down, which
+  //   worked only for as long as nobody changed the wording of a message.
+  //   Somebody did: a new shapeError beginning "Model's report was cut off"
+  //   failed that test, fell through to the truncation rule below because it
+  //   mentioned a token limit, and was classified 'truncated' - which is
+  //   FATAL. The JSON-mode fallback silently stopped running for that case.
+  //
+  //   The same class of dependency was found in JSON_MODE_INSTRUCTION an
+  //   hour earlier. Twice is a pattern, so this asks the error what it IS
+  //   rather than reading its prose.
+  //
+  //   Note this must come before the truncation rule: a shape failure that
+  //   merely MENTIONS the token limit as a likely cause is still a guess,
+  //   and it should still be retried. A real truncation - finish_reason
+  //   'length' - throws a plain Error without this flag, so it still lands
+  //   on the fatal rule below, which is right: retrying with the same
+  //   ceiling would truncate again and bill for the privilege.
+  if (err?.sentinelShapeFailure)
+    return {
+      kind: "request",
+      message: `Sentinel could not read the response: ${detail}`,
+    };
+
   // Truncation already carries its own actionable message.
   if (/output token limit/i.test(detail))
     return { kind: "truncated", message: detail };
@@ -144,12 +169,9 @@ export function classifyAuditError(
     //   That is worse than terse. It sends whoever is debugging to the
     //   provider's dashboard looking for an error that is not there, when
     //   the fault is in this repository.
-    if (/^Model returned /.test(detail))
-      return {
-        kind: "request",
-        message: `Sentinel could not read the response: ${detail}`,
-      };
-
+    // The ours-or-theirs split now happens above, on the flag. By here the
+    // error came from the provider, so quoting it as the provider's words is
+    // accurate.
     return say("request", "The provider rejected the shape of the audit request.");
   }
 

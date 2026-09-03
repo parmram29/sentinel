@@ -290,6 +290,66 @@ describe("6.5 a model that refuses forced tool calls while reasoning", () => {
   });
 });
 
+describe("6.5 a cut-off report is named as one, not called malformed", () => {
+  it("tells the operator the token limit is the likely cause", async () => {
+    // FROM A REAL PRODUCTION LOG, on a 49KB payload routed to
+    // deepseek-v4-pro:
+    //
+    //   deepseek-v4-pro rejected the forced tool call; retrying in JSON
+    //   mode. Sentinel could not read the response: Model returned a
+    //   malformed report.
+    //
+    // "Malformed" reads as the model producing nonsense, and the action for
+    // nonsense is to retry or switch models. The actual cause was a report
+    // cut off at the output token ceiling, where the action is to raise
+    // AUDIT_MAX_TOKENS. The message pointed away from the fix.
+    toolCalls = 0;
+    jsonCalls = 0;
+    mode = "truncated";
+
+    const warnings: string[] = [];
+    const realWarn = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
+
+    try {
+      const { runAudit } = await import("../06-ai/audit.js");
+      await runAudit("const a = 1;", "qwen-plus", 2000, "a.ts");
+    } finally {
+      console.warn = realWarn;
+    }
+
+    const warned = warnings.join("\n");
+    expect(warned).toContain("cut off");
+    expect(warned).toContain("AUDIT_MAX_TOKENS");
+
+    // The claim that was flatly untrue: the provider accepted this call.
+    expect(warned).not.toContain("rejected");
+
+    // And it still recovers. A better message must not cost the fallback.
+    expect(jsonCalls).toBe(1);
+  });
+
+  it("does not blame the token limit for output that is merely wrong", async () => {
+    // The dangerous half of the above. Telling somebody to raise a ceiling
+    // that is not the cause wastes their time and their money, so gibberish
+    // that happens to fail parsing must NOT be reported as truncation.
+    const { looksTruncated } = await import("../06-ai/audit.js");
+
+    expect(looksTruncated('{"findings":[{"finding":"SQL inj')).toBe(true);
+    expect(looksTruncated('{"a":"unclosed string')).toBe(true);
+
+    expect(looksTruncated('{"findings":[]}')).toBe(false);
+    expect(looksTruncated("not json at all")).toBe(false);
+    expect(looksTruncated('{"a":1} trailing rubbish')).toBe(false);
+
+    // Braces and quotes INSIDE strings must not be counted, or any report
+    // quoting code would look unbalanced. Audit reports quote code by
+    // definition, so this is the common case, not an edge one.
+    expect(looksTruncated('{"a":"}"}')).toBe(false);
+    expect(looksTruncated('{"a":"he said \\"hi\\" ok"}')).toBe(false);
+  });
+});
+
 describe("6.5 JSON mode says the word the gateway requires", () => {
   it("puts 'json' in the messages, because the provider rejects it otherwise", async () => {
     // FOUND BY A PROBE THAT WAS ITSELF WRONG, WHICH IS WHY IT IS PINNED HERE.

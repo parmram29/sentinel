@@ -150,9 +150,58 @@ export function supportsForcedToolCall(model: string): boolean {
 
 /** Signal that the request SHAPE was refused, so the fallback should run. */
 
+/**
+ * Did this JSON stop in the middle rather than being malformed all through?
+ *
+ *  Counts brackets outside of string literals. An object that opens and never
+ *  closes was cut off; one that closes and then has trailing rubbish is a
+ *  different problem and is deliberately NOT reported as truncation, because
+ *  telling somebody to raise a token limit that is not the cause wastes their
+ *  time and their money.
+ *
+ *  Escapes matter: a quote inside a string must not be read as the end of it,
+ *  or a report containing code with quotes in it looks unbalanced.
+ */
+export function looksTruncated(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (const ch of trimmed) {
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (ch === "{" || ch === "[") depth++;
+    else if (ch === "}" || ch === "]") depth--;
+  }
+
+  // Still inside a string, or still nested, means the text ran out early.
+  return inString || depth > 0;
+}
+
 function shapeError(message: string): Error & { status: number } {
-  const err = new Error(message) as Error & { status: number };
+  const err = new Error(message) as Error & {
+    status: number;
+    sentinelShapeFailure: boolean;
+  };
   err.status = 400;
+  // Marks this as OUR parser's complaint rather than the provider's, so
+  // classifyAuditError can tell them apart without reading the wording. See
+  // the note on the flag in 06-ai/errors.ts for what breaking that cost.
+  err.sentinelShapeFailure = true;
   return err;
 }
 
@@ -233,8 +282,26 @@ export async function runAudit(
     } catch (err: any) {
       const { kind, message } = classifyAuditError(err, model);
       if (!RECOVERABLE.includes(kind)) throw err;
+      // "rejected" WAS THE WRONG WORD AND SENT THE READER TO THE WRONG PLACE.
+      //
+      //   This branch catches every recoverable failure, but the text named
+      //   only one of them. In production it printed
+      //
+      //     deepseek-v4-pro rejected the forced tool call; retrying in JSON
+      //     mode. Sentinel could not read the response: Model returned a
+      //     malformed report.
+      //
+      //   and those two halves contradict each other. A rejected call returns
+      //   no report to be malformed. What actually happened was the opposite:
+      //   the provider ACCEPTED the forced call and the report came back
+      //   unreadable - which, given the enable_thinking fix, is now the
+      //   likelier of the two and was the one the message did not describe.
+      //
+      //   The detail after the semicolon was right all along. The prefix was
+      //   overwriting it with a guess.
       console.warn(
-        `[Sentinel] ${model} rejected the forced tool call; retrying in JSON mode. ${message}`,
+        `[Sentinel] ${model}: the forced tool call did not produce a usable ` +
+          `report; retrying in JSON mode. ${message}`,
       );
       outcome = await jsonMode(model, maxTokens, userMessage, rules);
     }
@@ -401,6 +468,32 @@ async function qwenToolCall(
     //   Found by a real evaluation run against qwen-plus, which died on the
     //   sixth file of twenty-five and reported nothing - after the first
     //   five had already been paid for.
+    // TRUNCATION AND GIBBERISH ARE THE SAME MESSAGE, AND THEY NEED
+    // DIFFERENT ACTIONS.
+    //
+    //   Seen in production on a 49KB payload routed to deepseek-v4-pro: the
+    //   tool call was accepted, the arguments came back cut off mid-object,
+    //   and the log said "Model returned a malformed report" - which reads
+    //   as the model producing nonsense. The fix for nonsense is to retry
+    //   or change model. The fix for a truncated report is to raise
+    //   AUDIT_MAX_TOKENS, and nothing in that message pointed there.
+    //
+    //   finish_reason above catches the honest case, but a gateway that sets
+    //   finish_reason to "tool_calls" while still cutting the arguments
+    //   short slips past it. So the text itself is inspected: JSON that
+    //   opens an object and never closes it did not get finished.
+    //
+    //   The fallback still runs either way - this only changes what the
+    //   operator is told, which is the whole difference between a fixable
+    //   problem and a mysterious one.
+    const raw = call.function.arguments;
+    if (typeof raw === "string" && looksTruncated(raw))
+      throw shapeError(
+        `Model's report was cut off after ${raw.length.toLocaleString()} characters, ` +
+          `which usually means the ${maxTokens.toLocaleString()} output token limit. ` +
+          `Raise AUDIT_MAX_TOKENS or audit a smaller payload.`,
+      );
+
     throw shapeError("Model returned a malformed report.");
   }
 
