@@ -212,15 +212,27 @@ pack off, and comparing the two precision lower bounds is the only way to
 know whether the pack earns its tokens. If it does not move them, the honest
 conclusion is to cut it.
 
-Most recent measurement, qwen-plus with the pack on:
+Most recent measurement, deepseek-v4-pro with the pack on:
 
 ```
-precision  43.8%   95% CI [35.3%, 52.7%]   n=121
-recall     93.0%   95% CI [83.3%, 97.2%]   n=57
+precision  51.5%   95% CI [41.7%, 61.2%]   n=97
+recall     94.3%   95% CI [84.6%, 98.1%]   n=53
 ```
 
-The model finds nearly everything and is wrong more often than it is right
+The model finds nearly everything and is wrong about as often as it is right
 when it speaks. That is why a model finding never fails a commit status.
+
+**Do not read this as an improvement over qwen-plus.** That run scored 43.8%
+with a 95% CI of [35.3%, 52.7%], which overlaps the above across a wide band.
+The two samples cannot distinguish the models. Higher, yes; better, not
+demonstrated.
+
+**Expect about 5 files in 100 to fail on deepseek-v4-pro.** It rejects forced
+tool calls, so the audit runs in JSON mode, which is a weaker guarantee than
+a provider-enforced schema. Those files are listed under an `INCOMPLETE`
+banner and excluded from the denominator, which is why `n` is 97 and not
+higher. qwen-plus, with the forced schema, lost none. Failures well above
+that rate mean something else is wrong.
 
 ---
 

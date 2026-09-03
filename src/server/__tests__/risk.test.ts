@@ -87,11 +87,16 @@ describe("L.5 reliability is measured, not asserted", () => {
   });
 
   it("keeps the model below a coin flip, now on evidence rather than a guess", () => {
-    // It was 0.35 as a deliberately pessimistic placeholder. Measured, it is
-    // 0.353 - the guess was right to three decimals, which is luck, but it
-    // does mean the ranking never depended on a flattering number.
+    // It was 0.35 as a deliberately pessimistic placeholder. qwen-plus
+    // measured 0.353, which was luck to three decimals but did mean the
+    // ranking never depended on a flattering number.
+    //
+    // deepseek-v4-pro measures 0.417 (50 of 97). Still under a coin flip,
+    // which is the assertion that carries meaning here: the LOWER BOUND of
+    // what the audit model gets right, whichever model it is, has never
+    // reached 0.5. That is the fact blocksMerge() is built on.
     expect(detectorReliability("model")).toBeLessThan(0.5);
-    expect(detectorReliability("model")).toBeCloseTo(0.353, 3);
+    expect(detectorReliability("model")).toBeCloseTo(0.417, 3);
   });
 
   it("ranks the stronger evidence above the weaker", () => {
@@ -108,7 +113,7 @@ describe("L.5 reliability is measured, not asserted", () => {
 });
 
 describe("L.5 ranking is expected loss, and it is not the blocking rule", () => {
-  it("ranks a certain HIGH above a probable CRITICAL, now that certainty is measured", () => {
+  it("ranks a probable CRITICAL above a certain HIGH again, on the current model", () => {
     // THIS TEST ORIGINALLY ASSERTED THE OPPOSITE, AND IT FAILED.
     //
     //   The expectation was that the score would reproduce 6.7's rule that
@@ -131,11 +136,32 @@ describe("L.5 ranking is expected loss, and it is not the blocking rule", () => 
     //   0.904 / 0.210 is 4.3x, which clears the 4x that one severity step
     //   costs.
     //
-    //   THIS IS THE CONSTRUCTION WORKING, NOT DRIFTING. A detector is
-    //   supposed to earn its ranking as evidence accumulates, and this is
-    //   what earning it looks like from the inside. The test now pins the
-    //   crossover rather than either side of it, so that a future change to
-    //   the corpus has to be looked at rather than absorbed.
+    //   THAT WAS THE CONSTRUCTION WORKING, NOT DRIFTING. A detector is
+    //   supposed to earn its ranking as evidence accumulates.
+    //
+    //   THE VERSION ABOVE THEN FAILED TOO, WHEN THE AUDIT MODEL CHANGED:
+    //
+    //       probable CRITICAL  0.250 x 256 = 64.1
+    //       certain HIGH       0.904 x  64 = 57.8
+    //
+    //   The comment two lines below this one used to say the ordering "would
+    //   flip back if the model were ever measured above about 0.23".
+    //   deepseek-v4-pro measured 0.417, and 0.417 x 0.6 is 0.250. The test
+    //   predicted its own failure and then collected on it, which is the
+    //   only reason this reversal got read instead of absorbed.
+    //
+    //   WHY THIS REVERSAL IS WEAKER EVIDENCE THAN THE LAST ONE. The 25-to-100
+    //   crossover was more measurement of the same detector. This one is a
+    //   different detector, and the two samples overlap:
+    //
+    //       qwen-plus        43.8%   95% CI [35.3, 52.7]   n=121
+    //       deepseek-v4-pro  51.5%   95% CI [41.7, 61.2]   n=97
+    //
+    //   So the ordering moved on a difference nobody demonstrated. It is
+    //   still the right constant - scoring with a reliability measured on a
+    //   model that is no longer in the request path would be staler, not
+    //   safer - but the ordering is provisional and this test exists to make
+    //   the next flip visible too.
     const verified = scoreFinding(
       f({ severity: "High", detector: "secret", confidence: "certain" }),
     );
@@ -143,12 +169,13 @@ describe("L.5 ranking is expected loss, and it is not the blocking rule", () => 
       f({ severity: "Critical", detector: "model", confidence: "probable" }),
     );
 
-    expect(verified.score).toBeGreaterThan(guessed.score);
+    expect(guessed.score).toBeGreaterThan(verified.score);
 
     // And the margin is narrow, which is the honest part: one severity step
-    // is still worth roughly four times an evidence step, so this ordering
-    // would flip back if the model were ever measured above about 0.23.
-    expect(verified.score / guessed.score).toBeLessThan(1.15);
+    // is worth roughly four times an evidence step, so this ordering flips
+    // back the moment the model is measured below about 0.23 again. Both
+    // sides of that line are one re-measurement away.
+    expect(guessed.score / verified.score).toBeLessThan(1.15);
   });
 
   it("still refuses to let that probable CRITICAL block a merge", () => {
@@ -279,11 +306,13 @@ describe("L.5 the score can be interrogated", () => {
     //   100-file evaluation. Updating it is the work landing, not a test
     //   being weakened.
     //
-    //   53 of 121 with the rule pack on: qwen-plus finds nearly everything
-    //   (recall 0.930) and is wrong more often than right when it speaks
-    //   (precision 0.438).
+    //   50 of 97 with the rule pack on: deepseek-v4-pro finds nearly
+    //   everything (recall 0.943) and is wrong about as often as it is right
+    //   when it speaks (precision 0.515). The denominator is 97 rather than
+    //   100 files' worth because JSON mode, which this model needs, lost 5
+    //   files to unparseable output where the forced schema lost none.
     const s = scoreFinding(f({ detector: "model" }));
-    expect(s.explanation).toContain("53/121 correct on the corpus");
+    expect(s.explanation).toContain("50/97 correct on the corpus");
     expect(s.explanation).not.toContain("not yet measured");
   });
 

@@ -114,8 +114,31 @@
  *    orderings were right for the evidence available at the time, which is
  *    the property that makes the score worth computing at all.
  *
- *    THE DISTINCTION BELOW SURVIVES THE REVERSAL, which is the point: it was
- *    never about which one won.
+ *    THEN THE AUDIT MODEL CHANGED AND IT CROSSED BACK:
+ *
+ *        probable CRITICAL   P 0.250 x impact 256  =  64.1
+ *        certain HIGH        P 0.904 x impact  64  =  57.8
+ *
+ *    Again no constant was touched. deepseek-v4-pro measured 50 of 97 where
+ *    qwen-plus measured 53 of 121, so the model's lower bound rose from
+ *    0.353 to 0.417 and a probable finding's 0.6 discount lands at 0.250,
+ *    just past the 0.23 the old test named as the flip point.
+ *
+ *    THIS ONE DESERVES MORE SUSPICION THAN THE LAST, and the file should say
+ *    so. The corpus growing from 25 to 100 cases was more evidence about the
+ *    same detector. This is a different detector on a sample that cannot be
+ *    told apart from the old one: the two precision intervals overlap. The
+ *    ordering therefore moved on a difference that was not demonstrated.
+ *
+ *    IT IS STILL THE RIGHT CONSTANT. The alternative is to keep scoring with
+ *    a reliability measured on a model that is no longer in the request
+ *    path, which is not caution, just a stale number. What follows from the
+ *    overlap is that this ordering is provisional and should be expected to
+ *    move again, not that the ranking should be pinned to the reading that
+ *    feels better.
+ *
+ *    THE DISTINCTION BELOW SURVIVES BOTH REVERSALS, which is the point: it
+ *    was never about which one won.
  *
  *    What the contradiction actually exposed is that two different questions
  *    had been run together:
@@ -173,36 +196,49 @@ export const DETECTOR_EVIDENCE: Record<
   //
   //
   //  RESUME(model-evidence) KNOWN
-  //    Measured, and the measurement is one sample. The corpus scored again
-  //    will not give exactly 53/121, so treat this as an estimate with an
-  //    interval rather than a constant: precision 0.438, 95% CI 0.353 to
-  //    0.527, from qwen-plus with the rule pack on.
+  //    Measured, and the measurement is one sample of one model. Re-measure
+  //    after any change to the prompt, the rule pack or the model, with
+  //    `npm run evaluate -- --model`, and replace both numbers below. Do not
+  //    nudge them by hand - the value of the figure is that it was observed.
   //
-  //    Re-measure after any change to the prompt, the rule pack or the
-  //    model, with `npm run evaluate -- --model`, and replace both numbers
-  //    below. Do not nudge them by hand - the value of the figure is that it
-  //    was observed.
+  //    Changing it moves the ranking, and this replacement moved it. See the
+  //    crossover note in the file header and the test that pins it.
   //
-  //    Changing it moves the ranking. At 0.353 a certain HIGH still outranks
-  //    a probable CRITICAL, 57.8 to 54.2, but the margin is 1.07x and
-  //    risk.test.ts asserts it stays under 1.15 so a future measurement has
-  //    to be looked at rather than absorbed.
+  // MEASURED: 50 of 97 on the 100-case corpus, deepseek-v4-pro with the rule
+  // pack on. Precision 0.515, 95% CI 0.417 to 0.612. Wilson lower bound
+  // 0.417. Recall 50 of 53, 0.943, 95% CI 0.846 to 0.981.
   //
-  // MEASURED AT LAST: 53 of 121 on the 100-case corpus, qwen-plus with the
-  // rule pack on. Wilson lower bound 0.353.
+  //   WHY THIS IS DEEPSEEK AND NOT QWEN. The constant has to describe the
+  //   detector that is actually running, and AUDIT_MODEL is deepseek-v4-pro.
+  //   A reliability measured on a model no longer in the path is not a
+  //   pessimistic estimate, it is a wrong one.
   //
-  //   The placeholder it replaces was 0.35, chosen to sit below a coin flip
-  //   so that the only way to raise it was to measure. It turned out to be
-  //   right to three decimal places, which is luck rather than judgement -
-  //   but it does mean nothing in the ranking moved because somebody picked
-  //   a flattering number.
+  //   THE PREVIOUS MEASUREMENT, AND WHY IT IS NOT A "BEFORE" IN AN
+  //   IMPROVEMENT STORY:
   //
-  //   The shape of the result matters more than the figure. Recall is 0.930
-  //   and precision is 0.438: the model finds nearly everything and is
-  //   wrong more often than it is right when it speaks. That is precisely
-  //   the over-reporting the rule pack exists to correct, and precisely why
-  //   blocksMerge() refuses to let a model finding fail a build.
-  model: { correct: 53, reported: 121 },
+  //       qwen-plus        43.8%   95% CI [35.3, 52.7]   n=121
+  //       deepseek-v4-pro  51.5%   95% CI [41.7, 61.2]   n=97
+  //
+  //   THE INTERVALS OVERLAP, and each contains the other's point estimate.
+  //   The samples cannot distinguish the two models. DeepSeek scored higher;
+  //   that is all this supports. Anything stronger would be reading a
+  //   7.7-point gap as a result when the arithmetic says it is noise.
+  //
+  //   n IS 97 AND NOT 121 BECAUSE THE SAMPLE IS SMALLER, NOT BECAUSE THE
+  //   MODEL REPORTED LESS. deepseek-v4-pro refuses forced tool calls, so it
+  //   runs in JSON mode (6.5), which is a weaker guarantee than a schema the
+  //   provider enforces. 5 of 100 files came back unparseable and are
+  //   excluded from the denominator. qwen-plus, with the forced schema, had
+  //   no shape failures. That is the cost of the switch, and it is paid for
+  //   a precision gain that cannot be demonstrated.
+  //
+  //   The shape of the result is unchanged and matters more than the figure.
+  //   Recall is 0.943 and precision is 0.515: the model finds nearly
+  //   everything and is wrong about as often as it is right when it speaks.
+  //   That is precisely the over-reporting the rule pack exists to correct,
+  //   and precisely why blocksMerge() refuses to let a model finding fail a
+  //   build.
+  model: { correct: 50, reported: 97 },
 };
 
 /**

@@ -49,6 +49,28 @@ const guessedInjection = f({
   cwe: "CWE-89",
 });
 
+/**
+ * The same credential, at the same severity as the model's guess.
+ *
+ * The ordering test below used to contrast a certain HIGH with a probable
+ * CRITICAL, and that pair stopped disagreeing when the audit model changed:
+ * deepseek-v4-pro's higher measured precision pushed the probable CRITICAL
+ * back above the certain HIGH (see the header of src/lib/risk.ts). Both
+ * orderings were correct for the evidence at the time, which makes that pair
+ * a bad way to demonstrate that byRisk is being called at all.
+ *
+ * At equal severity, impact cancels and only evidence is left: 0.904 against
+ * 0.250. No plausible re-measurement inverts that, so this pair keeps the
+ * end-to-end claim pinned to something the next evaluation will not move.
+ */
+const verifiedKeyCritical = f({
+  finding: "AWS access key committed",
+  severity: "Critical",
+  detector: "secret",
+  confidence: "certain",
+  cwe: "CWE-798",
+});
+
 function render(findings: Finding[]): string {
   const result = { findings } as unknown as AuditResult;
   return renderToStaticMarkup(
@@ -84,10 +106,14 @@ describe("C8.6 the panel shows what the system knows", () => {
     expect(html).toContain("CWE-798");
   });
 
-  it("puts the verified HIGH above the guessed CRITICAL in the markup", () => {
+  it("puts the verified finding above the guessed one in the markup", () => {
     // The end-to-end version of the ordering claim: not what byRisk returns,
     // but what a reader actually sees first on the page.
-    const html = render([guessedInjection, verifiedKey]);
+    //
+    // The findings arrive guess-first and are rendered evidence-first, which
+    // is only possible if the panel ranked them. byGravity would leave them
+    // as they came, since a stable sort does not reorder equal severities.
+    const html = render([guessedInjection, verifiedKeyCritical]);
     expect(html.indexOf("AWS access key committed")).toBeLessThan(
       html.indexOf("possible SQL injection"),
     );

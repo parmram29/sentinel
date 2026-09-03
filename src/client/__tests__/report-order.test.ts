@@ -43,14 +43,48 @@ const guessedInjection = f({
   cwe: "CWE-89",
 });
 
+/** The same credential, at the same severity as the model's guess. */
+const verifiedKeyCritical = f({
+  finding: "AWS access key committed",
+  severity: "Critical",
+  detector: "secret",
+  confidence: "certain",
+  cwe: "CWE-798",
+});
+
 describe("C8.6 the panel ranks by expected loss, not by the severity word", () => {
   it("puts the measured finding first, where the severity word would not", () => {
     // The whole case for the change, in one assertion. Sorting by the label
-    // reads the model's guess first purely because it chose a bigger word.
-    const input = [guessedInjection, verifiedKey];
+    // cannot separate two CRITICALs at all - a stable sort leaves them in the
+    // order the model happened to emit them - so the guess stays first.
+    // Ranking by expected loss reads the credential first, because at equal
+    // impact the only thing left is evidence: 0.904 against 0.250.
+    //
+    // THIS PAIR USED TO BE A CERTAIN HIGH AGAINST A PROBABLE CRITICAL, and
+    // that comparison stopped disagreeing when the audit model changed. See
+    // the crossover note in src/lib/risk.ts: deepseek-v4-pro's measured
+    // precision raised the model's lower bound past the point where one
+    // severity step outweighs the evidence gap, so byGravity and byRisk now
+    // agree on that pair. Both orderings were right for the evidence at the
+    // time, which is exactly why a pair that depends on the current
+    // measurement is the wrong pair to rest this claim on.
+    const input = [guessedInjection, verifiedKeyCritical];
 
     expect(byGravity(input)[0].finding).toBe("possible SQL injection");
     expect(byRisk(input)[0].finding).toBe("AWS access key committed");
+  });
+
+  it("agrees with the severity word on the pair that used to be the example", () => {
+    // Pinned rather than deleted. A probable CRITICAL outranking a certain
+    // HIGH is a consequence of the current measurement, not a bug, and it
+    // reverses whenever the model's lower bound crosses about 0.23 in either
+    // direction. Recording it here means the next reversal shows up as a
+    // failure in a test whose comment explains it, rather than as a silent
+    // change in what a reviewer reads first.
+    const input = [verifiedKey, guessedInjection];
+
+    expect(byGravity(input)[0].finding).toBe("possible SQL injection");
+    expect(byRisk(input)[0].finding).toBe("possible SQL injection");
   });
 
   it("does not simply prefer verified findings regardless of severity", () => {
@@ -107,15 +141,17 @@ describe("C8.6 every ranked finding can explain itself", () => {
   it("shows the model's measured record, not a confident-looking blank", () => {
     // WRITTEN WHEN THE MODEL HAD NO NUMBERS, AND UPDATED WHEN IT GOT SOME.
     //   This asserted "not yet measured", which was true until a paid
-    //   100-file run produced 53 of 121. The interface has always had to
-    //   avoid implying more confidence than the evidence supports; what
-    //   changed is that there is now evidence to show.
+    //   100-file run produced counts. The interface has always had to avoid
+    //   implying more confidence than the evidence supports; what changed is
+    //   that there is now evidence to show.
     //
-    //   Showing 53/121 is the honest version: a reader can see the model is
-    //   right well under half the time it speaks, and weigh the finding
-    //   accordingly.
+    //   Showing the raw counts is the honest version: a reader can see the
+    //   model is right about half the time it speaks, and weigh the finding
+    //   accordingly. The counts follow whichever model is deployed - 53/121
+    //   for qwen-plus, 50/97 for deepseek-v4-pro - which is the point of
+    //   printing them rather than a fixed adjective.
     const { explanation } = scoreFinding(guessedInjection);
-    expect(explanation).toContain("53/121 correct on the corpus");
+    expect(explanation).toContain("50/97 correct on the corpus");
     expect(explanation).not.toContain("not yet measured");
   });
 });

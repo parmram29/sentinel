@@ -323,27 +323,54 @@ base.
 It was: 0.35, deliberately below a coin flip, pessimistic on purpose so the
 only way to raise it was to measure rather than edit it.
 
-It has now been measured, on a paid 100-file run against qwen-plus with the
-rule pack on:
+It has now been measured twice, on paid 100-file runs with the rule pack on.
+First against qwen-plus:
 
 ```
 precision  43.8%   95% CI [35.3%, 52.7%]   n=121
 recall     93.0%   95% CI [83.3%, 97.2%]   n=57
 ```
 
-**The lower bound is 0.353 against a placeholder of 0.35.** The guess was
+**The lower bound was 0.353 against a placeholder of 0.35.** The guess was
 right to three decimal places, which is luck rather than judgement - but it
 does mean nothing in the ranking ever rested on a flattering number.
 
-The shape is more interesting than the figure. The model finds nearly
-everything and is wrong more often than it is right when it speaks. That is
-the over-reporting the rule pack exists to correct, and it is why
-`blocksMerge()` refuses to let a model finding fail a build: at 0.353 it sits
-well below the 0.6 evidence threshold, and it should.
+Then against deepseek-v4-pro, which is the model now in the request path:
 
-It also moved the crossover. A certain HIGH still outranks a probable
-CRITICAL, but by 57.8 to 54.2 rather than 57.9 to 53.8 - a margin of 1.07x.
-The test pins it under 1.15 so the next measurement has to be looked at.
+```
+precision  51.5%   95% CI [41.7%, 61.2%]   n=97
+recall     94.3%   95% CI [84.6%, 98.1%]   n=53
+```
+
+**The two runs cannot be told apart, and saying so is the result.** The
+intervals overlap across a wide band and each contains the other's point
+estimate. A 7.7-point gap looks like an improvement and is not evidence of
+one at these sample sizes. The defensible claim is "DeepSeek scored higher;
+the difference was not significant at $n=97$", and the reason to state it
+that way is that the overlapping-interval test is precisely what confidence
+intervals are for. Reporting 43.8% to 51.5% as a gain would be using the
+point estimates while ignoring the machinery built to stop exactly that.
+
+**The smaller $n$ is itself a finding.** deepseek-v4-pro rejects forced tool
+calls, so it runs in JSON mode, and 5 of 100 files returned output that would
+not parse. qwen-plus, with a provider-enforced schema, lost none. That is a
+5% loss of coverage traded for a precision gain that could not be
+demonstrated - a real cost against an unproven benefit, which is worth
+writing down in that order.
+
+The shape is unchanged and more interesting than either figure. The model
+finds nearly everything and is wrong about as often as it is right when it
+speaks. That is the over-reporting the rule pack exists to correct, and it is
+why `blocksMerge()` refuses to let a model finding fail a build: at a lower
+bound of 0.417 it still sits well below the 0.6 evidence threshold, and it
+should.
+
+It also moved the crossover, back the other way. A probable CRITICAL now
+outranks a certain HIGH, 64.1 to 57.8, because $0.417 \times 0.6 = 0.250$
+clears the 0.23 the previous test had named as the flip point. The test
+predicted its own failure and collected on it, which is the only reason the
+reversal was read rather than absorbed. The margin is 1.11x and the test
+still pins it under 1.15, so the next measurement has to be looked at too.
 
 **"Does the knapsack actually change anything in practice?"**
 On a pull request small enough that everything fits, no - and that is most of

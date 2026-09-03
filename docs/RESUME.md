@@ -70,22 +70,15 @@ doing without the other.
 
 ### model-evidence
 
-`src/lib/risk.ts:175`
+`src/lib/risk.ts:198`
 
-Measured, and the measurement is one sample. The corpus scored again
-will not give exactly 53/121, so treat this as an estimate with an
-interval rather than a constant: precision 0.438, 95% CI 0.353 to
-0.527, from qwen-plus with the rule pack on.
+Measured, and the measurement is one sample of one model. Re-measure
+after any change to the prompt, the rule pack or the model, with
+`npm run evaluate -- --model`, and replace both numbers below. Do not
+nudge them by hand - the value of the figure is that it was observed.
 
-Re-measure after any change to the prompt, the rule pack or the
-model, with `npm run evaluate -- --model`, and replace both numbers
-below. Do not nudge them by hand - the value of the figure is that it
-was observed.
-
-Changing it moves the ranking. At 0.353 a certain HIGH still outranks
-a probable CRITICAL, 57.8 to 54.2, but the margin is 1.07x and
-risk.test.ts asserts it stays under 1.15 so a future measurement has
-to be looked at rather than absorbed.
+Changing it moves the ranking, and this replacement moved it. See the
+crossover note in the file header and the test that pins it.
 
 ### secret-in-argv
 
