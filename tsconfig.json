@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["./*"]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+
+  // The evaluation corpus is deliberately imperfect sample code - it imports
+  // modules that do not exist and contains the flaws it is there to be
+  // measured against. Type-checking it would report those as project errors,
+  // which is exactly backwards: they are the fixtures, not the bugs.
+  "exclude": ["node_modules", "dist", "eval/corpus"]
+}

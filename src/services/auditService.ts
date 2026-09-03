@@ -1,0 +1,85 @@
+import { AuditResult, CliExecutionResult } from "../types";
+/**
+ * WHY THERE IS NO getAuthHeader ANY MORE
+ *
+ * The session used to be a token read from Supabase and attached by hand to
+ * every request. It is now an HttpOnly cookie, which this code cannot read -
+ * and does not need to, because the browser attaches it automatically.
+ *
+ * `credentials: "same-origin"` is what asks it to. fetch() does not send
+ * cookies otherwise, which is a surprisingly common way to spend an hour
+ * wondering why a perfectly good session appears to be ignored.
+ *
+ * Same-origin rather than "include": the API is served from this same origin,
+ * and "include" would also send credentials cross-origin - a wider grant than
+ * anything here needs.
+ */
+const CREDENTIALS: RequestCredentials = "same-origin";
+
+/** What a completed audit actually cost, from the provider's token counts. */
+export interface AuditUsage {
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  model: string;
+}
+
+export async function performAudit(
+  inputCode: string,
+): Promise<{ result: AuditResult; usage: AuditUsage }> {
+  if (!inputCode) throw new Error("No input code provided.");
+  const response = await fetch("/api/audit", {
+    method: "POST",
+    credentials: CREDENTIALS,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inputCode }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || "Failed to perform audit.");
+  }
+
+  // Real spend comes back in headers so a batch can track what it has used
+  // instead of accumulating estimates, which drift over many files.
+  const usage: AuditUsage = {
+    costUsd: Number(response.headers.get("X-Audit-Cost-Usd") ?? 0),
+    inputTokens: Number(response.headers.get("X-Audit-Input-Tokens") ?? 0),
+    outputTokens: Number(response.headers.get("X-Audit-Output-Tokens") ?? 0),
+    model: response.headers.get("X-Audit-Model") ?? "",
+  };
+  return { result: await response.json(), usage };
+}
+
+export async function fetchUrlContent(
+  url: string,
+): Promise<{ content: string; scriptCount: number; url: string }> {
+  const response = await fetch("/api/url-scan", {
+    method: "POST",
+    credentials: CREDENTIALS,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.error || "Failed to fetch URL.");
+  }
+  return response.json();
+}
+
+export async function executeCliCommand(
+  command: string,
+): Promise<CliExecutionResult> {
+  const response = await fetch("/api/execute", {
+    method: "POST",
+    credentials: CREDENTIALS,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || "Failed to execute command.");
+  }
+  return response.json();
+}

@@ -1,0 +1,189 @@
+# ============================================================================
+#  CI - run the checks nobody remembers to run
+# ============================================================================
+#
+#  WHY THIS EXISTS
+#    `npm run check` already runs lint, tests and build. The problem with a
+#    command you have to remember is that you remember it right up until the
+#    day it matters. This runs the same three things on every push and every
+#    pull request, so a broken main branch is impossible to miss rather than
+#    merely unlikely.
+#
+#  WHY THE STEPS ARE NOT COLLAPSED INTO `npm run check`
+#    Because a failed step should say WHICH check failed on the summary page,
+#    without opening the log. Three named steps do that; one combined step does
+#    not.
+#
+#  WHAT IS DELIBERATELY NOT HERE
+#    The browser suite. It needs a mock AI provider, a built bundle and a real
+#    Chromium, and a flaky CI job is worse than no CI job - people learn to
+#    ignore red. It stays a local pre-release check until it can be made
+#    reliable here.
+#
+#  NO SECRETS ARE NEEDED
+#    The build runs fine without VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY -
+#    a bundle built without them renders an explanatory screen at runtime
+#    rather than failing to compile. Nothing in CI talks to a provider, so no
+#    API key ever reaches this workflow. That is the point: CI should not need
+#    credentials to tell you whether the code is sound.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege. This workflow only reads the repository; it publishes
+# nothing and comments nowhere, so it gets no write access.
+permissions:
+  contents: read
+
+# A second push supersedes the first. Cancelling the older run saves minutes
+# and stops a stale red X sitting on a branch that has already been fixed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      # Do not stop Node 22 because Node 20 failed - knowing whether a break is
+      # version-specific is most of the diagnosis.
+      fail-fast: false
+      matrix:
+        # 20 is the floor declared in package.json engines, so it MUST work.
+        # 22 is what most people will actually run.
+        node: ["20", "22"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      # `npm ci`, not `npm install`: it installs exactly what the lockfile
+      # says and fails if package.json and the lockfile disagree. A build that
+      # quietly resolves different dependencies than a developer had is not a
+      # build you can trust.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # Prints the precision and recall table into the job summary, so the
+      # accuracy of a pull request is visible without checking anything out.
+      # The FLOOR is enforced by evaluate.test.ts in the step above - this
+      # step reports, it does not gate, because two places deciding the same
+      # thing is how they end up disagreeing.
+      - name: Detection accuracy
+        run: npm run evaluate
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      # A security auditing tool shipping known-vulnerable dependencies would
+      # be an awkward thing to explain, so this is a real gate rather than a
+      # report. Threshold is `high`: a moderate advisory in a build-only
+      # dependency should not block a fix from merging, but a high or critical
+      # one should. Lower it to `moderate` if you want to be stricter.
+      - name: npm audit
+        run: npm audit --audit-level=high
+
+  # ==========================================================================
+  #  The deployment artifact
+  # ==========================================================================
+  #
+  #  WHY THIS JOB EXISTS
+  #    A Dockerfile is only exercised when somebody deploys. Left unbuilt it
+  #    rots quietly - a new dependency that needs a system package, a file
+  #    that moved, a devDependency that turned out to be needed at runtime -
+  #    and every one of those is discovered at the worst possible moment,
+  #    which is the moment you are trying to ship.
+  #
+  #    Building it on every change turns "the deploy is broken" into "this
+  #    pull request is red", which is the same information, days earlier.
+  #
+  #  IT IS BUILT, NOT PUSHED
+  #    No registry, no credentials, nothing published. The question being
+  #    asked is "does this still build and boot", and answering it needs no
+  #    write access anywhere.
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: false
+          load: true
+          tags: sentinel:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Building proves it compiles. These prove it is the image we meant to
+      # build - each one is a mistake that has actually been made here.
+      - name: The runtime must not contain devDependencies
+        run: |
+          docker run --rm sentinel:ci node -e "
+            try { require.resolve('vite'); console.error('vite is in the production image'); process.exit(1) }
+            catch { console.log('ok: devDependencies are absent') }"
+
+      - name: argon2 must load without a compiler
+        run: |
+          docker run --rm sentinel:ci node -e "
+            import('argon2').then(a => a.default.hash('probe'))
+              .then(() => console.log('ok: argon2 prebuild loaded'))
+              .catch(e => { console.error('argon2 failed:', e.message); process.exit(1) })"
+
+      - name: It must not run as root
+        run: |
+          uid=$(docker run --rm sentinel:ci id -u)
+          test "$uid" != "0" || { echo "image runs as root"; exit 1; }
+          echo "ok: runs as uid $uid"
+
+      - name: It must boot and answer the health probe
+        run: |
+          docker run -d --name probe -p 3000:3000 -e NODE_ENV=production sentinel:ci
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:3000/health?probe=live" > /dev/null 2>&1; then
+              echo "ok: answered after ${i}s"
+              docker rm -f probe
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "never became healthy"
+          docker logs probe
+          docker rm -f probe
+          exit 1

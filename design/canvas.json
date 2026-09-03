@@ -1,0 +1,47 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 940,
+      "title": "SIEM / Watch"
+    },
+    {
+      "file": "Triage.dc.html",
+      "x": 1560,
+      "y": 0,
+      "w": 1440,
+      "h": 940,
+      "title": "Findings / Triage"
+    },
+    {
+      "file": "Mark.dc.html",
+      "x": 3120,
+      "y": 0,
+      "w": 880,
+      "h": 520,
+      "title": "Identity"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "note-direction",
+      "x": 0,
+      "y": -140,
+      "w": 520,
+      "text": "Kanaima on Sentinel.\n\nThe jaguar is not drawn - it EMERGES. Light falls from above, the brow catches it, the jaw goes to black, and there is no outline anywhere. The eyes are the only real light in the whole interface.\n\nArchivo Black, uppercase, tight: heavy and blunt like the animal."
+    },
+    {
+      "id": "note-siem",
+      "x": 1560,
+      "y": -140,
+      "w": 520,
+      "text": "Findings sort by gravity_order, never by the severity word - alphabetical puts INFO above MEDIUM and buries what matters.\n\nCorroboration is Phase 5: what two sources agree on is evidence; what the model says alone is a lead."
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

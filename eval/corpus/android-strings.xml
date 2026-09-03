@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Acme Delivery</string>
+    <string name="maps_api_key">__GOOGLE_KEY__</string>
+    <string name="support_email">support@acme.com</string>
+</resources>

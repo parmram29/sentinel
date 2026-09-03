@@ -1,0 +1,132 @@
+@import "tailwindcss";
+
+/**
+ * ===========================================================================
+ *  THE DESIGN SYSTEM
+ * ===========================================================================
+ *
+ *  WHAT CHANGED, AND WHY IT MATTERED
+ *    The interface used to be Tailwind's defaults: zinc-950 with emerald-500
+ *    and the stock red/amber/blue for severity. That combination is the house
+ *    style of every generated dashboard on the internet, which is a problem
+ *    for a portfolio piece - anonymous is the one thing it cannot be.
+ *
+ *    More importantly, everything had the SAME VISUAL WEIGHT. A critical SQL
+ *    injection and the word "Payload" rendered at roughly equal importance.
+ *    A security tool's entire job is saying what to fix first, and that one
+ *    is not a colour problem.
+ *
+ *  THE SYSTEM
+ *    Ground is pure black. Text is bone. Amber appears in exactly two places:
+ *    the jaguar's eyes, and anything demanding attention. Because nothing
+ *    else in the interface is warm, amber always means something.
+ *
+ *  ON TYPE
+ *    Archivo Black for anything that should carry weight, Archivo for text,
+ *    JetBrains Mono for data. Mono on data reads as precision; mono on prose
+ *    reads as costume, which is why every all-monospace security tool looks
+ *    the same.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - a colour or type step is added (never invent one inline)
+ */
+
+@theme {
+  /* Ground and surfaces. Four steps, no more - a fifth would be a decision
+     nobody could make consistently. */
+  --color-ground: #000000;
+  --color-surface: #0A0908;
+  --color-raised: #121110;
+  --color-line: #262320;
+  --color-line-soft: #1B1917;
+
+  /* Text. Three steps: what you read, what supports it, what labels it. */
+  --color-bone: #F5F1EA;
+  --color-ash: #A39C92;
+  --color-muted: #8C857B;
+
+  /* The eyes. Attention, and nothing else. */
+  --color-eyeshine: #FFC24D;
+  --color-eyeshine-dim: #E8A33D;
+
+  /* Severity. Ordered, and the order is the point: these map to
+     weakness.gravity_order 0..4, so the interface and the database agree
+     about what is worse than what. */
+  --color-gravity-0: #E2483A; /* CRITICAL */
+  --color-gravity-1: #E8913D; /* HIGH     */
+  --color-gravity-2: #D4B95F; /* MEDIUM   */
+  --color-gravity-3: #7E9E86; /* LOW      */
+  --color-gravity-4: #6B7B8C; /* INFO     */
+
+  /* Tinted grounds for a selected row of each severity. */
+  --color-gravity-0-bg: #150C0B;
+  --color-gravity-1-bg: #14100B;
+
+  --font-display: "Archivo Black", Impact, "Helvetica Neue", sans-serif;
+  --font-sans: Archivo, "Helvetica Neue", Helvetica, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/**
+ * Fonts are loaded here rather than with a <link> in index.html so the whole
+ * type system lives in one file. display=swap means text paints in the
+ * fallback immediately instead of leaving the page blank while a font
+ * downloads - the "flash of invisible text" that makes a fast app feel slow.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap");
+
+@layer base {
+  html {
+    background: var(--color-ground);
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-ground);
+    color: var(--color-bone);
+    font-family: var(--font-sans);
+    /* Better wrapping for headings: avoids a single word alone on the last
+       line, which is the most common way a good headline looks broken. */
+    text-wrap: pretty;
+  }
+
+  /**
+   * A VISIBLE focus ring, on purpose.
+   *
+   * Tailwind's reset removes the browser's outline, and most projects never
+   * put one back - which makes the interface unusable by keyboard and fails
+   * WCAG 2.4.7. Amber is already the attention colour, so it does this job
+   * too.
+   */
+  :focus-visible {
+    outline: 2px solid var(--color-eyeshine);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-eyeshine);
+    color: var(--color-ground);
+  }
+
+  /* Respect a reader who has asked for less motion. The live indicator and
+     the spinners are decoration; nobody needs them enough to override this. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}

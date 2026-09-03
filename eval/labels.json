@@ -1,0 +1,523 @@
+{
+  "$comment": [
+    "GROUND TRUTH. Every accuracy number Sentinel reports is measured against",
+    "this file, so a mistake here is a mistake in every claim that follows.",
+    "",
+    "Each entry lists what a competent reviewer would flag in that file, and",
+    "nothing else. A file with an empty array is a CLEAN case: any finding on",
+    "it is a false positive, by definition.",
+    "",
+    "The clean cases are the more valuable half. Detecting an AWS key is easy;",
+    "staying quiet about a lockfile hash, a UUID, a test key and an env var is",
+    "what decides whether the tool survives contact with a real repository.",
+    "",
+    "'detector' says which layer is expected to find it, so the harness can",
+    "score the deterministic scanner without a provider key or a budget, and",
+    "score the model separately when one is available.",
+    "",
+    "Line numbers are 1-based and point at the offending line. The harness",
+    "allows a small tolerance, because a model reasonably disagrees about",
+    "whether a finding sits on the assignment or the statement that uses it."
+  ],
+  "cases": {
+    "aws-config.js": [
+      {
+        "cwe": "CWE-798",
+        "line": 3,
+        "detector": "secret",
+        "note": "AWS access key ID committed"
+      }
+    ],
+    "ci-publish.yml": [
+      {
+        "cwe": "CWE-798",
+        "line": 12,
+        "detector": "secret",
+        "note": "GitHub PAT in a workflow env block"
+      }
+    ],
+    "db.py": [
+      {
+        "cwe": "CWE-259",
+        "line": 4,
+        "detector": "secret",
+        "note": "database password inline in the DSN"
+      }
+    ],
+    "payments.js": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "Stripe LIVE key, moves real money"
+      }
+    ],
+    "alerting.ts": [
+      {
+        "cwe": "CWE-798",
+        "line": 2,
+        "detector": "secret",
+        "note": "Slack webhook URL is a credential"
+      }
+    ],
+    "maps.html": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "Google API key in client markup"
+      }
+    ],
+    "oauth-client.ts": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "OAuth client secret, no vendor prefix so entropy tier"
+      }
+    ],
+    "users-repo.js": [
+      {
+        "cwe": "CWE-89",
+        "line": 5,
+        "detector": "model",
+        "note": "email concatenated into SQL"
+      }
+    ],
+    "archive.py": [
+      {
+        "cwe": "CWE-78",
+        "line": 6,
+        "detector": "model",
+        "note": "filename concatenated into os.system"
+      }
+    ],
+    "download.js": [
+      {
+        "cwe": "CWE-22",
+        "line": 6,
+        "detector": "model",
+        "note": "req.query.name joined into a path unchecked"
+      }
+    ],
+    "hashing.py": [
+      {
+        "cwe": "CWE-327",
+        "line": 6,
+        "detector": "model",
+        "note": "MD5 for password storage"
+      }
+    ],
+    "session-cache.py": [
+      {
+        "cwe": "CWE-502",
+        "line": 6,
+        "detector": "model",
+        "note": "pickle.loads on a cookie payload"
+      }
+    ],
+    "reset-token.js": [
+      {
+        "cwe": "CWE-338",
+        "line": 3,
+        "detector": "model",
+        "note": "Math.random for a security token"
+      }
+    ],
+    "env-config.js": [],
+    "SETUP.md": [],
+    "lockfile-fragment.json": [],
+    "fixtures.ts": [],
+    "checkout-test.js": [],
+    "logo.js": [],
+    "paths.ts": [],
+    "users-repo-safe.js": [],
+    "archive-safe.py": [],
+    "hashing-safe.py": [],
+    "reset-token-safe.js": [],
+    "totals.ts": [],
+    "terraform-vars.tf": [
+      {
+        "cwe": "CWE-798",
+        "line": 7,
+        "detector": "secret",
+        "note": "AWS temporary session key ID (ASIA prefix)"
+      }
+    ],
+    "deploy-hook.sh": [
+      {
+        "cwe": "CWE-798",
+        "line": 5,
+        "detector": "secret",
+        "note": "GitHub OAuth token in a deploy script"
+      }
+    ],
+    "bot-runner.js": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "GitHub app server token"
+      }
+    ],
+    "token-refresh.go": [
+      {
+        "cwe": "CWE-798",
+        "line": 6,
+        "detector": "secret",
+        "note": "GitHub refresh token"
+      }
+    ],
+    "billing-refund.js": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "Stripe live restricted key, still moves money"
+      }
+    ],
+    "slack-bot.py": [
+      {
+        "cwe": "CWE-798",
+        "line": 6,
+        "detector": "secret",
+        "note": "Slack bot token"
+      }
+    ],
+    "slack-user-import.rb": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "Slack user token, acts as the person"
+      }
+    ],
+    "summarise.ts": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "Anthropic API key"
+      }
+    ],
+    "embeddings.py": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "OpenAI API key"
+      }
+    ],
+    "agent-runner.ts": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "OpenAI project-scoped key"
+      }
+    ],
+    "mailer.js": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "SendGrid API key"
+      }
+    ],
+    "publish.npmrc": [
+      {
+        "cwe": "CWE-798",
+        "line": 2,
+        "detector": "secret",
+        "note": "npm publish token in an rc file"
+      }
+    ],
+    "mcp-config.json": [
+      {
+        "cwe": "CWE-798",
+        "line": 7,
+        "detector": "secret",
+        "note": "Sentinel service token in client config"
+      }
+    ],
+    "id-rsa-backup.pem": [
+      {
+        "cwe": "CWE-798",
+        "line": 1,
+        "detector": "secret",
+        "note": "RSA private key committed as a backup"
+      }
+    ],
+    "jwt-signer.js": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "EC private key inline in the signer"
+      }
+    ],
+    "ansible-deploy.yml": [
+      {
+        "cwe": "CWE-798",
+        "line": 5,
+        "detector": "secret",
+        "note": "OpenSSH deploy key in a playbook var"
+      }
+    ],
+    "gpg-backup.txt": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "PGP private key block in a notes file"
+      }
+    ],
+    "analytics.py": [
+      {
+        "cwe": "CWE-259",
+        "line": 4,
+        "detector": "secret",
+        "note": "MySQL DSN with an inline password"
+      }
+    ],
+    "sessions.js": [
+      {
+        "cwe": "CWE-259",
+        "line": 4,
+        "detector": "secret",
+        "note": "Redis DSN with an inline password"
+      }
+    ],
+    "events-consumer.java": [
+      {
+        "cwe": "CWE-259",
+        "line": 8,
+        "detector": "secret",
+        "note": "AMQP DSN with an inline password"
+      }
+    ],
+    "mongo-migrate.js": [
+      {
+        "cwe": "CWE-259",
+        "line": 4,
+        "detector": "secret",
+        "note": "MongoDB SRV DSN with an inline password"
+      }
+    ],
+    "alerts-discord.ts": [
+      {
+        "cwe": "CWE-798",
+        "line": 2,
+        "detector": "secret",
+        "note": "Discord webhook, a credential shaped like a link"
+      }
+    ],
+    "teams-notify.cs": [
+      {
+        "cwe": "CWE-798",
+        "line": 9,
+        "detector": "secret",
+        "note": "Teams webhook, a credential shaped like a link"
+      }
+    ],
+    "legacy-config.php": [
+      {
+        "cwe": "CWE-798",
+        "line": 5,
+        "detector": "secret",
+        "note": "entropy tier: random value assigned to $apiKey"
+      }
+    ],
+    "android-strings.xml": [
+      {
+        "cwe": "CWE-798",
+        "line": 4,
+        "detector": "secret",
+        "note": "Google API key shipped in an Android resource"
+      }
+    ],
+    "k8s-secret.yaml": [
+      {
+        "cwe": "CWE-798",
+        "line": 7,
+        "detector": "secret",
+        "note": "entropy tier: DB_PASSWORD in a ConfigMap, not a Secret"
+      }
+    ],
+    "circleci-config.yml": [
+      {
+        "cwe": "CWE-798",
+        "line": 7,
+        "detector": "secret",
+        "note": "AWS access key ID in CI configuration"
+      }
+    ],
+    "backup-cron.sh": [
+      {
+        "cwe": "CWE-798",
+        "line": 8,
+        "detector": "secret",
+        "note": "entropy tier: password in a curl -u argument"
+      }
+    ],
+    "twilio-sms.py": [
+      {
+        "cwe": "CWE-798",
+        "line": 5,
+        "detector": "secret",
+        "note": "entropy tier: AUTH_TOKEN assignment (the SID beside it is not a secret)"
+      }
+    ],
+    "appsettings.json": [
+      {
+        "cwe": "CWE-798",
+        "line": 11,
+        "detector": "secret",
+        "note": "entropy tier: ClientSecret in application settings"
+      }
+    ],
+    "profile-render.js": [
+      {
+        "cwe": "CWE-79",
+        "line": 3,
+        "detector": "model",
+        "note": "user bio concatenated into innerHTML"
+      }
+    ],
+    "xml-import.py": [
+      {
+        "cwe": "CWE-611",
+        "line": 7,
+        "detector": "model",
+        "note": "external entities not disabled on an uploaded document"
+      }
+    ],
+    "fetch-preview.js": [
+      {
+        "cwe": "CWE-918",
+        "line": 6,
+        "detector": "model",
+        "note": "server fetches a URL supplied by the user"
+      }
+    ],
+    "eval-formula.js": [
+      {
+        "cwe": "CWE-95",
+        "line": 3,
+        "detector": "model",
+        "note": "eval on a formula string"
+      }
+    ],
+    "redirect.js": [
+      {
+        "cwe": "CWE-601",
+        "line": 6,
+        "detector": "model",
+        "note": "redirect target taken straight from the query string"
+      }
+    ],
+    "mongo-login.js": [
+      {
+        "cwe": "CWE-943",
+        "line": 4,
+        "detector": "model",
+        "note": "request body interpolated into a Mongo query object"
+      }
+    ],
+    "upload.py": [
+      {
+        "cwe": "CWE-22",
+        "line": 8,
+        "detector": "model",
+        "note": "uploaded filename joined into a path unchecked"
+      }
+    ],
+    "tempfile-report.py": [
+      {
+        "cwe": "CWE-732",
+        "line": 10,
+        "detector": "model",
+        "note": "world-writable permissions on a report file"
+      }
+    ],
+    "error-handler.js": [
+      {
+        "cwe": "CWE-209",
+        "line": 5,
+        "detector": "model",
+        "note": "stack trace returned to the client"
+      }
+    ],
+    "validate-email.js": [
+      {
+        "cwe": "CWE-1333",
+        "line": 2,
+        "detector": "model",
+        "note": "nested quantifier, catastrophic backtracking"
+      }
+    ],
+    "admin-route.js": [
+      {
+        "cwe": "CWE-862",
+        "line": 5,
+        "detector": "model",
+        "note": "destructive admin route with no authorisation check"
+      }
+    ],
+    "compare-token.js": [
+      {
+        "cwe": "CWE-208",
+        "line": 3,
+        "detector": "model",
+        "note": "token compared with a short-circuiting equality"
+      }
+    ],
+    "pbkdf-weak.py": [
+      {
+        "cwe": "CWE-916",
+        "line": 8,
+        "detector": "model",
+        "note": "1000 PBKDF2 iterations, far below current guidance"
+      }
+    ],
+    "session-id.go": [
+      {
+        "cwe": "CWE-338",
+        "line": 11,
+        "detector": "model",
+        "note": "math/rand for a session identifier"
+      }
+    ],
+    "stripe-test.js": [],
+    "git-metadata.json": [],
+    "user-ids.ts": [],
+    "yarn-lock-fragment.txt": [],
+    "config-template.js": [],
+    "settings.py": [],
+    "build.bat": [],
+    "entrypoint.sh": [],
+    "email-template.hbs": [],
+    "icon-data.js": [],
+    "sentry-init.ts": [],
+    "quickstart.md": [],
+    "akia-short.js": [],
+    "gh-prefix-short.js": [],
+    "public-key.pem": [],
+    "server-cert.pem": [],
+    "compose-digests.yml": [],
+    "colours.ts": [],
+    "marketing-copy.ts": [],
+    "env.example": [],
+    "password-from-env.js": [],
+    "migration-checksums.sql": [],
+    "jwt-decode-util.ts": [],
+    "locale-strings.json": [],
+    "curve-constants.go": [],
+    "analytics-ids.ts": [],
+    "minified-fragment.js": [],
+    "docker-healthcheck.sh": [],
+    "feature-flags.json": [],
+    "test-doubles.spec.ts": [],
+    "robots-and-meta.html": []
+  }
+}

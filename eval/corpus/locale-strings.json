@@ -1,0 +1,7 @@
+{
+  "checkout.title": "Bestellung abschliessen",
+  "checkout.summary": "Ihre Bestellung wird an die angegebene Adresse geliefert.",
+  "checkout.error": "Die Zahlung konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
+  "account.password.hint": "Mindestens zwoelf Zeichen, keine Wiederverwendung.",
+  "support.contact": "Wenden Sie sich an den Support, wenn das Problem weiterhin besteht."
+}
