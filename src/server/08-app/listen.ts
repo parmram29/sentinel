@@ -15,10 +15,11 @@
  *    other single problem in the project, so the fix is printed instead.
  */
 import type { Express } from "express";
+import { HOST } from "../01-config/env.js";
 import { printBanner } from "./banner.js";
 
 export function listen(app: Express, port: number) {
-  const server = app.listen(port, "0.0.0.0", () => printBanner(port));
+  const server = app.listen(port, HOST, () => printBanner(port));
 
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code !== "EADDRINUSE") throw err;

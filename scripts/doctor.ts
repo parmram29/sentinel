@@ -24,6 +24,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import fs from "fs";
 import path from "path";
+import { networkInterfaces } from "node:os";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 
 // FROM THE CONFIG LAYER, NOT FROM process.env.
@@ -151,6 +152,36 @@ if (!databaseUrl) {
       "DATABASE_URL password contains '/' or '@', which breaks the connection " +
         "string. Percent-encode it, or regenerate with: openssl rand -hex 32",
     );
+}
+
+// ---------------------------------------------------------------
+// WHERE THIS WILL LISTEN, which decides whether a second machine can reach
+// it and whether anybody else on the network can too.
+{
+  const host = process.env.HOST?.trim() || "0.0.0.0";
+  const port = process.env.PORT?.trim() || "3000";
+
+  if (host === "127.0.0.1" || host === "localhost") {
+    ok(`HOST                  ${host} - this machine only (use an SSH tunnel to reach it)`);
+  } else {
+    const addrs: string[] = [];
+    for (const list of Object.values(networkInterfaces()))
+      for (const a of list ?? []) if (a.family === "IPv4" && !a.internal) addrs.push(a.address);
+
+    // A warning rather than a failure. It is the correct setting inside a
+    // container, and the wrong one on a laptop joined to a network somebody
+    // else runs - doctor cannot tell which this is, so it says what it means
+    // and lets the operator decide.
+    warn(
+      `HOST                  ${host} - every interface` +
+        (addrs.length
+          ? `, so anybody on this network can reach\n` +
+            `                        ${addrs.map((a) => `http://${a}:${port}`).join(", ")}\n` +
+            `                        over plain HTTP, session cookie included.\n` +
+            `                        See docs/TWO-MACHINES.md - an SSH tunnel is less work than TLS.`
+          : ""),
+    );
+  }
 }
 
 // ---------------------------------------------------------------

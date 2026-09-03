@@ -12,9 +12,11 @@
  *    dotenv was never imported, and later that a stale process was still
  *    holding the port. Print the resolved configuration, not the intended one.
  */
+import { networkInterfaces } from "node:os";
 import {
   AI_PROVIDER,
   CLI_EXECUTION_ENABLED,
+  HOST,
   IS_PRODUCTION,
   SCANNING_ENABLED,
   envList,
@@ -54,9 +56,53 @@ function ladderSummary(): string {
     .join("  ->  ");
 }
 
+/**
+ * The addresses this process is actually reachable on.
+ *
+ *  WHY THE BANNER ENUMERATES INTERFACES
+ *    Two reasons, and they pull in opposite directions, which is why both are
+ *    worth printing.
+ *
+ *    The useful one: connecting from a second machine needs an address, and
+ *    "what is my Kali box's IP" is a question people go and look up. The
+ *    server already knows.
+ *
+ *    The uncomfortable one: on 0.0.0.0 these are exactly the addresses OTHER
+ *    people on that network can reach, over plain HTTP, including the login
+ *    form. Printing them makes the exposure concrete rather than theoretical
+ *    - "reachable on 10.5.12.88" is a different sentence from "binds to all
+ *    interfaces", and it is the same sentence.
+ */
+function reachableAddresses(): string[] {
+  const out: string[] = [];
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      if (a.family === "IPv4" && !a.internal) out.push(a.address);
+    }
+  }
+  return out;
+}
+
 export function printBanner(port: number) {
   console.log(`[Sentinel] Server          -> http://localhost:${port}`);
   row("Mode", IS_PRODUCTION ? "production" : "development");
+
+  const wide = HOST === "0.0.0.0" || HOST === "::";
+  const lan = wide ? reachableAddresses() : [];
+  row("Bound to", wide ? `${HOST} (every interface)` : HOST);
+
+  if (lan.length > 0) {
+    row("Reachable at", lan.map((a) => `http://${a}:${port}`).join("  "));
+    // Not a warning when it is deliberate, and always a warning when it is
+    // not obvious. Session cookies and bearer tokens cross this network in
+    // the clear, so anybody on the same wifi can read them.
+    console.warn(
+      `[Sentinel] ! Anybody on this network can reach the addresses above, over ` +
+        `plain HTTP - the login form and the session cookie included. On a network ` +
+        `you do not control, set HOST=127.0.0.1 and reach it through an SSH tunnel ` +
+        `instead. See docs/TWO-MACHINES.md.`,
+    );
+  }
   row("AI provider", AI_PROVIDER);
   row("Model ladder", ladderSummary());
   row("Demo model", PUBLIC_MODEL);
