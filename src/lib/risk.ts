@@ -312,6 +312,13 @@ export interface ExposureSignals {
   onRequestPath?: boolean;
   /** The file is a test or a fixture. */
   isTestCode?: boolean;
+  /**
+   * On CISA's Known Exploited Vulnerabilities catalogue (3.11).
+   *
+   * Read off the finding rather than passed in by the caller, since it is a
+   * property of the vulnerability and not of where it was found.
+   */
+  knownExploited?: boolean;
 }
 
 /**
@@ -332,6 +339,24 @@ export function exposureOf(signals: ExposureSignals = {}): number {
   // Test code is real code and can leak a real credential, so this is a
   // discount rather than a dismissal.
   if (signals.isTestCode) factor *= 0.5;
+
+  // ACTIVELY EXPLOITED, PER CISA.
+  //
+  //   This is the only factor here that is not a guess about reachability.
+  //   The others are heuristics from a file path; this one is a government
+  //   agency stating that attacks using this vulnerability have been
+  //   observed, with a remediation deadline attached for federal agencies.
+  //
+  //   2.0 rather than something larger, and this is the deliberate part:
+  //   exposure is a MULTIPLIER ON IMPACT, and impact already quadruples per
+  //   severity step. Letting exposure move a finding more than one severity
+  //   step would mean the catalogue silently outranking the severity scale.
+  //   Doubling lifts a KEV finding above its equals and above nothing else.
+  //
+  //   It also stays inside the "within a factor of two of 1.0" rule this
+  //   function is documented by, rather than quietly breaking it for a
+  //   signal that felt important.
+  if (signals.knownExploited) factor *= 2;
 
   return factor;
 }
@@ -380,7 +405,13 @@ export function scoreFinding(
 
   const probability = probabilityReal(detector, confidence);
   const impact = impactOf(finding.severity);
-  const exposure = exposureOf(signals);
+  // The finding's own knownExploited wins if the caller did not say. A caller
+  // that passes it explicitly - a test, or a future re-scoring path - is
+  // still in charge.
+  const exposure = exposureOf({
+    knownExploited: finding.knownExploited,
+    ...signals,
+  });
 
   const evidence = DETECTOR_EVIDENCE[detector];
   const measured =
@@ -397,6 +428,7 @@ export function scoreFinding(
       `${finding.severity} (impact ${impact}) from the ${detector} detector, ` +
       `${confidence}, ${measured}, so P(real) is about ${probability.toFixed(2)}` +
       (exposure !== 1 ? `, exposure x${exposure.toFixed(2)}` : "") +
+      (finding.knownExploited ? `, and CISA lists it as actively exploited` : "") +
       `.`,
   };
 }

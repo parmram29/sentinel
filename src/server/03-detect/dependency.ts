@@ -51,6 +51,9 @@
  */
 import { envStr, envNum } from "../01-config/env.js";
 import type { Finding } from "../../types.js";
+import { reportSeverity, scoreVector, type CvssScore } from "../../lib/cvss.js";
+import { kevEntryFor } from "./kev.js";
+import { nvdEnabled, nvdVector } from "./nvd.js";
 import { parseLockfile, type Dependency } from "./lockfile.js";
 
 const OSV_URL = () => envStr("OSV_BASE_URL", "https://api.osv.dev");
@@ -87,34 +90,48 @@ interface OsvVuln {
 /**
  * Map an advisory to one of the five severities the schema permits.
  *
- * OSV reports severity two ways and neither is guaranteed present. The named
- * level from GitHub is preferred because it is what a human assigned; the
- * CVSS vector is parsed only for its base score when no name is given.
+ * Three sources, in descending order of how checkable they are:
  *
- * An advisory with NO severity information becomes MEDIUM, not LOW. Absence
- * of a rating is not evidence of harmlessness, and defaulting downward would
- * bury real advisories under the fold.
+ *   1. a CVSS vector from OSV, scored with the published formula (L.9)
+ *   2. the same, fetched from NVD when OSV had none and a key is configured
+ *   3. the named level a database assigned, which cannot be recomputed
+ *
+ * Returns the score alongside the severity so the finding can show its
+ * working. A severity nobody can check is an assertion; a severity with the
+ * vector it came from is evidence.
  */
-function severityOf(vuln: OsvVuln): string {
+function severityOf(vuln: OsvVuln, extraVector?: string | null): {
+  severity: string;
+  score: CvssScore | null;
+} {
+  // CVSS FIRST NOW, WHERE THE NAMED LEVEL USED TO WIN.
+  //
+  //   The old order preferred database_specific.severity "because it is what
+  //   a human assigned". That was a reasonable instinct and it was backwards
+  //   once the formula existed: the named level is a four-way band somebody
+  //   derived FROM the vector, so preferring it threw away the precision of
+  //   the thing it was derived from. A 7.0 and an 8.9 are both "High"; only
+  //   one of them is nearly Critical.
+  //
+  //   The vector is also the auditable artefact. "9.8" can be recomputed by
+  //   anybody from a string this tool can show them; "High" cannot be
+  //   checked at all.
+  const vector =
+    vuln.severity?.find((s) => s.type?.startsWith("CVSS"))?.score ?? extraVector ?? null;
+
+  const scored = scoreVector(vector);
+  if (scored) return { severity: reportSeverity(scored.severity), score: scored };
+
   const named = vuln.database_specific?.severity?.toUpperCase();
-  if (named === "CRITICAL") return "Critical";
-  if (named === "HIGH") return "High";
-  if (named === "MODERATE" || named === "MEDIUM") return "Medium";
-  if (named === "LOW") return "Low";
+  if (named === "CRITICAL") return { severity: "Critical", score: null };
+  if (named === "HIGH") return { severity: "High", score: null };
+  if (named === "MODERATE" || named === "MEDIUM") return { severity: "Medium", score: null };
+  if (named === "LOW") return { severity: "Low", score: null };
 
-  const cvss = vuln.severity?.find((s) => s.type?.startsWith("CVSS"))?.score;
-  if (cvss) {
-    // A CVSS v3 vector string, not a number. The score is not in it - it is
-    // computed from it - so rather than reimplementing the CVSS formula and
-    // getting it subtly wrong, the attack-vector and impact metrics stand in
-    // for a rough band.
-    const critical = /\/AV:N\/AC:L\/PR:N\/UI:N\/S:[UC]\/C:H\/I:H\/A:H/.test(cvss);
-    if (critical) return "Critical";
-    if (/C:H|I:H|A:H/.test(cvss)) return "High";
-    return "Medium";
-  }
-
-  return "Medium";
+  // An advisory with NO severity information becomes MEDIUM, not LOW.
+  // Absence of a rating is not evidence of harmlessness, and defaulting
+  // downward would bury real advisories under the fold.
+  return { severity: "Medium", score: null };
 }
 
 /** The first fixed version OSV knows about, for the remediation line. */
@@ -265,18 +282,54 @@ export async function scanDependencies(
         ? `It is a transitive dependency, so nothing in your manifest asked for it directly.`
         : `It is a direct dependency.`;
 
+      // NVD only when OSV gave nothing, and only when a key is configured.
+      // See 3.12: this is a second network request in the middle of an audit
+      // somebody is waiting on, so it is asked for the minority of advisories
+      // that actually need it.
+      const hasOsvVector = Boolean(
+        vuln.severity?.find((sev) => sev.type?.startsWith("CVSS"))?.score,
+      );
+      const fromNvd =
+        !hasOsvVector && nvdEnabled() && id.startsWith("CVE-")
+          ? await nvdVector(id)
+          : null;
+
+      const { severity, score } = severityOf(vuln, fromNvd);
+
+      // KEV is about the world, not about the code: is anybody exploiting
+      // this right now. See 3.11 for why that cannot be folded into severity.
+      const kev = kevEntryFor(id);
+
+      // THE EVIDENCE, IN THE FINDING ITSELF.
+      //   A reader can recompute a CVSS score from its vector. They cannot
+      //   check the word "High" against anything, so the vector is shown
+      //   whenever there is one, along with where it came from.
+      const scoreLine = score
+        ? ` CVSS ${score.score.toFixed(1)} ${score.severity} (${score.vector}${fromNvd ? ", from NVD" : ""}).`
+        : "";
+
+      const kevLine = kev
+        ? ` CISA lists this as actively exploited, added ${kev.dateAdded}${kev.ransomware ? ", and known to be used in ransomware campaigns" : ""}.`
+        : "";
+
       findings.push({
-        finding: `${dep.name} ${dep.version} is affected by ${id}. ${vuln.summary ?? "See the advisory for details."} ${where}`,
+        finding: `${dep.name} ${dep.version} is affected by ${id}. ${vuln.summary ?? "See the advisory for details."}${scoreLine}${kevLine} ${where}`,
         domain: "Vulnerable Dependency",
-        severity: severityOf(vuln),
+        severity,
         // CWE-1395 is the catalogue's own entry for depending on a
         // vulnerable third-party component, which is the weakness here - the
         // specific flaw inside the dependency is the advisory's business.
         cwe: "CWE-1395",
-        remediation: fixed
-          ? `Upgrade ${dep.name} to ${fixed} or later.${dep.transitive ? " As a transitive dependency it may need an override or a bump to whatever requires it." : ""}`
-          : `No fixed version is published yet. Check the advisory for a workaround, or whether the affected code path is reachable from your application.`,
+        remediation:
+          (fixed
+            ? `Upgrade ${dep.name} to ${fixed} or later.${dep.transitive ? " As a transitive dependency it may need an override or a bump to whatever requires it." : ""}`
+            : `No fixed version is published yet. Check the advisory for a workaround, or whether the affected code path is reachable from your application.`) +
+          // CISA's required action is a real obligation for US federal
+          // agencies and a strong hint for everybody else. It is quoted
+          // rather than paraphrased.
+          (kev ? ` CISA required action, due ${kev.dueDate}: ${kev.requiredAction}` : ""),
         affectedCode: `${dep.name}@${dep.version}`,
+        knownExploited: Boolean(kev),
         detector: "dependency",
         // A published advisory naming an affected range, matched by the
         // database that maintains it. Nothing was judged.
