@@ -108,6 +108,52 @@ else
 ok(`PUBLIC_DEMO           ${publicDemo ? "on" : "off (login required)"}`);
 
 // ---------------------------------------------------------------
+// CAN ANYBODY ACTUALLY LOG IN?
+//
+//   doctor checked the provider thoroughly and said NOTHING about the
+//   database, so "why can't I log in on my site" was unanswerable by the
+//   tool built to answer exactly that. The server returns:
+//
+//     Authentication requires a database. DATABASE_URL is not set.
+//
+//   and that message is the whole truth, but it only appears at the moment
+//   somebody tries to log in - which on a deployed site is after the demo.
+//
+//   Logging in needs FOUR things true at once, and any one of them missing
+//   produces a site that looks completely healthy. Three of the four were
+//   invisible until now, so a preflight that skipped them was answering the
+//   easy half of the question.
+const databaseUrl = process.env.DATABASE_URL?.trim();
+
+if (!databaseUrl) {
+  // A warning and not a failure: auditing works fine without a database, and
+  // the evaluation harness runs with none at all. It is only login,
+  // persistence and the budget ledger that need it.
+  warn(
+    "DATABASE_URL          not set - NOBODY CAN LOG IN. Accounts and sessions " +
+      "are Postgres tables.\n" +
+      "                        Auditing still works. To enable login:\n" +
+      "                          1. set DATABASE_URL in .env\n" +
+      "                          2. npm run migrate\n" +
+      "                          3. npm run analyst -- --create you@example.com --duty operator\n" +
+      "                          4. put that same email in ALLOWED_OPERATORS",
+  );
+} else {
+  ok(`DATABASE_URL          ${databaseUrl.replace(/:\/\/[^@]*@/, "://***@")}`);
+
+  // A '/' IN THE PASSWORD SILENTLY TRUNCATES THE DSN.
+  //   postgres://user:pa/ss@host/db parses with the host wrong and no error
+  //   worth reading. This is why the docs say `openssl rand -hex 32` and
+  //   specifically not -base64, which emits '/' about half the time.
+  const credentials = databaseUrl.match(/:\/\/[^:]*:([^@]*)@/)?.[1] ?? "";
+  if (credentials.includes("/") || credentials.includes("@"))
+    fail(
+      "DATABASE_URL password contains '/' or '@', which breaks the connection " +
+        "string. Percent-encode it, or regenerate with: openssl rand -hex 32",
+    );
+}
+
+// ---------------------------------------------------------------
 // Model overrides, and WHERE each value came from.
 //
 // "I changed .env and nothing happened" has three causes, and two of them are
@@ -207,7 +253,10 @@ for (const key of ["PUBLIC_MODEL", "AUDIT_MODEL", "MODEL_LADDER", "AUDIT_MAX_TOK
 }
 
 // ---------------------------------------------------------------
-head("Provider");
+// The "Provider" heading is printed by main(), not here. This block runs at
+// import time while the provider calls are async, so a heading at this point
+// appeared before the database section that main() prints, and every provider
+// result landed under the wrong one.
 
 const AUDIT_TOOL = {
   name: "ping",
@@ -538,7 +587,104 @@ function explain(err: any): string[] {
   return ["Unrecognised error - the raw message above is the best clue."];
 }
 
+/**
+ * The login path, end to end, against the real database.
+ *
+ *  WHY THE ENV CHECK ABOVE IS NOT ENOUGH
+ *    DATABASE_URL being present proves nothing. The three ways a login fails
+ *    on a correctly configured URL are all silent, and all of them look
+ *    identical from the browser - the site loads, the form submits, and the
+ *    credentials are refused:
+ *
+ *      migrations never ran      no analyst table to query
+ *      no account exists         "Email or password is incorrect", correctly
+ *                                and unhelpfully, since login must not reveal
+ *                                which accounts exist (5.4)
+ *      account not allowlisted   authenticates, then gets denied everywhere
+ *
+ *    The last one is the cruellest, because the password WAS right. doctor is
+ *    allowed to say all three plainly: it runs on the machine, for the person
+ *    who owns it, so there is nobody to leak account existence to.
+ */
+async function checkDatabase(url: string) {
+  head("Database and login");
+
+  const { query, closeDatabase } = await import("../src/server/02-data/pool.js");
+
+  try {
+    await query("SELECT 1");
+    ok("reachable");
+  } catch (err: any) {
+    fail(`cannot connect: ${err?.message ?? err}`);
+    console.log(
+      `\n      Is Postgres running? Locally that is usually:\n` +
+        `        brew services start postgresql@16\n` +
+        `      and the database has to exist:  createdb sentinel_dev\n`,
+    );
+    return;
+  }
+
+  try {
+    // query() returns the rows themselves, not a pg result object.
+    //
+    // email_address, NOT email. The column names are the domain vocabulary
+    // chosen in phase 0, and guessing at them produced "column 'email' does
+    // not exist" - a check that reported a broken database on a perfectly
+    // good one. Copied from the login query in 07-routes/auth.ts so the two
+    // cannot drift.
+    const rows = await query<{ email_address: string; duty: string }>(
+      "SELECT email_address, duty FROM analyst ORDER BY analyst_id",
+    );
+
+    if (rows.length === 0) {
+      fail("no accounts exist - there is nothing to log in as");
+      console.log(
+        `\n      npm run analyst -- --create you@example.com --duty operator\n`,
+      );
+    } else {
+      ok(`${rows.length} account(s): ${rows.map((r) => `${r.email_address} (${r.duty})`).join(", ")}`);
+
+      // AUTHENTICATED IS NOT AUTHORISED, and this is the gap that produces a
+      // correct password followed by a refusal on every page.
+      const stranded = rows.filter((r) => !operators.includes(r.email_address));
+      if (stranded.length && operators.length)
+        warn(
+          `not in ALLOWED_OPERATORS: ${stranded.map((r) => r.email_address).join(", ")} - ` +
+            `these accounts can log in and then be denied everywhere`,
+        );
+
+      const ghosts = operators.filter((e) => !rows.some((r) => r.email_address === e));
+      if (ghosts.length)
+        warn(
+          `allowlisted but no account exists: ${ghosts.join(", ")} - ` +
+            `create one with: npm run analyst -- --create ${ghosts[0]} --duty operator`,
+        );
+    }
+  } catch (err: any) {
+    // 42P01 is undefined_table. Any other error here is a real surprise and
+    // its own message is more useful than a guess.
+    if (err?.code === "42P01") {
+      fail("the analyst table does not exist - migrations have not been run");
+      console.log(`\n      npm run migrate\n`);
+    } else {
+      fail(`could not read accounts: ${err?.message ?? err}`);
+    }
+  }
+
+  await closeDatabase();
+}
+
 async function main() {
+  if (databaseUrl) {
+    try {
+      await checkDatabase(databaseUrl);
+    } catch (err: any) {
+      fail(`database check failed: ${err?.message ?? err}`);
+    }
+  }
+
+  head("Provider");
+
   if (!providerKey) {
     bad(`skipped - ${providerKeyName} is not set`);
   } else {

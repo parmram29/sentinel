@@ -26,6 +26,7 @@ import {
   PUBLIC_MODEL,
 } from "../01-config/models.js";
 import { MODEL_LADDER, ladderTiers } from "../06-ai/ladder.js";
+import { hasDatabase } from "../02-data/pool.js";
 import { ALLOWED_OPERATORS } from "../05-auth/access.js";
 import { HONEYPOT_PATHS } from "../03-security/honeypot.js";
 import { THREAT_SIGNATURES } from "../03-security/threats.js";
@@ -57,10 +58,30 @@ export function printBanner(port: number) {
   // sessions table this project owns, and a banner that names a dependency
   // the server no longer has is worse than no banner: the first thing an
   // operator does with a login problem is read this line.
+  // THE DATABASE BELONGS ON THE AUTH ROW, NOT SOMEWHERE FURTHER DOWN.
+  //
+  //   Accounts and sessions are Postgres tables (phase 2). With no
+  //   DATABASE_URL there is no analyst table to look an email up in, so every
+  //   login returns 503 and nothing else in this banner hints at why.
+  //
+  //   The old line read "argon2id sessions + 1 allowlisted operator(s)" on a
+  //   server where logging in was impossible, which is the precise failure
+  //   the note above warns about: the first thing anybody does with a login
+  //   problem is read this line, and it was reassuring them.
   row(
     "Auth",
-    `argon2id sessions + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`,
+    hasDatabase()
+      ? `argon2id sessions + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`
+      : `UNAVAILABLE - no DATABASE_URL, every login will return 503`,
   );
+
+  if (!hasDatabase())
+    console.warn(
+      `[Sentinel] ! DATABASE_URL is not set. Accounts and sessions live in ` +
+        `Postgres, so nobody can log in. Auditing still works. To fix: set ` +
+        `DATABASE_URL in .env, run "npm run migrate", then create an account ` +
+        `with "npm run analyst -- --create you@example.com --duty operator".`,
+    );
 
   if (ALLOWED_OPERATORS.size === 0)
     console.warn(
