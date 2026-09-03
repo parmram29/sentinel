@@ -27,7 +27,8 @@
     "resume": "tsx scripts/resume.ts",
     "models": "tsx scripts/models.ts",
     "probe": "tsx scripts/probe-tools.ts",
-    "refs": "tsx scripts/references.ts"
+    "refs": "tsx scripts/references.ts",
+    "kev": "tsx scripts/kev.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",

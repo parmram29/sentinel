@@ -35,6 +35,20 @@ export interface Finding {
    */
   cwe?: string;
 
+  /**
+   * On CISA's Known Exploited Vulnerabilities catalogue (3.11).
+   *
+   * NOT A SEVERITY. Severity says how bad this would be; this says somebody
+   * is doing it. Most published CVEs are never exploited, so a moderate one
+   * that IS deserves attention ahead of a worse one that is not, and no
+   * arrangement of CVSS metrics can express that - it is a fact about the
+   * world this week rather than about the vulnerability.
+   *
+   * Carried on the finding rather than looked up during ranking because the
+   * ranking also runs in the browser (L.5), which has no catalogue.
+   */
+  knownExploited?: boolean;
+
   /** Defaults to "model" / "probable" when a producer does not say. */
   detector?: Detector;
   confidence?: Confidence;

@@ -380,6 +380,72 @@ predicted its own failure and collected on it, which is the only reason the
 reversal was read rather than absorbed. The margin is 1.11x and the test
 still pins it under 1.15, so the next measurement has to be looked at too.
 
+## CVSS, computed rather than approximated
+
+Dependency findings used to take their severity from a regex over the CVSS
+vector, and the code said so plainly:
+
+> rather than reimplementing the CVSS formula and getting it subtly wrong, the
+> attack-vector and impact metrics stand in for a rough band
+
+That was a defensible call. It was also costing a factor of four. The
+stand-in read `C:H|I:H|A:H` as High, so these two landed in the same band:
+
+```
+AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H    unauthenticated remote takeover
+AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:N/A:N    local, needs an existing account
+```
+
+The published scores are 9.8 and 4.4. Since `impactOf()` quadruples per
+severity step, the band alone moved a finding's rank by 4x, and in one case
+by 16x.
+
+`src/lib/cvss.ts` now implements the v3.1 base score:
+
+$$\mathrm{ISS} = 1 - (1-C)(1-I)(1-A)$$
+
+$$\mathrm{Impact} = \begin{cases} 6.42 \times \mathrm{ISS} & \text{scope unchanged} \\ 7.52(\mathrm{ISS}-0.029) - 3.25(\mathrm{ISS}-0.02)^{15} & \text{scope changed}\end{cases}$$
+
+$$\mathrm{Exploitability} = 8.22 \times AV \times AC \times PR \times UI$$
+
+**What made this safe to implement when it was not before.** CVSS has
+published answers. Every vector in `cvss.test.ts` has a score NIST publishes,
+so the test is an *oracle* rather than a restatement of the implementation.
+"Subtly wrong" becomes a failing test instead of a silent drift. A test
+written by reading the code would have agreed with any bug in it.
+
+Two details that are easy to get wrong and are pinned by tests. Privileges
+Required has **two weight tables**, and the scope-changed one is used when
+scope changes, because privileges are worth more when they reach beyond the
+vulnerable component. And Roundup is defined in **integer arithmetic**, not as
+`ceil(x*10)/10`, because a binary float of 4.000000000000001 rounds to 4.1 and
+crosses a band boundary.
+
+Deliberately out of scope: temporal and environmental metrics. They describe a
+particular deployment, and this tool is reading a lockfile.
+
+## Exploitation as a separate axis from severity
+
+CVSS says how bad a vulnerability *would* be. It says nothing about whether
+anybody is using it, and most published CVEs never are.
+
+CISA's Known Exploited Vulnerabilities catalogue is the other half: confirmed
+active exploitation, with remediation deadlines binding on US federal
+agencies. It enters the risk score as an exposure multiplier:
+
+$$\mathrm{risk}(f) = P(\text{real} \mid \text{detector}) \times \mathrm{impact}(\text{severity}) \times \mathrm{exposure}(f)$$
+
+with $\mathrm{exposure} \mathrel{*}= 2$ when the CVE is catalogued.
+
+**Why 2 and not more.** Impact quadruples per severity step, so any multiplier
+above 4 would let the catalogue silently override the severity scale
+altogether. At 2x an exploited HIGH outranks a quiet HIGH and still loses to a
+CRITICAL, which is the intended relationship: KEV is evidence about the world,
+not a re-rating of the vulnerability. It also keeps exposure inside the
+"within a factor of two of 1.0" rule the rest of that function follows.
+
+It is the only exposure factor that is not a heuristic guess from a file path.
+
 **"Does the knapsack actually change anything in practice?"**
 On a pull request small enough that everything fits, no - and that is most of
 them. It matters when the budget is tight, which is exactly when a bad choice

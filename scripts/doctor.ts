@@ -154,6 +154,37 @@ if (!databaseUrl) {
 }
 
 // ---------------------------------------------------------------
+// VULNERABILITY DATA. Both of these are optional and both are silent when
+// absent, which is exactly why they belong in a preflight: a signal that is
+// off looks identical to a signal that found nothing.
+if (process.env.NVD_API_KEY?.trim())
+  ok("NVD_API_KEY           set - CVSS enrichment on for CVEs OSV does not score");
+else
+  ok(
+    "NVD_API_KEY           (unset - OSV's own CVSS vectors only, which covers most advisories)",
+  );
+
+try {
+  const { kevCatalogue } = await import("../src/server/03-detect/kev.js");
+  const kev = kevCatalogue();
+  if (!kev) {
+    ok("CISA KEV              (no snapshot - run \"npm run kev\" to switch the signal on)");
+  } else {
+    const age = Math.floor(
+      (Date.now() - Date.parse(kev.released)) / 86_400_000,
+    );
+    const line = `CISA KEV              ${kev.entries.size} entries, released ${kev.released}`;
+    // CISA adds entries most weeks, so a stale snapshot reports a
+    // vulnerability being exploited today as though nobody had used it.
+    if (Number.isFinite(age) && age > 30)
+      warn(`${line} (${age} days old - run "npm run kev")`);
+    else ok(line);
+  }
+} catch {
+  // Never let a diagnostic's own enrichment check fail the diagnostic.
+}
+
+// ---------------------------------------------------------------
 // Model overrides, and WHERE each value came from.
 //
 // "I changed .env and nothing happened" has three causes, and two of them are
