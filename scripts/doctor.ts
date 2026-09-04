@@ -25,6 +25,7 @@ import OpenAI from "openai";
 import fs from "fs";
 import path from "path";
 import { networkInterfaces } from "node:os";
+import { execFileSync } from "node:child_process";
 import { SYSTEM_INSTRUCTION, AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 
 // FROM THE CONFIG LAYER, NOT FROM process.env.
@@ -63,6 +64,63 @@ const fail = (m: string) => {
   bad(m);
   failures++;
 };
+
+// ---------------------------------------------------------------
+// THE MACHINE ITSELF, checked before anything that depends on it.
+//
+//   On a fresh install the first failures are not configuration, they are
+//   absence: Node too old for the syntax this code uses, no psql to create a
+//   database with, no nmap when scanning is switched on. Each produces an
+//   error somewhere far from its cause - a syntax error deep in a dependency,
+//   a connection refused, an ENOENT from a route.
+//
+//   Checking here means the answer is "install this" rather than a stack
+//   trace to interpret.
+head("This machine");
+
+{
+  const major = Number(process.versions.node.split(".")[0]);
+  if (major >= 20) ok(`Node                  v${process.versions.node}`);
+  else
+    fail(
+      `Node v${process.versions.node} is too old - this needs v20 or newer.\n` +
+        `                        On Kali the packaged Node is often older than the project needs:\n` +
+        `                          curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash\n` +
+        `                          nvm install 22`,
+    );
+}
+
+/** Is a binary on PATH? execFileSync so no shell is involved, per 3.6. */
+function onPath(binary: string): boolean {
+  try {
+    execFileSync("which", [binary], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (onPath("psql")) ok("psql                  present");
+else
+  warn(
+    "psql                  not on PATH - you can still run the server, but not\n" +
+      "                        createdb, and not the backup script.\n" +
+      "                          sudo apt install postgresql postgresql-client",
+  );
+
+// Only worth mentioning when the feature that needs them is on. A warning
+// about a missing nmap on a machine that will never scan is noise, and a
+// warning nobody needs is a warning nobody reads.
+if (process.env.SCANNING_ENABLED === "true") {
+  for (const binary of ["nmap", "nikto"]) {
+    if (onPath(binary)) ok(`${binary.padEnd(21)} present`);
+    else
+      fail(
+        `${binary.padEnd(21)} missing, and SCANNING_ENABLED is true. Any scan using it\n` +
+          `                        returns 503 until:  sudo apt install ${binary}`,
+      );
+  }
+}
 
 // ---------------------------------------------------------------
 head("Environment");
