@@ -89,6 +89,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  delete process.env.KEV_PATH;
   nvdCalls = 0;
   nvdMode = "ok";
   delete process.env.NVD_API_KEY;
@@ -178,27 +179,89 @@ describe("3.12 NVD failures never reach the caller", () => {
 });
 
 describe("3.11 the KEV catalogue", () => {
+  /**
+   * THESE TESTS USED TO READ THE REAL data/kev.json, AND CI WENT RED FOR IT.
+   *
+   *   Two of them asserted that a known CVE returned nothing, which was true
+   *   only while the repository had no snapshot. The first person to follow
+   *   the documentation and run `npm run kev` committed the catalogue,
+   *   Log4Shell was in it, and the build broke on code nobody had touched.
+   *
+   *   The tests were checking the filesystem rather than the behaviour.
+   *   KEV_PATH now points them at a file they wrote themselves, so each one
+   *   states its own premise instead of inheriting the working directory's.
+   */
+  async function withSnapshot(name: string, contents: string) {
+    const file = path.join(SCRATCH, name);
+    fs.writeFileSync(file, contents);
+    process.env.KEV_PATH = file;
+    const kev = await import("../03-detect/kev.js");
+    kev.resetKev();
+    return kev;
+  }
+
+  const CATALOGUE = JSON.stringify({
+    catalogVersion: "2026.09.01",
+    dateReleased: "2026-09-01T12:00:00.000Z",
+    vulnerabilities: [
+      {
+        cveID: "CVE-2021-44228",
+        vendorProject: "Apache",
+        product: "Log4j2",
+        vulnerabilityName: "Apache Log4j2 Remote Code Execution",
+        dateAdded: "2021-12-10",
+        dueDate: "2021-12-24",
+        requiredAction: "Apply updates per vendor instructions.",
+        knownRansomwareCampaignUse: "Known",
+      },
+    ],
+  });
+
   it("reports no signal when there is no snapshot", async () => {
-    // A fresh clone has no data/kev.json and must audit correctly. This is
+    // A fresh clone has no snapshot and must audit correctly. This is
     // enrichment, not a dependency.
-    const { kevEntryFor, resetKev } = await import("../03-detect/kev.js");
-    resetKev();
-    // KEV_PATH points at the real repo, which has no snapshot committed.
-    expect(kevEntryFor("CVE-2021-44228")).toBe(null);
+    process.env.KEV_PATH = path.join(SCRATCH, "does-not-exist.json");
+    const kev = await import("../03-detect/kev.js");
+    kev.resetKev();
+
+    expect(kev.kevCatalogue()).toBe(null);
+    expect(kev.kevEntryFor("CVE-2021-44228")).toBe(null);
+  });
+
+  it("finds a catalogued CVE, whatever case it is written in", async () => {
+    const kev = await withSnapshot("good.json", CATALOGUE);
+
+    const entry = kev.kevEntryFor("cve-2021-44228");
+    expect(entry?.product).toBe("Log4j2");
+    expect(entry?.dueDate).toBe("2021-12-24");
+    // CISA writes "Known"/"Unknown" here rather than a boolean, and reading
+    // that string as truthy would mark every entry as ransomware.
+    expect(entry?.ransomware).toBe(true);
+  });
+
+  it("returns nothing for a CVE that is not catalogued", async () => {
+    const kev = await withSnapshot("good2.json", CATALOGUE);
+    expect(kev.kevEntryFor("CVE-2019-0708")).toBe(null);
   });
 
   it("survives a corrupt snapshot instead of crashing the server", async () => {
     // Written by a script that could have been handed a captive portal page.
     // A detector that throws on load takes the whole process down at import.
-    const kev = await import("../03-detect/kev.js");
-    const broken = path.join(SCRATCH, "broken.json");
-    fs.writeFileSync(broken, "<html>not json</html>");
+    const warnings: string[] = [];
+    const realWarn = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
 
-    // The module reads KEV_PATH, so this checks the parse guard directly
-    // rather than by moving files around the repository.
-    expect(() => JSON.parse(fs.readFileSync(broken, "utf8"))).toThrow();
-    kev.resetKev();
-    expect(kev.kevEntryFor("CVE-2021-44228")).toBe(null);
+    try {
+      const kev = await withSnapshot("broken.json", "<html>not json</html>");
+      expect(kev.kevEntryFor("CVE-2021-44228")).toBe(null);
+    } finally {
+      console.warn = realWarn;
+    }
+
+    // A MISSING snapshot is silent; a CORRUPT one is not. It means the
+    // refresh script wrote something wrong, and staying quiet would let the
+    // signal disappear without anybody noticing it had.
+    expect(warnings.join("\n")).toContain("could not be parsed");
   });
 });
 

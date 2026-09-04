@@ -28,7 +28,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { KEV_PATH, kevCatalogue, resetKev } from "../src/server/03-detect/kev.js";
+import { kevPath, kevCatalogue, resetKev } from "../src/server/03-detect/kev.js";
 
 const KEV_URL =
   "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
@@ -47,7 +47,7 @@ function report(): void {
 
   if (!catalogue) {
     console.log(
-      `\n  No snapshot at data/kev.json.\n\n` +
+      `\n  No snapshot at ${kevPath()}.\n\n` +
         `  The KEV signal is off, and everything else works exactly as it does\n` +
         `  now. Run "npm run kev" to switch it on.\n`,
     );
@@ -118,13 +118,14 @@ async function main() {
 
   const before = kevCatalogue();
 
-  fs.mkdirSync(path.dirname(KEV_PATH), { recursive: true });
-  fs.writeFileSync(KEV_PATH, JSON.stringify(parsed, null, 2) + "\n");
+  const target = kevPath();
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, JSON.stringify(parsed, null, 2) + "\n");
 
   resetKev();
   const after = kevCatalogue();
 
-  console.log(`  Wrote ${KEV_PATH}`);
+  console.log(`  Wrote ${target}`);
 
   // What CHANGED is the interesting part, and it is what makes this worth
   // being a commit: newly exploited vulnerabilities are the reason to look.

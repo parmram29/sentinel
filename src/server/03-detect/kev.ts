@@ -50,6 +50,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { envStr } from "../01-config/env.js";
 
 export interface KevEntry {
   cve: string;
@@ -70,8 +71,27 @@ export interface KevCatalogue {
   entries: Map<string, KevEntry>;
 }
 
-/** Where `npm run kev` writes, and this reads. */
-export const KEV_PATH = path.join(process.cwd(), "data", "kev.json");
+/**
+ * Where `npm run kev` writes, and this reads.
+ *
+ *  A FUNCTION AND OVERRIDABLE, RATHER THAN A CONSTANT, AND A TEST IS WHY.
+ *    Two tests asserted that a known CVE returned nothing. That passed only
+ *    because no snapshot existed in the repository - so the moment somebody
+ *    followed the documentation and ran `npm run kev`, CI went red on code
+ *    nobody had touched. The tests were checking the filesystem rather than
+ *    the behaviour.
+ *
+ *    A test cannot fix that by deleting the file it needs absent: the run
+ *    order would decide the result, and the file is one the product tells
+ *    people to create. So the path is a setting, and the tests point it
+ *    wherever they need.
+ *
+ *    It earns its place beyond the tests too - a container may well mount
+ *    this read-only from somewhere other than the working directory.
+ */
+export function kevPath(): string {
+  return envStr("KEV_PATH", path.join(process.cwd(), "data", "kev.json"));
+}
 
 let cache: KevCatalogue | null = null;
 let loaded = false;
@@ -89,7 +109,7 @@ export function kevCatalogue(): KevCatalogue | null {
 
   let raw: string;
   try {
-    raw = fs.readFileSync(KEV_PATH, "utf8");
+    raw = fs.readFileSync(kevPath(), "utf8");
   } catch {
     // Absent is the normal state of a fresh clone. Not an error, and not
     // worth a warning on every start.
@@ -130,7 +150,7 @@ export function kevCatalogue(): KevCatalogue | null {
     // means `npm run kev` wrote something wrong, and staying quiet would let
     // the signal disappear without anybody noticing it had.
     console.warn(
-      `[Sentinel] data/kev.json could not be parsed, so the KEV signal is off: ${err?.message ?? err}`,
+      `[Sentinel] ${kevPath()} could not be parsed, so the KEV signal is off: ${err?.message ?? err}`,
     );
     return (cache = null);
   }
