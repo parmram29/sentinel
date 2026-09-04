@@ -1,0 +1,50 @@
+-- ===========================================================================
+--  150  RENAME access_grant.withdrawn_at TO revoked_at
+-- ===========================================================================
+--
+--  WHY THIS EXISTS
+--    Two tables hold the same idea and gave it two names:
+--
+--      access_grant.withdrawn_at    a session that was signed out
+--      service_token.revoked_at     a token that was turned off
+--
+--    Both mean "this credential was deliberately turned off, and the row is
+--    kept so the history survives". One concept, two words, and a reader has
+--    to check which table they are in before writing a WHERE clause.
+--
+--    It was caught by the session module, written against `revoked_at`
+--    because that is what the other credential table calls it, failing with
+--      ERROR: column g.revoked_at does not exist
+--
+--    The code could have been changed to match the schema. The schema is
+--    changed instead, because the inconsistency is the actual defect - the
+--    code was written the way a reader would expect.
+--
+--  WHY A NEW FILE RATHER THAN EDITING 060
+--    Migrations are forward-only. 060 has run on real databases, and the
+--    runner refuses to continue if an applied file's checksum changes -
+--    editing it would mean two databases silently disagreeing while both
+--    believed they were current.
+--
+--    If 060 was wrong, 150 fixes it. That is the whole discipline, and this
+--    is what it looks like in practice.
+--
+--  WHY RENAME RATHER THAN ADD-AND-COPY
+--    ALTER TABLE ... RENAME COLUMN is atomic and instant in PostgreSQL: it
+--    changes the catalogue, not the rows. No data is copied, nothing is
+--    locked for meaningful time, and no window exists where the two columns
+--    could disagree.
+--
+--    The cost is that it is NOT backward compatible for one deploy - code
+--    expecting the old name breaks the moment this runs. Acceptable here
+--    because this is a single-instance deployment. A rolling deploy across
+--    many instances would need the slower add-both-then-drop dance, and
+--    knowing which situation you are in is the whole of the decision.
+
+ALTER TABLE access_grant
+  RENAME COLUMN withdrawn_at TO revoked_at;
+
+-- The partial index in 060 referenced the old name in its WHERE clause.
+-- PostgreSQL updates that reference automatically on rename, so the index
+-- keeps working and needs no rebuild - worth verifying rather than assuming,
+-- which is what the test at the bottom of auth.integration.test.ts does.

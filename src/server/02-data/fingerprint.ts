@@ -1,0 +1,201 @@
+/**
+ * ===========================================================================
+ *  2.6  FINGERPRINT - deciding when two findings are the same problem
+ * ===========================================================================
+ *
+ *  WHAT IT DOES
+ *    Turns a finding into a stable 32-byte identity, so the same problem seen
+ *    on Monday and again on Friday is recognised as one issue rather than two
+ *    unrelated sightings.
+ *
+ *  RESUME(multi-tenant-identity) PARKED
+ *    THE FINGERPRINT CONTAINS NOTHING ABOUT WHO OWNS THE CODE. That is
+ *    correct for one operator and wrong the moment there are two: the same
+ *    vulnerable line in two people's repositories produces one identity, so
+ *    one of them dismissing it silently hides it from the other.
+ *
+ *    This is the single reason multi-tenancy is not built. Closing it means
+ *    a tenant dimension in the hash here AND in uq_weakness_identity_fp
+ *    (migration 180), which changes every stored fingerprint - so it needs a
+ *    migration that recomputes them, not a column default.
+ *
+ *    See docs/design-notes/multi-tenancy.md before starting. Do not add the
+ *    tenant column alone and assume it is done.
+ *
+ *  WHY THIS IS THE HARDEST SMALL PROBLEM IN THE SYSTEM
+ *    The whole value of a security tool's history depends on getting this
+ *    right, and it can fail in two opposite directions:
+ *
+ *      TOO STRICT   include something that changes for innocent reasons - a
+ *                   line number, the model's wording - and every re-audit
+ *                   invents new issues. The queue fills with duplicates, and
+ *                   marking one as a false positive achieves nothing because
+ *                   tomorrow's is a different row.
+ *
+ *      TOO LOOSE    exclude too much and two genuinely different problems
+ *                   collapse into one. Dismissing a false positive silently
+ *                   hides a real vulnerability that happened to share a
+ *                   category and a file. This is the dangerous direction:
+ *                   the first is annoying, the second loses findings.
+ *
+ *    So the rule is: fingerprint on WHAT IS WRONG and WHERE, and nothing that
+ *    describes HOW IT WAS DESCRIBED.
+ *
+ *  WHAT IS IN, AND WHY
+ *    category       what kind of problem. Changes only if it is a different
+ *                   kind of problem.
+ *    source label   which file. The same flaw in two files is two problems
+ *                   to fix, in two pull requests, by possibly two people.
+ *    offending code the actual vulnerable expression, normalised. This is
+ *                   the real identity: it is the thing that has to change.
+ *
+ *  WHAT IS OUT, AND WHY EACH ONE MATTERS
+ *    summary        the model's prose. It rewords itself between runs at the
+ *                   same temperature. Including it would mean a re-audit
+ *                   almost never matches, which defeats the entire feature.
+ *    remedy         same, more so.
+ *    line numbers   adding an import at the top of a file moves every line
+ *                   below it. Nothing about the vulnerability changed, but
+ *                   every fingerprint in the file would.
+ *    gravity        the model is not perfectly consistent about HIGH versus
+ *                   CRITICAL for the same finding. It is worth recording and
+ *                   it is not part of identity.
+ *    inspection id  the point is to span inspections.
+ */
+import crypto from "crypto";
+
+/**
+ * Normalise a fragment of code so that cosmetic edits do not change identity.
+ *
+ * The transformations, and the reason for each:
+ *
+ *   collapse whitespace   a reformat, a re-indent, or Prettier deciding to
+ *                         break a line differently is not a new vulnerability
+ *   strip quote style     'x' and "x" are the same string, and a linter
+ *                         rewrites one to the other across a whole codebase
+ *   lowercase             covers keyword and identifier casing edits
+ *
+ * DELIBERATELY NOT DONE: renaming variables is not normalised away. If
+ * `userId` becomes `id`, the fingerprint changes and the issue is reported as
+ * new. That is the correct failure: recognising a rename properly needs a
+ * parser and an AST, and guessing at it in a regex would risk merging two
+ * different expressions - the dangerous direction described above.
+ */
+function normaliseCode(code: string): string {
+  return (
+    code
+      .replace(/["'`]/g, '"')
+      .replace(/\s+/g, " ")
+
+      // COLLAPSING RUNS OF WHITESPACE IS NOT ENOUGH, AND A TEST CAUGHT IT.
+      //   The first version stopped at the line above, which turns
+      //
+      //       db.query(\n    "..." + id\n)   into   db.query( "..." + id )
+      //
+      //   while the single-line form of the same call is
+      //
+      //       db.query("..." + id)
+      //
+      //   One has a space after the parenthesis and the other does not, so
+      //   the two fingerprints differed and reformatting a file would have
+      //   reported every finding in it as brand new. That is the exact
+      //   failure this function exists to prevent.
+      //
+      //   Removing whitespace only where it sits against punctuation fixes
+      //   it without gluing identifiers together: `const x` keeps its space
+      //   and stays distinct from `constx`.
+      .replace(/\s*([^\w\s])\s*/g, "$1")
+      .trim()
+      .toLowerCase()
+  );
+}
+
+/**
+ * Normalise a file path.
+ *
+ * Absolute paths are cut back to something stable: the same repository
+ * checked out at /home/mark/sentinel and at /app inside a container is the
+ * same file, and a fingerprint that disagreed would report every finding as
+ * new the first time an audit ran in Docker.
+ */
+function normalisePath(label: string | null | undefined): string {
+  if (!label) return "";
+  return (
+    label
+      .replace(/\\/g, "/")
+
+      // GREEDY, AND THE FIRST VERSION WAS LAZY, WHICH WAS WRONG.
+      //   `.*?` takes the FIRST marker it can reach, so /app/src/config.ts
+      //   matched on "app" - the container's working directory - and
+      //   normalised to "app/src/config.ts", while the same file at
+      //   /home/mark/sentinel/src/config.ts normalised to "src/config.ts".
+      //   The first audit run inside Docker would have reported every
+      //   existing finding as new.
+      //
+      //   `.*` is greedy, so it takes the LAST marker: both forms reduce to
+      //   src/config.ts, which is the path as the repository sees it.
+      .replace(/^.*\/(src|lib|app|server|client)\//, "$1/")
+      .trim()
+      .toLowerCase()
+  );
+}
+
+export interface FingerprintInput {
+  category: string;
+  offendingCode?: string | null;
+  sourceLabel?: string | null;
+  /** Falls back to the summary ONLY when there is no offending code. */
+  summary?: string | null;
+}
+
+/**
+ * The identity of a finding, as 32 bytes.
+ *
+ * SHA-256 rather than a shorter hash, and the reason is not cryptographic
+ * strength - nobody is attacking a fingerprint. It is collision probability.
+ * A 32-bit or 64-bit hash over tens of thousands of findings will eventually
+ * collide, and a collision here means two unrelated vulnerabilities silently
+ * merge into one row, so dismissing one hides the other. That failure is
+ * invisible and unrecoverable, which makes it worth 24 extra bytes.
+ *
+ * The parts are joined with a separator that cannot occur in any of them, so
+ * ("ab", "c") and ("a", "bc") cannot produce the same input. Without it,
+ * concatenation alone would make some genuinely different findings identical.
+ */
+export function fingerprintOf(input: FingerprintInput): Buffer {
+  const code = (input.offendingCode ?? "").trim();
+
+  // When the model reports no offending code, there is nothing structural to
+  // key on, so the summary is the only distinguishing material left. This is
+  // the weakest case - such a fingerprint is unstable across rewordings - and
+  // it is used only because the alternative, collapsing every code-less
+  // finding in a file into one identity, would hide real problems.
+  const body = code ? normaliseCode(code) : normaliseCode(input.summary ?? "");
+
+  const material = [
+    "sentinel-v1",
+    input.category.trim().toLowerCase(),
+    normalisePath(input.sourceLabel),
+    body,
+  ].join(" ");
+
+  return crypto.createHash("sha256").update(material, "utf8").digest();
+}
+
+/** Hex, for logs and for anything a person has to read or quote. */
+export function fingerprintHex(fp: Buffer): string {
+  return fp.toString("hex");
+}
+
+/**
+ * The short form shown in the interface.
+ *
+ * Twelve hex characters is 48 bits. That is not enough to be an identity -
+ * fingerprintOf returns the full 256 bits and the database keys on all of
+ * them - but it is enough for a person to match two rows on a screen, and
+ * short enough to sit in a table cell. Git made the same trade with its
+ * abbreviated hashes for the same reason.
+ */
+export function fingerprintShort(fp: Buffer): string {
+  return fp.toString("hex").slice(0, 12);
+}

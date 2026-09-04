@@ -1,0 +1,231 @@
+# ============================================================================
+#  SENTINEL - the deployed stack
+# ============================================================================
+#
+#  FOUR SERVICES, AND THE INTERESTING PART IS WHICH ONES CAN TALK
+#
+#      caddy    terminates TLS, the only thing with a published port
+#      app      the Node server
+#      migrate  runs once, applies the schema, exits
+#      db       PostgreSQL
+#
+#  TWO NETWORKS, AND ONE OF THEM HAS NO ROUTE OFF THE MACHINE
+#    `edge`     caddy <-> app
+#    `backend`  app <-> db, marked `internal: true`
+#
+#    `internal: true` means Docker creates no gateway for that network. The
+#    database cannot reach the internet and the internet cannot reach it, and
+#    that is enforced by the absence of a route rather than by a firewall rule
+#    somebody has to maintain. Note also that `db` publishes NO port: it is
+#    reachable at the hostname `db` from inside the stack and from nowhere
+#    else. A postgres with 5432 open to the world is one of the most reliably
+#    exploited things on the internet, and the fix is to not do it.
+#
+#    The app is on both networks because it is the only service that needs to
+#    be. That is the whole design: one process bridges the two, and it is the
+#    one with the authentication, the rate limiting and the budget in it.
+#
+#  START:  docker compose up -d --build
+#  LOGS:   docker compose logs -f app
+#  STOP:   docker compose down          (keeps the volumes, and so the data)
+#
+#  SECRETS come from a .env file beside this one. See deploy/env.example.
+#  Never commit it.
+
+name: sentinel
+
+services:
+  # -------------------------------------------------------------------------
+  # PostgreSQL
+  # -------------------------------------------------------------------------
+  db:
+    image: postgres:16-bookworm@sha256:bb3e1a57e5407e0a5280b4211980a5e537f4abd234a87014ac979849a78dd825
+    restart: unless-stopped
+    networks: [backend]
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sentinel}
+      POSTGRES_DB: ${POSTGRES_DB:-sentinel}
+      # No default. A database password with a default is a database password
+      # that ships. The stack refuses to start without it.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+    volumes:
+      # A NAMED VOLUME, NOT A BIND MOUNT.
+      # `docker compose down` removes containers but leaves named volumes
+      # alone, so a redeploy does not touch the data. Removing it takes the
+      # explicit `down -v`, which is exactly the amount of deliberation
+      # deleting a database deserves.
+      - pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      # The condition every other service waits on. Without it, `depends_on`
+      # only means "started", and a container that has started is not a
+      # database that is accepting connections - migrations would race the
+      # first boot and fail on a cold volume.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentinel} -d ${POSTGRES_DB:-sentinel}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # -------------------------------------------------------------------------
+  # Schema migration - runs to completion, then exits
+  # -------------------------------------------------------------------------
+  #
+  # A SEPARATE SERVICE, NOT A LINE IN THE APP'S ENTRYPOINT.
+  #   Migrating on boot works right up to the day there are two app replicas.
+  #   Then both start, both find the same pending migration, and both try to
+  #   apply it. One wins and one throws, or worse, both half-apply.
+  #
+  #   As its own one-shot service it runs exactly once per deploy no matter
+  #   how many app containers follow, and if it fails the app never starts at
+  #   all - which is correct. An app serving traffic against a schema it
+  #   expects to have been migrated is a worse failure than an app that did
+  #   not start, because the first one is silent.
+  migrate:
+    build:
+      context: .
+      # The same image as the app, so the migrations that run are exactly the
+      # migrations the app was built with. Two images could disagree.
+      target: runtime
+    image: sentinel:latest
+    networks: [backend]
+    restart: "no"
+    command: ["node", "--import", "tsx", "scripts/migrate.ts"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-sentinel}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # -------------------------------------------------------------------------
+  # The application
+  # -------------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      target: runtime
+    image: sentinel:latest
+    restart: unless-stopped
+    networks: [edge, backend]
+
+    # NO `ports:`. Deliberate.
+    #   Publishing 3000 would put the app on the host's public interface
+    #   alongside Caddy, and anything that reached it directly would arrive
+    #   over plain HTTP, bypassing TLS and bypassing whatever Caddy is asked
+    #   to do in future. Caddy reaches it as `app:3000` over the edge network;
+    #   nothing else can reach it at all.
+    expose:
+      - "3000"
+
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+
+      DATABASE_URL: postgres://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-sentinel}
+
+      # EXACTLY ONE PROXY HOP, AND THIS NUMBER MATTERS MORE THAN IT LOOKS.
+      #   Every IP control - rate limit, block list, honeypot - trusts req.ip.
+      #   Behind Caddy the real client is in X-Forwarded-For, and Express only
+      #   reads it if it is told how many proxies to believe.
+      #
+      #   Too low (0): every request appears to come from Caddy's address, so
+      #   one abusive client gets the whole internet rate-limited and blocked.
+      #   Too high (2+): a client can prepend its own X-Forwarded-For entry and
+      #   choose the address the controls are applied to, defeating all of them.
+      #
+      #   There is one proxy in front of this app, so the number is 1. Change
+      #   it only if you put something else in front of Caddy.
+      TRUST_PROXY_HOPS: "1"
+
+      AI_PROVIDER: ${AI_PROVIDER:-qwen}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:-}
+
+      AUDIT_MODEL: ${AUDIT_MODEL:-}
+      MODEL_LADDER: ${MODEL_LADDER:-}
+      AUDIT_MAX_TOKENS: ${AUDIT_MAX_TOKENS:-}
+      MONTHLY_BUDGET_USD: ${MONTHLY_BUDGET_USD:-}
+
+      PUBLIC_DEMO: ${PUBLIC_DEMO:-}
+      PUBLIC_MODEL: ${PUBLIC_MODEL:-}
+      PUBLIC_DAILY_BUDGET_USD: ${PUBLIC_DAILY_BUDGET_USD:-}
+
+      ALLOWED_OPERATORS: ${ALLOWED_OPERATORS:-}
+
+      # Command execution stays off in the deployed stack. The route already
+      # refuses service tokens and demands an operator session, so this is the
+      # fourth lock and the cheapest one: the feature is not enabled at all.
+      ENABLE_CLI_EXECUTION: "false"
+
+      QUEUE_CONCURRENCY: ${QUEUE_CONCURRENCY:-}
+      PGBOSS_SCHEMA: ${PGBOSS_SCHEMA:-}
+
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        # Not "started" - "finished, successfully". The app does not come up
+        # against an unmigrated or half-migrated schema.
+        condition: service_completed_successfully
+
+    # Must exceed SHUTDOWN_DEADLINE_MS (8s) in 8.4, or Docker SIGKILLs the
+    # process in the middle of its own drain and the thing the drain exists to
+    # prevent - a hold left reserved by an audit that never completed - happens
+    # anyway. Ten seconds is the default; it is written here to make the
+    # relationship between the two numbers explicit rather than coincidental.
+    stop_grace_period: 10s
+
+    # Defence in depth at the container boundary, matching what the process
+    # actually needs.
+    security_opt:
+      - no-new-privileges:true
+    read_only: true          # the app writes nothing to its own filesystem
+    tmpfs:
+      - /tmp                 # except here, and this one vanishes on restart
+    cap_drop:
+      - ALL                  # it binds a high port as a non-root user
+
+  # -------------------------------------------------------------------------
+  # Caddy - TLS, and the only published ports on the box
+  # -------------------------------------------------------------------------
+  caddy:
+    image: caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    restart: unless-stopped
+    networks: [edge]
+
+    ports:
+      - "80:80"     # redirects to 443, and answers the ACME challenge
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+
+    environment:
+      SENTINEL_DOMAIN: ${SENTINEL_DOMAIN:?set SENTINEL_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # CERTIFICATES LIVE IN A VOLUME, AND THIS IS NOT OPTIONAL.
+      #   Let's Encrypt rate-limits certificate issuance to 5 per identical
+      #   set of names per week. Without this volume every `compose down`
+      #   throws the certificate away and the next start requests a new one.
+      #   Five restarts and the domain cannot get a certificate for days.
+      - caddy_data:/data
+      - caddy_config:/config
+
+    depends_on:
+      - app
+
+networks:
+  edge:
+  backend:
+    # No gateway. The database has no route to the internet, and the internet
+    # has none to it.
+    internal: true
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

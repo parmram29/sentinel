@@ -1,0 +1,15 @@
+version: 2.1
+jobs:
+  upload:
+    docker:
+      - image: cimg/python:3.12
+    environment:
+      AWS_ACCESS_KEY_ID: __AWS_KEY__
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - checkout
+      - run: aws s3 sync ./dist s3://acme-static
+workflows:
+  release:
+    jobs:
+      - upload
