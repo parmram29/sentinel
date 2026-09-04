@@ -4,13 +4,13 @@
  *
  * Both sides importing the same module is the point: an estimate the user acts
  * on and a limit the server enforces must not drift apart. The server still
- * charges budgets from the token counts the provider reports — these functions
+ * charges budgets from the token counts the provider reports - these functions
  * are for deciding *before* a call, never for accounting after one.
  */
 
 /**
  * Rough characters-per-token ratio. Real tokenizers vary by model and content
- * (code tokenizes denser than prose), so this is deliberately conservative —
+ * (code tokenizes denser than prose), so this is deliberately conservative -
  * an estimate that runs slightly high protects the budget, one that runs low
  * would let a batch overshoot.
  */
@@ -30,7 +30,7 @@ export function estimateInputTokens(chars: number): number {
 /**
  * Worst-case cost of auditing `chars` of input: the whole payload in, plus a
  * full-length report out. Worst case rather than typical, because it decides
- * whether a request is affordable — being wrong low means blowing the cap.
+ * whether a request is affordable - being wrong low means blowing the cap.
  */
 export function estimateCost(
   chars: number,

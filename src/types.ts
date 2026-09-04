@@ -1,3 +1,17 @@
+/** Who produced a finding. See migration 180 for why this is recorded. */
+export type Detector = "model" | "dependency" | "secret" | "scanner";
+
+/**
+ * How much the finding can be relied on.
+ *
+ *   certain   mechanically verifiable - a known key prefix, a lockfile
+ *             version inside a published affected range. No judgement.
+ *   probable  a considered opinion that could be wrong.
+ *
+ * Everything the model produces is probable, however confident it sounded.
+ */
+export type Confidence = "certain" | "probable";
+
 export interface Finding {
   finding: string;
   domain: string;
@@ -5,6 +19,39 @@ export interface Finding {
   remediation: string;
   affectedCode?: string;
   detailedSteps?: string[];
+
+  /** 1-based, inclusive. Absent when the detector cannot place it. */
+  lineStart?: number;
+  lineEnd?: number;
+
+  /**
+   * MITRE CWE identifier, "CWE-89" form.
+   *
+   * The public catalogue, so a finding can be cross-referenced against
+   * another tool or a labelled corpus instead of only against itself. The
+   * previous instruction forbade naming any taxonomy and asked for opaque
+   * section numbers, which made findings uncheckable and made measuring
+   * accuracy impossible.
+   */
+  cwe?: string;
+
+  /**
+   * On CISA's Known Exploited Vulnerabilities catalogue (3.11).
+   *
+   * NOT A SEVERITY. Severity says how bad this would be; this says somebody
+   * is doing it. Most published CVEs are never exploited, so a moderate one
+   * that IS deserves attention ahead of a worse one that is not, and no
+   * arrangement of CVSS metrics can express that - it is a fact about the
+   * world this week rather than about the vulnerability.
+   *
+   * Carried on the finding rather than looked up during ranking because the
+   * ranking also runs in the browser (L.5), which has no catalogue.
+   */
+  knownExploited?: boolean;
+
+  /** Defaults to "model" / "probable" when a producer does not say. */
+  detector?: Detector;
+  confidence?: Confidence;
 }
 
 export interface ManagementSummary {

@@ -1,0 +1,7 @@
+{
+  "checkout.newFlow": true,
+  "reporting.exportCsv": false,
+  "search.fuzzyMatching": true,
+  "audit.rulePack": true,
+  "billing.retryFailedCharges": false
+}

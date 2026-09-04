@@ -1,0 +1,76 @@
+/**
+ * ===========================================================================
+ *  1.2  LIMITS - every number that decides "how much" or "how many"
+ * ===========================================================================
+ *
+ *  WHAT IT DOES
+ *    Collects every tunable ceiling in one place: payload sizes, token caps,
+ *    dollar budgets, and the public-demo switch.
+ *
+ *  WHY IT EXISTS
+ *    These numbers used to be scattered through a 2,000-line file, which made
+ *    two questions hard to answer: "what are all the limits?" and "if I change
+ *    this, what else moves?" Both are now answered by reading one screen.
+ *
+ *  THE TWO-TIER RULE
+ *    Almost everything here comes in pairs - a PUBLIC_ value and an operator
+ *    value. Anonymous visitors spend the owner's money, so they get the
+ *    smaller half of every pair. Keep that shape when adding a limit.
+ *
+ *  EDIT THIS FILE WHEN
+ *    - you want the demo to be more or less generous
+ *    - you are tuning cost (AUDIT_MAX_TOKENS is the strongest lever - output
+ *      tokens dominate the bill; see docs/COST-MODEL.md)
+ */
+import { envNum, envStr } from "./env.js";
+
+// ---------------------------------------------------------------------------
+// 1.2.1  Public demo mode
+// ---------------------------------------------------------------------------
+// Reading a payload and returning findings is safe to expose; running commands
+// on the host is not. Those are separate capabilities and get separate gates:
+// analysis routes open up under PUBLIC_DEMO, /api/execute never does.
+export const PUBLIC_DEMO = envStr("PUBLIC_DEMO", "false") === "true";
+
+// Anonymous analysis spends real money on every request, so public traffic is
+// bounded by an actual dollar budget rather than a request count: cost per
+// audit varies with payload size, so "N requests" is not a spend limit.
+export const PUBLIC_DAILY_BUDGET_USD = envNum("PUBLIC_DAILY_BUDGET_USD", 1.0);
+
+// ---------------------------------------------------------------------------
+// 1.2.2  Payload ceilings (characters of input accepted)
+// ---------------------------------------------------------------------------
+export const PUBLIC_MAX_PAYLOAD = envNum("PUBLIC_MAX_PAYLOAD", 50_000);
+export const MAX_PAYLOAD = 500_000;
+
+// ---------------------------------------------------------------------------
+// 1.2.3  Output ceilings (tokens of report generated)
+// ---------------------------------------------------------------------------
+export const PUBLIC_MAX_TOKENS = envNum("PUBLIC_MAX_TOKENS", 4_000);
+
+// A large payload with many findings can genuinely need a long report, and the
+// providers differ a lot in what they allow - Qwen accepts roughly 64k output
+// tokens against a ~1M context, well above this default.
+export const MAX_TOKENS = envNum("AUDIT_MAX_TOKENS", 16_000);
+
+// ---------------------------------------------------------------------------
+// 1.2.4  Dollar budgets
+// ---------------------------------------------------------------------------
+// Ceiling on what one "audit all" run may cost. Auditing a folder is one call
+// per file, so a careless batch is the easiest way to spend real money here -
+// the run stops before crossing this rather than after.
+export const AUDIT_RUN_BUDGET_USD = envNum("AUDIT_RUN_BUDGET_USD", 1.0);
+
+// The hard monthly ceiling across everything - demo and operator alike, since
+// it is one API bill regardless of who triggered the call. Enforced by the
+// governor in 6.2.
+export const MONTHLY_BUDGET_USD = envNum("MONTHLY_BUDGET_USD", 10);
+
+// ---------------------------------------------------------------------------
+// 1.2.5  Rate limits - [requests, window in ms]
+// ---------------------------------------------------------------------------
+export const RATE_LIMITS = {
+  audit: [10, 60_000] as const,
+  execute: [20, 60_000] as const,
+  webhook: [30, 60_000] as const,
+};

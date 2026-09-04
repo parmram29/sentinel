@@ -1,0 +1,45 @@
+# ============================================================================
+#  What never enters the build context
+# ============================================================================
+#
+#  Everything listed here is excluded before Docker sees it. Two reasons, and
+#  the second is the important one:
+#
+#    1. SPEED. The context is uploaded to the daemon on every build. Sending
+#       node_modules makes a two second build a ninety second one.
+#
+#    2. SECRETS. `COPY . .` in the build stage copies whatever is in the
+#       directory. Without the .env line below, a developer's real API key and
+#       database password would be baked into an image layer - and layers are
+#       kept even after a later stage deletes the file. Anyone who can pull
+#       the image can read it back out.
+
+# Reinstalled inside the image, and the host's copy may hold binaries built
+# for a different platform - a Mac-built argon2 will not load on Linux.
+node_modules
+
+# Built inside the image by the build stage.
+dist
+coverage
+
+.git
+.github
+
+# SECRETS. Never in an image.
+.env
+.env.*
+!.env.example
+
+# Not needed to serve: tests, design working files, reference material, the
+# generated report. These are the repository's, not the deployment's.
+**/__tests__
+design
+docs
+Sentinel-Learning-Report.docx
+mockprov.mjs
+
+# Local noise
+.DS_Store
+*.log
+.vscode
+.idea

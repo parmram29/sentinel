@@ -17,5 +17,11 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+
+  // The evaluation corpus is deliberately imperfect sample code - it imports
+  // modules that do not exist and contains the flaws it is there to be
+  // measured against. Type-checking it would report those as project errors,
+  // which is exactly backwards: they are the fixtures, not the bugs.
+  "exclude": ["node_modules", "dist", "eval/corpus"]
 }

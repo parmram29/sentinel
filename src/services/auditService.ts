@@ -1,13 +1,20 @@
 import { AuditResult, CliExecutionResult } from "../types";
-import { supabase } from "../lib/supabase";
-
-async function getAuthHeader(): Promise<Record<string, string>> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session?.access_token) return {};
-  return { Authorization: `Bearer ${session.access_token}` };
-}
+/**
+ * WHY THERE IS NO getAuthHeader ANY MORE
+ *
+ * The session used to be a token read from Supabase and attached by hand to
+ * every request. It is now an HttpOnly cookie, which this code cannot read -
+ * and does not need to, because the browser attaches it automatically.
+ *
+ * `credentials: "same-origin"` is what asks it to. fetch() does not send
+ * cookies otherwise, which is a surprisingly common way to spend an hour
+ * wondering why a perfectly good session appears to be ignored.
+ *
+ * Same-origin rather than "include": the API is served from this same origin,
+ * and "include" would also send credentials cross-origin - a wider grant than
+ * anything here needs.
+ */
+const CREDENTIALS: RequestCredentials = "same-origin";
 
 /** What a completed audit actually cost, from the provider's token counts. */
 export interface AuditUsage {
@@ -21,11 +28,10 @@ export async function performAudit(
   inputCode: string,
 ): Promise<{ result: AuditResult; usage: AuditUsage }> {
   if (!inputCode) throw new Error("No input code provided.");
-
-  const authHeader = await getAuthHeader();
   const response = await fetch("/api/audit", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeader },
+    credentials: CREDENTIALS,
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ inputCode }),
   });
 
@@ -48,10 +54,10 @@ export async function performAudit(
 export async function fetchUrlContent(
   url: string,
 ): Promise<{ content: string; scriptCount: number; url: string }> {
-  const authHeader = await getAuthHeader();
   const response = await fetch("/api/url-scan", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeader },
+    credentials: CREDENTIALS,
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
   });
   if (!response.ok) {
@@ -64,10 +70,10 @@ export async function fetchUrlContent(
 export async function executeCliCommand(
   command: string,
 ): Promise<CliExecutionResult> {
-  const authHeader = await getAuthHeader();
   const response = await fetch("/api/execute", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeader },
+    credentials: CREDENTIALS,
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ command }),
   });
 

@@ -3,7 +3,7 @@
  *
  * Every number in docs/COST-MODEL.md comes from this script, so the doc and
  * the model cannot drift. Change an assumption on the command line and see the
- * whole P&L move — the point is to interrogate the assumptions, not to trust
+ * whole P&L move - the point is to interrogate the assumptions, not to trust
  * a table someone else computed.
  *
  *   npm run model                                  # defaults: 30 users
@@ -58,7 +58,7 @@ const inference = effective * audits;
 /**
  * Infrastructure is a step function, not a curve. A single small instance
  * carries a demo; past a few hundred users you need shared state, workers, and
- * somewhere to put logs — and that step is most of the bill at every scale.
+ * somewhere to put logs - and that step is most of the bill at every scale.
  */
 function infrastructure(u: number): [string, number][] {
   if (u <= 100)
@@ -128,10 +128,10 @@ if (price > 0) {
   line(`  status    ${profit >= 0 ? "PROFITABLE" : "SUBSIDISED"}`);
   if (price > marginal)
     line(`\n  break-even: ${Math.ceil(total / (price - marginal)).toLocaleString()} paying users at this price`);
-  else line(`\n  price is below marginal cost (${usd(marginal)}) — never breaks even`);
+  else line(`\n  price is below marginal cost (${usd(marginal)}) - never breaks even`);
 }
 
-rule("SENSITIVITY — what moves the needle");
+rule("SENSITIVITY - what moves the needle");
 const levers: [string, number][] = [
   ["halve output cap", fixed + typical * (1 - dedupRate) * audits * (estimateCost(chars, cap / 2, rate) / estimateCost(chars, cap, rate))],
   ["60% dedup/cache", fixed + typical * 0.4 * audits],
