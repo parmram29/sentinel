@@ -4,20 +4,22 @@
 
 AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report - severity, affected code, remediation steps, and an exportable management summary.
 
-Built with React + Vite on the front end and an Express server that talks to Qwen or Claude, with Supabase handling authentication.
+Built with React + Vite on the front end and an Express server that talks to Qwen or Claude, with PostgreSQL holding accounts, sessions, findings and the spend ledger.
+
+**New here? Start with [docs/OPERATOR.md](docs/OPERATOR.md)** - install, run, operate and demonstrate, in the order you need it.
 
 ## Features
 
 - **Payload audit** - paste source, IaC, configs, or logs; or upload whole folders (junk files filtered automatically)
 - **URL scan** - fetches a page's HTML and inline/external JavaScript for analysis, with SSRF protections
 - **CLI runner** *(opt-in)* - runs allowlisted security scanners such as `npm audit`, `semgrep`, and `trivy`
-- **Audit history** - recent reports kept in the browser, exportable
+- **Audit history** - every report persisted in PostgreSQL with its real cost, full-text searchable, exportable
 - **Built-in defenses** - IP reputation and auto-blocking, honeypot paths, rate limiting, a circuit breaker for API degradation, and a structured SIEM event feed
 
 ## Requirements
 
 - Node.js 20 or newer
-- A [Supabase](https://supabase.com) project (free tier is fine)
+- PostgreSQL 16 (accounts, sessions, findings and the budget ledger live there)
 - An [Alibaba Model Studio key](https://www.alibabacloud.com/help/en/model-studio/get-api-key) (default) or an [Anthropic API key](https://console.anthropic.com)
 
 ## Setup
@@ -33,15 +35,27 @@ Fill in `.env` - every variable is documented in `.env.example`. The five requir
 
 | Variable | Where to find it |
 | --- | --- |
-| `SUPABASE_URL` | Supabase -> Project Settings -> API -> Project URL |
-| `VITE_SUPABASE_URL` | The same Project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Same page -> Secret key (server only) |
-| `VITE_SUPABASE_ANON_KEY` | Same page -> Publishable key |
+| `DATABASE_URL` | your PostgreSQL, e.g. `postgres://sentinel:pw@localhost:5432/sentinel_dev` |
 | `QWEN_API_KEY` | Model Studio console -> API Key (or `ANTHROPIC_API_KEY` if using Claude) |
+| `SESSION_SECRET` | generate one: `openssl rand -hex 32` |
+| `ALLOWED_OPERATORS` | your email address |
 
-Then set `ALLOWED_OPERATORS` to your email. Supabase signup is open by default, so a valid login alone does not grant privileged access - an account must also be on this allowlist.
+Then apply the schema and create an account:
 
-The server refuses to start if a required variable is missing, and tells you which.
+```bash
+npm run migrate
+npm run analyst -- --create you@example.com --duty operator
+```
+
+**There is no signup endpoint**, by design. Open signup plus "any valid session is an operator" was the remote code execution path this project was started to fix. Creating an account needs shell access to the machine, so there is nothing left to escalate to.
+
+The email must appear in `ALLOWED_OPERATORS` as well - authentication proves who you are, the allowlist decides what you may do.
+
+Check the whole configuration before starting:
+
+```bash
+npm run doctor
+```
 
 ## Choosing the AI backend
 
@@ -293,8 +307,9 @@ Node 20 is the floor declared in `engines`, so it has to work; 22 is what most
 people actually run. `fail-fast` is off, because knowing whether a break is
 version-specific is most of the diagnosis.
 
-**CI needs no secrets.** The build succeeds without `VITE_SUPABASE_URL` /
-`VITE_SUPABASE_ANON_KEY` - a bundle built without them renders an explanatory
+**CI needs no secrets.** The build succeeds with no provider key and no
+database - integration tests skip themselves when `DATABASE_URL` is unset, and
+a bundle built without client configuration renders an explanatory
 screen at runtime rather than failing to compile - and nothing in CI calls an AI
 provider. A pipeline that needs credentials to tell you whether the code is
 sound is a pipeline you cannot run from a fork.
@@ -305,11 +320,25 @@ learn to ignore red. It stays a local pre-release check.
 
 ## Security notes
 
-- **Access is allowlist-based.** A Supabase session proves someone registered, not that they are permitted. `ALLOWED_OPERATORS` is the actual authorization boundary.
+- **Access is allowlist-based.** A session proves who you are, not that you are permitted. `ALLOWED_OPERATORS` is the actual authorization boundary, and accounts are created from the shell rather than by signing up.
 - **Command execution is off by default.** `/api/execute` runs allowlisted scanners on the host and only responds when `ENABLE_CLI_EXECUTION=true`. Commands run without a shell and reject shell metacharacters. Leave it disabled unless you need it.
-- **Never prefix a secret with `VITE_`.** Vite inlines every `VITE_*` variable into the public client bundle. Only the Supabase publishable key and other public values belong there.
+- **Never prefix a secret with `VITE_`.** Vite inlines every `VITE_*` variable into the public client bundle. Only values that are safe to publish belong there.
 - **The SIEM feed at `/api/security/events`** is gated by `SIEM_PASSPHRASE` (a server-only variable, sent via the `X-Sentinel-Passphrase` header).
 - **URL scanning resolves DNS and validates every redirect hop** against private, loopback, link-local, and cloud-metadata ranges.
+
+## Documentation
+
+| Document | For |
+| --- | --- |
+| **[docs/OPERATOR.md](docs/OPERATOR.md)** | **install, run, operate, demonstrate - start here** |
+| [docs/TWO-MACHINES.md](docs/TWO-MACHINES.md) | running it on one machine and using it from another |
+| [docs/SCANNING.md](docs/SCANNING.md) | nmap and nikto, and the legal boundary around them |
+| [docs/TESTING.md](docs/TESTING.md) | the four levels of testing, cheapest first |
+| [docs/MATHS.md](docs/MATHS.md) | Wilson intervals, expected loss, CVSS, the knapsack |
+| [docs/PORTABILITY.md](docs/PORTABILITY.md) | moving between machines, changing model or provider |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | the container stack and the production runbook |
+| [docs/COST-MODEL.md](docs/COST-MODEL.md) | what an audit costs and why |
+| [docs/RESUME.md](docs/RESUME.md) | what is unfinished, generated from markers in the code |
 
 ## Project layout
 
