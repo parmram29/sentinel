@@ -213,6 +213,32 @@ export const DETECTOR_EVIDENCE: Record<
   //     number real. Until then it is a placeholder that only measurement
   //     can raise.
   scanner: { correct: 1, reported: 1 },
+  // THE HOST DETECTOR (3.17), AND WHY IT IS NOT RATED HIGHEST OF ALL.
+  //
+  //   Its observations are the most mechanical in the product. A file mode is
+  //   a number from stat. A listening socket is a row in the kernel's table.
+  //   "PermitRootLogin yes" is a line in a file. None of it is judged, and
+  //   none of it can be wrong in the way a model can be wrong.
+  //
+  //   It still claims one confirmed case, because reliability here means one
+  //   thing throughout this file: agreement with a labelled corpus. There is
+  //   no corpus of machines with known-correct posture answers, so there is
+  //   no measurement, and a detector that has not been measured does not get
+  //   to outrank one that has just because its inputs feel solid. That is the
+  //   same discipline the scanner entry above states, and the same reason the
+  //   model's placeholder started below a coin flip.
+  //
+  //   What DOES separate a host finding from a scanner finding is severity
+  //   and reachability, both of which 3.17 sets deliberately - a directive
+  //   nothing is listening on is graded a step lower, and says so.
+  //
+  //   RESUME(host-evidence) BLOCKED
+  //     Needs machines with known-correct answers. Two or three containers
+  //     with deliberately broken sshd configs and file modes would do it, and
+  //     unlike the scanner corpus it is cheap: the expected answer is written
+  //     into the image. Worth doing when phase 10's fixtures are built, since
+  //     it is the same shape of work.
+  host: { correct: 1, reported: 1 },
   //
   //
   //  RESUME(model-evidence) KNOWN
