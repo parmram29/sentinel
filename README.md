@@ -336,6 +336,7 @@ learn to ignore red. It stays a local pre-release check.
 | [docs/TESTING.md](docs/TESTING.md) | the four levels of testing, cheapest first |
 | [docs/MATHS.md](docs/MATHS.md) | Wilson intervals, expected loss, CVSS, the knapsack |
 | [docs/PORTABILITY.md](docs/PORTABILITY.md) | moving between machines, changing model or provider |
+| [docs/HERMES.md](docs/HERMES.md) | planned: running an open-weights model locally, and measuring it |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | the container stack and the production runbook |
 | [docs/COST-MODEL.md](docs/COST-MODEL.md) | what an audit costs and why |
 | [docs/RESUME.md](docs/RESUME.md) | what is unfinished, generated from markers in the code |
