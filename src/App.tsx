@@ -26,7 +26,7 @@
  *    3. login required    ->  AuthGate
  *  Each depends on the previous having passed, so none may be reordered.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 
 import { exportReport } from "./utils/exportUtils";
@@ -45,6 +45,9 @@ import { useUrlScan } from "./client/06-tools/useUrlScan";
 import { useCliRunner } from "./client/06-tools/useCliRunner";
 
 import { LoadingScreen } from "./client/07-screens/GateScreens";
+import Privacy from "./client/07-screens/Privacy";
+import NotFound from "./client/07-screens/NotFound";
+import { navigate, routeFor, type Route } from "./client/01-config/route";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
 import PayloadEditor from "./client/08-components/PayloadEditor";
@@ -56,6 +59,28 @@ import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPane
 import DevModePanel from "./client/08-components/DevModePanel";
 
 export default function App() {
+  // WHICH SCREEN, DECIDED BEFORE ANYTHING EXPENSIVE RUNS.
+  //
+  //   The privacy page and the 404 need no session, no runtime config and no
+  //   workspace, and mounting those for a mistyped URL would fetch and
+  //   allocate for a screen that shows none of it. React requires hooks to
+  //   run unconditionally, so the hooks below still execute - what this
+  //   controls is what renders, and the early returns sit directly after the
+  //   hook list for that reason.
+  const [route, setRoute] = useState<Route>(() => routeFor(window.location.pathname));
+
+  // The back button has to work, or pushState has made the address bar lie.
+  useEffect(() => {
+    const onPop = () => setRoute(routeFor(window.location.pathname));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const goHome = () => {
+    navigate("/");
+    setRoute("app");
+  };
+
   const auth = useAuthSession();
   const config = useRuntimeConfig(auth.session);
 
@@ -120,6 +145,16 @@ export default function App() {
   const cli = useCliRunner();
 
   // -------------------------------------------------------------------------
+  // Gate 0: a different page entirely. Neither of these needs to know who is
+  // signed in, so they answer before the loading gate rather than after it -
+  // a privacy policy that makes you wait for a session check is a privacy
+  // policy somebody closes.
+  // -------------------------------------------------------------------------
+  if (route === "privacy") return <Privacy onBack={goHome} />;
+  if (route === "unknown")
+    return <NotFound path={window.location.pathname} onBack={goHome} />;
+
+  // -------------------------------------------------------------------------
   // Gate 1: no client config. See C7.1 - this used to be a blank white page.
   // -------------------------------------------------------------------------
 
@@ -180,6 +215,10 @@ export default function App() {
         onToggleDevMode={() => setIsDevMode((d) => !d)}
         isDemoVisitor={isDemoVisitor}
         userEmail={auth.session?.email}
+        onPrivacy={() => {
+          navigate("/privacy");
+          setRoute("privacy");
+        }}
         historyCount={history.history.length}
         rightView={rightView}
         onToggleHistory={() =>
