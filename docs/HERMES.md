@@ -1,7 +1,81 @@
 # Hermes: running a local model in the audit path
 
-Status: **planned, not started.** Saved here so it is not lost. Nothing in
-the codebase depends on it yet.
+Status: **rejected on the target hardware, and the arithmetic is below.** Kept
+because the decision and its numbers are worth more than the feature would
+have been, and because the same reasoning applies to any machine somebody
+tries this on next.
+
+The plan that follows is correct for a machine with the memory to run it.
+Read the verdict first.
+
+---
+
+## The verdict: this laptop cannot run it
+
+Target machine, HP 14-dq0051dx:
+
+| | |
+|---|---|
+| CPU | Intel Celeron N4120, 4 cores, Goldmont Plus |
+| RAM | 4 GB |
+| Storage | 64 GB eMMC |
+| GPU | Intel UHD 600, integrated |
+
+Three independent blockers, any one of which is enough.
+
+**Memory. The model does not fit.** Hermes 3 at 8B, quantised to Q4_K_M, is
+about 4.9 GB of weights before any context window. Add roughly 0.5 to 1 GB of
+KV cache at a useful context length and the requirement is close to 6 GB. The
+machine has 4 GB in total, of which Kali's desktop, Postgres, Node and a
+browser are already using a good share. There is no quantisation that closes a
+gap that size: Q2 would fit and would produce output not worth measuring.
+
+**Instructions. No AVX2.** Goldmont Plus has SSE4.2 and no AVX at all.
+llama.cpp and Ollama both run without it, on fallback kernels, at a fraction
+of the throughput they get on a CPU with the vector instructions. This is a
+constant-factor penalty on top of a CPU that was slow to begin with.
+
+**Storage. eMMC.** A 5 GB model file is a large fraction of a 64 GB drive that
+already holds Kali, its tooling and node_modules. Worse, once memory runs
+short the machine swaps, and swapping onto eMMC is both extremely slow and
+genuinely bad for the drive's lifespan.
+
+### What that adds up to
+
+Even at 3B, which is small enough to load and too small to do this job, a
+realistic figure on this CPU is one to three tokens per second. A Sentinel
+report is 1,500 to 3,000 output tokens:
+
+| | Per audit | 100-case evaluation |
+|---|---|---|
+| deepseek-v4-pro (cloud) | seconds | about an hour |
+| 3B local on this laptop | 8 to 50 minutes | 20 to 80 hours |
+
+The evaluation is the thing that gives a model claim its meaning, and on this
+hardware it cannot be run in a sitting. A number nobody can reproduce is not
+evidence.
+
+### What to do instead
+
+Keep the cloud models. The laptop is a perfectly good **client** and a
+perfectly good **scanner host** - which is what phases 9, 10 and 11 make it,
+and none of them needs a GPU. Auditing costs cents.
+
+**The rejection is itself worth writing up.** Stating a requirement,
+computing it against real hardware, and declining on the numbers is
+engineering; downloading a model and discovering it thrashes is not. The
+paragraph above is the deliverable.
+
+If a genuinely cheap negative result is wanted later, the honest cheap version
+is to run `qwen2.5-coder:1.5b` over **five** corpus cases rather than a
+hundred, and report the shape failures and the precision with the interval
+that five cases actually supports - which is very wide, and should be shown as
+such.
+
+---
+
+The rest of this document is the plan for a machine that can run it: 16 GB of
+memory, or any discrete GPU with 8 GB of VRAM.
 
 The goal is to run an open-weights model on the Kali machine and have Sentinel
 audit through it, instead of - or alongside - a cloud provider. Qwen and
@@ -87,16 +161,22 @@ it is skipped:
 A laptop running Kali, Postgres, a browser and the dev server is not a
 serving rig. Rough working figures for a quantised GGUF at Q4:
 
-| Size | RAM for weights | Verdict on a laptop |
+| Size | RAM for weights | Verdict |
 |---|---|---|
-| 8B | about 5-6 GB | Workable. This is the target. |
+| 3B | about 2 GB | Fits almost anywhere, too weak for this job. |
+| 8B | about 5-6 GB | The target, and it needs 16 GB in the machine. |
 | 14B | about 9-10 GB | Tight, and slow without a GPU. |
 | 70B | about 40 GB | Not happening. |
 
+**Check the memory before downloading anything.** `free -g` and the table
+above settle it in one line, and the verdict at the top of this file is what
+happens when they do not agree.
+
 CPU-only inference on an 8B model is measured in seconds per audit, not
-milliseconds. That is acceptable for a demo and painful for a 40-file batch,
-which is exactly what `MODEL_LADDER` exists to arbitrate: small files locally,
-large ones to a cloud tier, or a hard local-only setting when offline.
+milliseconds, and that assumes AVX2. That is acceptable for a demo and
+painful for a 40-file batch, which is exactly what `MODEL_LADDER` exists to
+arbitrate: small files locally, large ones to a cloud tier, or a hard
+local-only setting when offline.
 
 ---
 
