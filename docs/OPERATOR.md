@@ -250,6 +250,37 @@ CISA adds entries most weeks. A stale snapshot reports a vulnerability that is
 being exploited today as though nobody had ever used it. Commit the file after
 refreshing: it is what makes an evaluation reproducible.
 
+### Turning the challenge on
+
+Only worth doing on an instance the public can reach. On your own laptop,
+leave it off - and it is off by default.
+
+```
+TURNSTILE_SITE_KEY=0x4AAA...
+TURNSTILE_SECRET_KEY=0x4AAA...
+```
+
+Both come free from `dash.cloudflare.com`, Turnstile, Add site. The site key
+is public and appears in the page source of every site using a widget; the
+secret is not, and must never be given a `VITE_` prefix - Vite writes every
+`VITE_` value into the browser bundle as a string literal.
+
+What it protects: anonymous demo audits, which spend your provider budget,
+and login, where guessing is the attack. Operators are never challenged, and
+neither are service tokens - a program cannot render a widget, so challenging
+one would break every CI integration.
+
+What it does not protect against: anybody willing to spend money. Solving
+services cost fractions of a cent. This prices out scripts and stuffing
+lists, in front of the rate limits and the budget ceiling rather than instead
+of them.
+
+**It fails closed.** If Cloudflare cannot be reached, guarded requests are
+refused. If that locks you out of your own instance, delete
+`TURNSTILE_SECRET_KEY` and restart. `npm run doctor` reports the state, and
+refuses to let a secret sit there without a site key - that combination means
+the widget cannot render, so nobody can log in at all.
+
 ---
 
 ## Part 4: scanning
@@ -366,6 +397,8 @@ that are invisible from the outside.
 | Symptom | Cause |
 |---|---|
 | A command prints nothing and returns to the prompt | argon2 built for a different Node - see below |
+| Login returns 403 with "challenge could not be verified" | Cloudflare unreachable, and the challenge fails closed - remove `TURNSTILE_SECRET_KEY` |
+| Everything returns 503 naming `TURNSTILE_SITE_KEY` | the secret is set and the site key is not, so no widget can render |
 | `Authentication requires a database` | `DATABASE_URL` not set |
 | Login says the password is wrong, and it is not | no account exists - `npm run analyst -- --list` |
 | Login works, then every page denies you | your email is not in `ALLOWED_OPERATORS` |

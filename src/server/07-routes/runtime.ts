@@ -35,17 +35,28 @@ import { rateFor } from "../01-config/models.js";
 import { ladderTiers, selectModel } from "../06-ai/ladder.js";
 import { budgetRemaining } from "../06-ai/budget.js";
 import { operatorStatus } from "../05-auth/access.js";
+import { captchaEnabled, captchaSiteKey } from "../03-security/captcha.js";
 
 export async function runtimeRoute(req: Request, res: Response) {
   const isOperator = await operatorStatus(req);
 
   // Safe for anyone: behaviour, not economics.
+  //
+  // THE CAPTCHA SITE KEY BELONGS HERE AND NOT IN THE BUNDLE.
+  //   It is public by design - every site using a widget shows it in the page
+  //   source - so serving it to anonymous callers gives nothing away. What it
+  //   buys is that the same built bundle runs on any deployment: a VITE_
+  //   variable is frozen in at build time, so changing the key would mean
+  //   rebuilding rather than editing .env and restarting.
   const generic = {
     publicDemo: PUBLIC_DEMO,
     cliEnabled: CLI_EXECUTION_ENABLED,
     maxPayload: isOperator || !PUBLIC_DEMO ? MAX_PAYLOAD : PUBLIC_MAX_PAYLOAD,
     demoAvailable: PUBLIC_DEMO ? budgetRemaining() > 0 : null,
     isOperator,
+    captcha: captchaEnabled()
+      ? { provider: "turnstile" as const, siteKey: captchaSiteKey() }
+      : null,
   };
 
   if (!isOperator) return res.json(generic);

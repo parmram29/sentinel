@@ -24,14 +24,26 @@ export interface AuditUsage {
   model: string;
 }
 
+/**
+ * The challenge header, when there is one.
+ *
+ * A token is single use and short lived (3.16), so callers obtain a fresh one
+ * per request rather than holding onto it. Operators are never challenged, so
+ * this is normally absent even on a server with a CAPTCHA configured.
+ */
+function captchaHeader(token?: string | null): Record<string, string> {
+  return token ? { "X-Captcha-Token": token } : {};
+}
+
 export async function performAudit(
   inputCode: string,
+  captchaToken?: string | null,
 ): Promise<{ result: AuditResult; usage: AuditUsage }> {
   if (!inputCode) throw new Error("No input code provided.");
   const response = await fetch("/api/audit", {
     method: "POST",
     credentials: CREDENTIALS,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...captchaHeader(captchaToken) },
     body: JSON.stringify({ inputCode }),
   });
 
@@ -53,11 +65,12 @@ export async function performAudit(
 
 export async function fetchUrlContent(
   url: string,
+  captchaToken?: string | null,
 ): Promise<{ content: string; scriptCount: number; url: string }> {
   const response = await fetch("/api/url-scan", {
     method: "POST",
     credentials: CREDENTIALS,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...captchaHeader(captchaToken) },
     body: JSON.stringify({ url }),
   });
   if (!response.ok) {

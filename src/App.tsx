@@ -26,7 +26,7 @@
  *    3. login required    ->  AuthGate
  *  Each depends on the previous having passed, so none may be reordered.
  */
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 
 import { exportReport } from "./utils/exportUtils";
@@ -35,6 +35,7 @@ import AuthGate from "./components/AuthGate";
 
 import { useRuntimeConfig } from "./client/01-config/runtime";
 import { useAuthSession } from "./client/02-session/useAuthSession";
+import { useCaptcha } from "./client/02-session/useCaptcha";
 import { useFileWorkspace } from "./client/03-files/useFileWorkspace";
 import { useEditor } from "./client/04-audit/useEditor";
 import { useAuditRunner } from "./client/04-audit/useAuditRunner";
@@ -80,6 +81,19 @@ export default function App() {
         }
       : null;
 
+  // THE CHALLENGE, AND WHO IS ASKED FOR ONE.
+  //
+  //   The server challenges anonymous demo traffic only (3.16), so an
+  //   operator is never asked. The site key is withheld from them here as
+  //   well as ignored there, which means the widget's script is not even
+  //   fetched on the machine of somebody who has already signed in.
+  const captcha = useCaptcha(config?.isOperator ? null : config?.captcha?.siteKey);
+
+  // A fresh token per request. Failing to obtain one must not silently send
+  // the request without it - the server would refuse, with a message far less
+  // useful than the one the challenge itself produced.
+  const getCaptchaToken = useCallback(() => captcha.execute(), [captcha]);
+
   const runner = useAuditRunner({
     editor,
     files: workspace.files,
@@ -89,6 +103,7 @@ export default function App() {
     isOversized: workspace.isOversized,
     saveToHistory: history.saveToHistory,
     pricing,
+    getCaptchaToken,
   });
 
   const cost = useCostPreview(
@@ -98,7 +113,10 @@ export default function App() {
     pricing,
   );
 
-  const urlScan = useUrlScan((message) => editor.setError(message || null));
+  const urlScan = useUrlScan(
+    (message) => editor.setError(message || null),
+    getCaptchaToken,
+  );
   const cli = useCliRunner();
 
   // -------------------------------------------------------------------------
@@ -346,6 +364,17 @@ export default function App() {
           </div>
         </div>
       </main>
+
+      {/*
+        The challenge needs somewhere to draw, even though it usually draws
+        nothing: configured interaction-only, a visitor Cloudflare already
+        trusts is never shown a puzzle. It sits at the end of the document so
+        that when a puzzle IS shown it appears over the work rather than
+        pushing the layout around mid-audit.
+      */}
+      {captcha.required && (
+        <div ref={captcha.containerRef} className="fixed bottom-4 right-4 z-50" />
+      )}
     </div>
   );
 }

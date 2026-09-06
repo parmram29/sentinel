@@ -250,6 +250,35 @@ else
 
 ok(`PUBLIC_DEMO           ${publicDemo ? "on" : "off (login required)"}`);
 
+// THE CHALLENGE, AND THE ONE WAY IT CAN BE HALF-CONFIGURED.
+//   A secret with no site key means the widget cannot render, so nobody can
+//   obtain a token and every guarded request is refused - a locked door with
+//   no handle. It is silent from the outside, which is exactly the sort of
+//   thing a preflight exists to say out loud.
+{
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  const site = process.env.TURNSTILE_SITE_KEY?.trim();
+
+  if (!secret) {
+    ok("CAPTCHA               (off - no TURNSTILE_SECRET_KEY, so nothing is challenged)");
+    if (site)
+      warn(
+        "TURNSTILE_SITE_KEY is set but TURNSTILE_SECRET_KEY is not, so the\n" +
+          "                        challenge is OFF. The site key alone verifies nothing.",
+      );
+  } else if (!site) {
+    fail(
+      "CAPTCHA               TURNSTILE_SECRET_KEY is set but TURNSTILE_SITE_KEY is not.\n" +
+        "                        The widget cannot render without it, so NOBODY can log in\n" +
+        "                        or use the demo. Set it, or remove the secret.",
+    );
+  } else {
+    ok(`CAPTCHA               Turnstile on (site key ${mask(site)})`);
+    if (publicDemo)
+      ok("                      anonymous audits are challenged; operators are not");
+  }
+}
+
 // ---------------------------------------------------------------
 // CAN ANYBODY ACTUALLY LOG IN?
 //

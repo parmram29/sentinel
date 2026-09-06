@@ -56,6 +56,7 @@ import { corsMiddleware } from "../04-http/cors.js";
 import { ipGuard, uaGuard } from "../04-http/guards.js";
 import { rateLimit } from "../04-http/rate-limit.js";
 import { allowAnalysis, requireOperator } from "../05-auth/access.js";
+import { requireHuman, requireHumanIfPublic } from "../03-security/captcha.js";
 import {
   bearerAuth,
   rejectBearer,
@@ -162,16 +163,25 @@ export async function createApp() {
 
   // Analysis: a scoped token, or an operator, or - when PUBLIC_DEMO is on -
   // an anonymous visitor on the smaller limits.
+  //
+  // THE CAPTCHA SITS AFTER THE GATE, NOT BEFORE IT, and the order is the
+  // whole design (3.16). requireScopeOrSession decides WHO this is and sets
+  // req.isPublic; requireHumanIfPublic then challenges only anonymous demo
+  // traffic. Reversing them would make an operator solve a puzzle to audit
+  // their own file, and would challenge service tokens, which cannot render
+  // a widget at all.
   app.post(
     "/api/audit",
     rateLimit(auditMax, auditWindow),
     requireScopeOrSession("audit:run"),
+    requireHumanIfPublic("audit"),
     auditRoute,
   );
   app.post(
     "/api/url-scan",
     rateLimit(auditMax, auditWindow),
     requireScopeOrSession("scan:url"),
+    requireHumanIfPublic("url-scan"),
     urlScanRoute,
   );
 
@@ -180,6 +190,9 @@ export async function createApp() {
     "/api/audit/batch",
     rateLimit(auditMax, auditWindow),
     requireScopeOrSession("audit:run"),
+    // A batch is many audits, so it is the most expensive thing an anonymous
+    // visitor can ask for and the last one that should be unchallenged.
+    requireHumanIfPublic("audit-batch"),
     batchRoute,
   );
   app.get(
@@ -200,7 +213,16 @@ export async function createApp() {
 
   // Authentication. Login is rate limited hard: it is the one endpoint where
   // guessing is the attack, and every failure also earns a strike (3.1).
-  app.post("/api/auth/login", rateLimit(execMax, execWindow), loginRoute);
+  //
+  // Login is challenged for EVERYBODY, since there is no session yet to tell
+  // an operator apart from a credential-stuffing list - which is precisely
+  // the traffic this is here to price out.
+  app.post(
+    "/api/auth/login",
+    rateLimit(execMax, execWindow),
+    requireHuman("login"),
+    loginRoute,
+  );
   app.post("/api/auth/logout", logoutRoute);
   app.get("/api/auth/me", meRoute);
 

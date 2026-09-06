@@ -27,6 +27,8 @@ import React, { useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import KanaimaMark from "../client/09-brand/KanaimaMark";
 import { signIn } from "../lib/auth-client";
+import { useRuntimeConfig } from "../client/01-config/runtime";
+import { useCaptcha } from "../client/02-session/useCaptcha";
 
 interface AuthGateProps {
   onAuth: () => void;
@@ -40,13 +42,24 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // This screen renders before anybody is signed in, so it asks the server
+  // for its own configuration rather than being handed one. /api/runtime
+  // serves the site key to anonymous callers by design (7.5), and returns
+  // captcha: null on the installs - most of them - that have none.
+  const runtime = useRuntimeConfig(null);
+  const captcha = useCaptcha(runtime?.captcha?.siteKey);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
 
     try {
-      await signIn(email, password);
+      // A fresh token per attempt. They are single use, so reusing one across
+      // a mistyped password and the retry would fail the second attempt for
+      // the wrong reason entirely.
+      const token = await captcha.execute();
+      await signIn(email, password, token);
       onAuth();
     } catch (err) {
       // The server returns ONE message for a wrong password and a missing
@@ -111,6 +124,14 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
                 {error}
               </div>
             )}
+
+            {/*
+              The challenge draws itself here, and on most attempts draws
+              nothing: it is configured interaction-only, so a visitor
+              Cloudflare is already confident about sees no puzzle at all. The
+              container is rendered only when the server asked for one.
+            */}
+            {captcha.required && <div ref={captcha.containerRef} className="flex justify-center" />}
 
             <button
               type="submit"
