@@ -11,7 +11,7 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
 
@@ -25,6 +25,16 @@ Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
 number real. Until then it is a placeholder that only measurement
 can raise.
+
+### host-evidence
+
+`src/lib/risk.ts:235`
+
+Needs machines with known-correct answers. Two or three containers
+with deliberately broken sshd configs and file modes would do it, and
+unlike the scanner corpus it is cheap: the expected answer is written
+into the image. Worth doing when phase 10's fixtures are built, since
+it is the same shape of work.
 
 ### scan-fixtures
 
@@ -87,7 +97,7 @@ doing without the other.
 
 ### model-evidence
 
-`src/lib/risk.ts:218`
+`src/lib/risk.ts:244`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with
