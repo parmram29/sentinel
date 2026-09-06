@@ -59,10 +59,28 @@ function mask(v: string): string {
   return `${v.slice(0, 6)}...${v.slice(-4)}`;
 }
 
+/**
+ * WHAT KIND OF THING FIXES THIS.
+ *
+ *   The footer used to end every run with "Fix in .env", which is true of
+ *   about half of what this script checks and actively misleading about the
+ *   rest. Somebody whose real problem was an unrun migration, a missing nmap,
+ *   or a variable exported in their shell got sent to edit a file where the
+ *   answer was never going to be - and the one place they were told to look
+ *   was the one place that looked correct.
+ *
+ *   So each failure now says what SORT of fix it needs, and the footer names
+ *   only the sorts that actually came up.
+ */
+type Remedy = "env" | "command" | "install";
+
 let failures = 0;
-const fail = (m: string) => {
+const remedies = new Set<Remedy>();
+
+const fail = (m: string, remedy: Remedy = "env") => {
   bad(m);
   failures++;
+  remedies.add(remedy);
 };
 
 // ---------------------------------------------------------------
@@ -87,7 +105,72 @@ head("This machine");
         `                        On Kali the packaged Node is often older than the project needs:\n` +
         `                          curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash\n` +
         `                          nvm install 22`,
+      "install",
     );
+}
+
+// ---------------------------------------------------------------
+// DOES argon2 ACTUALLY LOAD UNDER THE NODE THAT IS RUNNING NOW?
+//
+//   argon2 is a native addon. npm install compiles or downloads a binary for
+//   the Node ABI present AT THAT MOMENT, and nothing rechecks it afterwards.
+//   Switch Node major versions later - nvm makes that a one-word action - and
+//   the binary no longer matches the runtime that is loading it.
+//
+//   THE FAILURE MODE IS THE REASON THIS CHECK EXISTS. It is not an exception.
+//   The process takes SIGSEGV and dies with exit 139 and no output at all, so:
+//
+//     npm run analyst -- --create you@example.com --duty operator
+//
+//   prompts for a password, accepts it, and returns to the shell having
+//   printed nothing and created nothing. Every visible signal says the machine
+//   is fine. This cost real time to diagnose by hand.
+//
+//   IN A CHILD PROCESS, and that is not incidental: a segfault cannot be
+//   caught. Probing argon2 in this process would kill doctor with the same
+//   silence it exists to explain. The child dies, doctor reads the signal.
+{
+  const probe =
+    "import('argon2')" +
+    ".then(m => m.default.hash('doctor-probe'))" +
+    ".then(() => process.exit(0))" +
+    ".catch(() => process.exit(3))";
+
+  let status: number | null = 0;
+  let signal: string | null = null;
+  let message = "";
+
+  try {
+    execFileSync(process.execPath, ["-e", probe], { stdio: "ignore", timeout: 30_000 });
+  } catch (err: any) {
+    status = err?.status ?? null;
+    signal = err?.signal ?? null;
+    message = String(err?.message ?? err);
+  }
+
+  const crashed = signal === "SIGSEGV" || signal === "SIGBUS" || status === 139;
+
+  if (crashed)
+    fail(
+      `argon2                built for a DIFFERENT Node than the v${process.versions.node} running now.\n` +
+        `                        It is a native addon, so it crashes the process outright rather\n` +
+        `                        than raising an error - which is why creating an account exits\n` +
+        `                        silently and does nothing. Rebuild it against this Node:\n` +
+        `                          rm -rf node_modules && npm install`,
+      "command",
+    );
+  else if (status === 3)
+    fail(
+      `argon2                installed but will not load, so nobody can log in and no\n` +
+        `                        account can be created. Rebuild it:\n` +
+        `                          rm -rf node_modules && npm install`,
+      "command",
+    );
+  else if (status !== 0 || signal)
+    // A timeout, or something else entirely. Say what happened rather than
+    // guessing at a remedy for it.
+    warn(`argon2                probe did not finish cleanly: ${message.split("\n")[0]}`);
+  else ok("argon2                loads and hashes");
 }
 
 /** Is a binary on PATH? execFileSync so no shell is involved, per 3.6. */
@@ -118,6 +201,7 @@ if (process.env.SCANNING_ENABLED === "true") {
       fail(
         `${binary.padEnd(21)} missing, and SCANNING_ENABLED is true. Any scan using it\n` +
           `                        returns 503 until:  sudo apt install ${binary}`,
+        "install",
       );
   }
 }
@@ -358,6 +442,9 @@ for (const key of ["PUBLIC_MODEL", "AUDIT_MODEL", "MODEL_LADDER", "AUDIT_MAX_TOK
     fail(
       `${key.padEnd(21)} ${live}  <- FROM YOUR SHELL, overriding .env ("${inFile}"). ` +
         `Run:  unset ${key}`,
+      // NOT an .env fix, and this was the case that made the old footer
+      // actively harmful: the file already says the right thing.
+      "command",
     );
     continue;
   }
@@ -365,6 +452,7 @@ for (const key of ["PUBLIC_MODEL", "AUDIT_MODEL", "MODEL_LADDER", "AUDIT_MAX_TOK
   if (inFile === undefined) {
     fail(
       `${key.padEnd(21)} ${live}  <- FROM YOUR SHELL, not from .env. Run:  unset ${key}`,
+      "command",
     );
     continue;
   }
@@ -735,7 +823,7 @@ async function checkDatabase(url: string) {
     await query("SELECT 1");
     ok("reachable");
   } catch (err: any) {
-    fail(`cannot connect: ${err?.message ?? err}`);
+    fail(`cannot connect: ${err?.message ?? err}`, "command");
     console.log(
       `\n      Is Postgres running? Locally that is usually:\n` +
         `        brew services start postgresql@16\n` +
@@ -757,7 +845,7 @@ async function checkDatabase(url: string) {
     );
 
     if (rows.length === 0) {
-      fail("no accounts exist - there is nothing to log in as");
+      fail("no accounts exist - there is nothing to log in as", "command");
       console.log(
         `\n      npm run analyst -- --create you@example.com --duty operator\n`,
       );
@@ -784,10 +872,10 @@ async function checkDatabase(url: string) {
     // 42P01 is undefined_table. Any other error here is a real surprise and
     // its own message is more useful than a guess.
     if (err?.code === "42P01") {
-      fail("the analyst table does not exist - migrations have not been run");
+      fail("the analyst table does not exist - migrations have not been run", "command");
       console.log(`\n      npm run migrate\n`);
     } else {
-      fail(`could not read accounts: ${err?.message ?? err}`);
+      fail(`could not read accounts: ${err?.message ?? err}`, "command");
     }
   }
 
@@ -799,7 +887,7 @@ async function main() {
     try {
       await checkDatabase(databaseUrl);
     } catch (err: any) {
-      fail(`database check failed: ${err?.message ?? err}`);
+      fail(`database check failed: ${err?.message ?? err}`, "command");
     }
   }
 
@@ -813,6 +901,9 @@ async function main() {
       else await checkAnthropic(providerKey);
     } catch (err: any) {
       failures++;
+      // A provider call fails on a key, a region, a model name or a base URL,
+      // and all four of those live in .env.
+      remedies.add("env");
       const status = err?.status ?? err?.statusCode;
       bad(`call failed${status ? ` (HTTP ${status})` : ""}: ${err?.message ?? err}`);
       console.log("");
@@ -825,10 +916,25 @@ async function main() {
     ok("Everything checks out - start the server with: npm start");
     process.exit(0);
   }
-  bad(`${failures} problem${failures === 1 ? "" : "s"} above. Fix in .env, then re-run: npm run doctor`);
-  console.log(
-    "\n  Note: .env must be in the project root. Editing .env.example has no effect.\n",
-  );
+  // THE FOOTER NAMES ONLY THE KINDS OF FIX THAT CAME UP.
+  //
+  //   It used to say "Fix in .env" after every failing run, whatever failed.
+  //   Told that after an unrun migration or a Node version mismatch, somebody
+  //   reads a file that is entirely correct and concludes the tool is wrong -
+  //   and the remedy was printed directly under the failure the whole time.
+  bad(`${failures} problem${failures === 1 ? "" : "s"} above.`);
+  console.log("");
+
+  if (remedies.has("install"))
+    console.log("      Some need software installed. The install command is on the line that reported it.");
+  if (remedies.has("command"))
+    console.log("      Some need a command run. It is printed with the line that reported it.");
+  if (remedies.has("env")) {
+    console.log("      Some need a change in .env.");
+    console.log("      .env must be in the project root; editing .env.example has no effect.");
+  }
+
+  console.log("\n      Then re-run: npm run doctor\n");
   process.exit(1);
 }
 

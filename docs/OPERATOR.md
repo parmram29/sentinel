@@ -365,6 +365,7 @@ that are invisible from the outside.
 
 | Symptom | Cause |
 |---|---|
+| A command prints nothing and returns to the prompt | argon2 built for a different Node - see below |
 | `Authentication requires a database` | `DATABASE_URL` not set |
 | Login says the password is wrong, and it is not | no account exists - `npm run analyst -- --list` |
 | Login works, then every page denies you | your email is not in `ALLOWED_OPERATORS` |
@@ -376,6 +377,29 @@ that are invisible from the outside.
 | `/api/scan` returns 503 | nmap or nikto not installed |
 | `/api/scan` returns 403 with a token | correct - scanning is operator-only, never bearer |
 | Changing a budget in `.env` does nothing | the ceiling is written into the open window when it is created |
+
+### A command that exits silently
+
+```bash
+npm run analyst -- --create you@example.com --duty operator
+# password prompt, then nothing at all, and no account
+echo $?   # 139
+```
+
+Exit 139 is a segfault. `argon2` is a native addon: `npm install` builds it
+against whichever Node was running at that moment, and switching Node major
+versions afterwards - one `nvm use` - leaves a binary the new runtime cannot
+load. It does not raise an error you can catch; it takes the process down.
+
+```bash
+nvm use 22
+node -v
+rm -rf node_modules
+npm install
+```
+
+`npm run doctor` now checks this in a child process and names it, so the
+silence only happens once.
 
 ### The stale process trap
 
