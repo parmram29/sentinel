@@ -1,0 +1,63 @@
+# ============================================================================
+#  SENTINEL - running the deployed stack on your own machine
+# ============================================================================
+#
+#  WHAT THIS IS FOR
+#    compose.yaml describes a SERVER: Caddy holds the only open ports, the app
+#    publishes nothing, and TLS certificates come from Let's Encrypt. Every
+#    one of those is correct there and wrong on a laptop:
+#
+#      - Caddy would ask Let's Encrypt for a certificate for a domain your
+#        machine does not own, fail the challenge, and retry into a rate limit
+#      - the app publishes no port, so with Caddy skipped nothing is reachable
+#
+#    This override publishes the app on localhost so you can drive the real
+#    production image by hand, and you leave Caddy out by naming the services
+#    you want.
+#
+#  USE IT
+#      cp deploy/env.example .env      # then edit: password, provider key
+#      docker compose -f compose.yaml -f deploy/compose.local.yaml \
+#          up -d --build db migrate app
+#
+#      open http://localhost:3000
+#
+#    Note the three service names on the end. That is what leaves Caddy out -
+#    an override file cannot remove a service, it can only change one.
+#
+#    SENTINEL_DOMAIN and ACME_EMAIL are still required by compose.yaml even
+#    though Caddy is not started, because it reads them while parsing. Any
+#    value will do locally; deploy/env.example has placeholders.
+#
+#  STOP IT
+#      docker compose -f compose.yaml -f deploy/compose.local.yaml down
+#      docker compose -f compose.yaml -f deploy/compose.local.yaml down -v
+#                                                    ^ also deletes the data
+#
+#  THIS IS NOT THE DEVELOPMENT WORKFLOW
+#    For writing code, keep using `npm run dev`. It has hot reload, it does
+#    not rebuild an image on every change, and it points at whatever
+#    DATABASE_URL your .env names.
+#
+#    Come here when the question is specifically "does the DEPLOYMENT work" -
+#    before pushing to a server, or when something behaves differently in
+#    production than it does in development. That difference is exactly what
+#    this reproduces: NODE_ENV=production, the built front end served from
+#    dist rather than through Vite, devDependencies absent, and a non-root
+#    user on a read-only filesystem.
+
+services:
+  app:
+    # The one thing the server deliberately does not do. Bound to 127.0.0.1
+    # rather than 0.0.0.0 so it is reachable from this machine and not from
+    # anything else on the coffee shop wifi.
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    environment:
+      # No proxy in front of it here, so there is no X-Forwarded-For to
+      # believe. Leaving this at 1 would make every request appear to come
+      # from whatever a client chose to put in that header - which is the
+      # exact spoofing failure the note in compose.yaml describes, just
+      # pointed at you instead.
+      TRUST_PROXY_HOPS: "0"

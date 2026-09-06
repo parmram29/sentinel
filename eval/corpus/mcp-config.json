@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sentinel": {
+      "command": "npx",
+      "args": ["-y", "sentinel-mcp"],
+      "env": {
+        "SENTINEL_TOKEN": "__SENTINEL_TOKEN__"
+      }
+    }
+  }
+}

@@ -1,0 +1,290 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+  <style>
+    body { margin: 0; }
+    a { color: #FFC24D; } a:hover { color: #FFD782; }
+    @keyframes breathe { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  </style>
+</helmet>
+
+<div style="width: 1440px; height: 940px; background: #000000; color: #F5F1EA; font-family: Archivo, 'Helvetica Neue', sans-serif; display: flex; flex-direction: column; box-sizing: border-box;">
+  <div style="display: flex; align-items: center; gap: 22px; padding: 0 26px; height: 58px; border-bottom: 1px solid #262320; background: #0A0908;">
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <svg width="26" height="26" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg"> <defs> <filter id="bloom26" x="-200%" y="-200%" width="500%" height="500%"> <feGaussianBlur stdDeviation="2.1" result="b"/> <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge> </filter> <!-- The head is not drawn. It EMERGES: lightest around the eyes and muzzle, falling to pure black well before any edge, so there is no outline anywhere. An earlier version used a rim stroke and it read as a drawing of a cat rather than a cat in the dark. --> <radialGradient id="emerge26" cx="0.5" cy="0.42" r="0.52"> <stop offset="0" stop-color="#232323"/> <stop offset="0.3" stop-color="#161616"/> <stop offset="0.6" stop-color="#0A0A0A"/> <stop offset="0.85" stop-color="#030303"/> <stop offset="1" stop-color="#000000"/> </radialGradient> <!-- Light falls from above, so the brow catches it and the jaw goes to black. A purely radial glow read as fog; a directional falloff reads as a head. --> <linearGradient id="fall26" x1="60" y1="34" x2="60" y2="111" gradientUnits="userSpaceOnUse"> <stop offset="0" stop-color="#000000" stop-opacity="0"/> <stop offset="0.55" stop-color="#000000" stop-opacity="0.35"/> <stop offset="1" stop-color="#000000" stop-opacity="0.92"/> </linearGradient> <radialGradient id="spill26" cx="0.5" cy="0.5" r="0.5"> <stop offset="0" stop-color="#FFC24D" stop-opacity="0.09"/> <stop offset="1" stop-color="#FFC24D" stop-opacity="0"/> </radialGradient> </defs> <path d="M60 5 L107 19 V60 C107 87 87 106 60 115 C33 106 13 87 13 60 V19 Z" fill="#000000" stroke="#E8A33D" stroke-width="S26"/> <g clip-path="none"> <path d="M60 34 C72 34 82 37 89 43 C91 36 96 31 101 33 C106 35 106 45 101 51 C105 59 107 69 104 78 C100 91 90 102 78 107 C72 110 66 111 60 111 C54 111 48 110 42 107 C30 102 20 91 16 78 C13 69 15 59 19 51 C14 45 14 35 19 33 C24 31 29 36 31 43 C38 37 48 34 60 34 Z" fill="url(#emerge26)"/> <!-- the jaw falls away into black --> <path d="M60 34 C72 34 82 37 89 43 C91 36 96 31 101 33 C106 35 106 45 101 51 C105 59 107 69 104 78 C100 91 90 102 78 107 C72 110 66 111 60 111 C54 111 48 110 42 107 C30 102 20 91 16 78 C13 69 15 59 19 51 C14 45 14 35 19 33 C24 31 29 36 31 43 C38 37 48 34 60 34 Z" fill="url(#fall26)"/> <!-- a little of the eyes' own light on the muzzle, tight --> <ellipse cx="60" cy="70" rx="24" ry="13" fill="url(#spill26)"/> </g> <g filter="url(#bloom26)"> <path d="M31 64 C37 57 47 57 53 64 C47 70 37 70 31 64 Z" fill="#FFC24D"/> <path d="M67 64 C73 57 83 57 89 64 C83 70 73 70 67 64 Z" fill="#FFC24D"/> </g> <ellipse cx="42" cy="64" rx="2" ry="4.4" fill="#000000"/> <ellipse cx="78" cy="64" rx="2" ry="4.4" fill="#000000"/></svg>
+      <div style="display: flex; align-items: baseline; gap: 9px;">
+        <span style="font-family: 'Archivo Black', Impact, sans-serif; font-size: 17px; letter-spacing: -0.01em; text-transform: uppercase; line-height: 1;">Kanaima</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 8.5px; letter-spacing: 0.28em; color: #8C857B; text-transform: uppercase;">Sentinel</span>
+      </div>
+    </div>
+    <div style="display: flex; gap: 0; margin-left: 16px;">
+      <div style="padding: 7px 14px; font-size: 12.5px; color: #F5F1EA; border-bottom: 2px solid #FFC24D;">Watch</div>
+      <div style="padding: 7px 14px; font-size: 12.5px; color: #8C857B; border-bottom: 2px solid transparent;">Findings</div>
+      <div style="padding: 7px 14px; font-size: 12.5px; color: #8C857B; border-bottom: 2px solid transparent;">Origins</div>
+      <div style="padding: 7px 14px; font-size: 12.5px; color: #8C857B; border-bottom: 2px solid transparent;">Spend</div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 18px;">
+      <div style="display: flex; align-items: center; gap: 7px;">
+        <div style="width: 5px; height: 5px; border-radius: 50%; background: #7E9E86; animation: breathe 2.4s ease-in-out infinite;"></div>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #A39C92;">live</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; padding-left: 18px; border-left: 1px solid #262320;">
+        <div style="width: 21px; height: 21px; background: #1C1A18; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #A39C92;">MR</div>
+        <span style="font-size: 12px; color: #A39C92;">operator</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: stretch; border-bottom: 1px solid #262320; background: #0A0908;">
+    <div style="padding: 15px 26px; display: flex; flex-direction: column; gap: 4px; min-width: 156px;">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Events / hr</div>
+      <div style="display: flex; align-items: baseline; gap: 9px;">
+        <span style="font-family: 'Archivo Black', Impact, sans-serif; font-size: 28px; line-height: 1; letter-spacing: -0.02em;">1,204</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #7E9E86;">+8%</span>
+      </div>
+    </div>
+    <div style="flex-grow: 1; padding: 15px 26px; border-left: 1px solid #262320; display: flex; flex-direction: column; gap: 7px;">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Last 24 hours</div>
+      <svg width="100%" height="40" viewBox="0 0 620 40" preserveAspectRatio="none">
+        <polyline points="0,32 26,29 52,31 78,26 104,28 130,22 156,25 182,18 208,23 234,16 260,20 286,10 312,15 338,7 364,13 390,19 416,14 442,21 468,17 494,24 520,19 546,26 572,22 598,28 620,25 620,40 0,40" fill="#171514" stroke="none"/>
+        <polyline points="0,32 26,29 52,31 78,26 104,28 130,22 156,25 182,18 208,23 234,16 260,20 286,10 312,15 338,7 364,13 390,19 416,14 442,21 468,17 494,24 520,19 546,26 572,22 598,28 620,25" fill="none" stroke="#8C857B" stroke-width="1.6"/>
+        <circle cx="286" cy="10" r="3" fill="#E2483A"/><circle cx="338" cy="7" r="3" fill="#E2483A"/><circle cx="182" cy="18" r="2.5" fill="#E8913D"/>
+      </svg>
+    </div>
+    <div style="padding: 15px 26px; border-left: 1px solid #262320; display: flex; flex-direction: column; gap: 4px; min-width: 116px;">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Barred</div>
+      <div style="font-family: 'Archivo Black', Impact, sans-serif; font-size: 28px; line-height: 1; color: #E2483A;">7</div>
+    </div>
+    <div style="padding: 15px 26px; border-left: 1px solid #262320; display: flex; flex-direction: column; gap: 7px; min-width: 200px;">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Month spend</div>
+      <div style="display: flex; align-items: baseline; gap: 7px;">
+        <span style="font-family: 'Archivo Black', Impact, sans-serif; font-size: 23px; line-height: 1;">$3.42</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #8C857B;">of $10.00</span>
+      </div>
+      <div style="height: 3px; background: #1C1A18; width: 100%;"><div style="height: 3px; background: #FFC24D; width: 34%;"></div></div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-grow: 1; min-height: 0;">
+
+    <div style="width: 200px; border-right: 1px solid #262320; padding: 20px 0; display: flex; flex-direction: column; gap: 20px; background: #060606;">
+      <div style="padding: 0 20px; display: flex; flex-direction: column; gap: 10px;">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Gravity</div>
+        <div style="display: flex; flex-direction: column; gap: 1px;">
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -10px; background: #141210; border-left: 2px solid #E2483A;"><span style="font-size: 12.5px; color: #F5F1EA; flex-grow: 1;">Critical</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #E2483A;">3</span></div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -10px; border-left: 2px solid #E8913D;"><span style="font-size: 12.5px; color: #A39C92; flex-grow: 1;">High</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #A39C92;">18</span></div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -10px; border-left: 2px solid #D4B95F;"><span style="font-size: 12.5px; color: #A39C92; flex-grow: 1;">Warn</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #A39C92;">142</span></div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -10px; border-left: 2px solid #6B7B8C;"><span style="font-size: 12.5px; color: #A39C92; flex-grow: 1;">Info</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">1,041</span></div>
+        </div>
+      </div>
+      <div style="height: 1px; background: #262320; margin: 0 20px;"></div>
+      <div style="padding: 0 20px; display: flex; flex-direction: column; gap: 10px;">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Signal</div>
+        <div style="display: flex; flex-direction: column; gap: 7px; font-size: 12.5px;">
+          <div style="display: flex; justify-content: space-between;"><span style="color: #A39C92;">IP_BLOCKED</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">7</span></div>
+          <div style="display: flex; justify-content: space-between;"><span style="color: #A39C92;">STRIKE</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">21</span></div>
+          <div style="display: flex; justify-content: space-between;"><span style="color: #A39C92;">TOKEN_REJECTED</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">4</span></div>
+          <div style="display: flex; justify-content: space-between;"><span style="color: #A39C92;">LOGIN_FAILED</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">11</span></div>
+          <div style="display: flex; justify-content: space-between;"><span style="color: #A39C92;">SSRF_BLOCKED</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">2</span></div>
+          <div style="display: flex; justify-content: space-between;"><span style="color: #A39C92;">AUDIT_COMPLETE</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">918</span></div>
+        </div>
+      </div>
+      <div style="height: 1px; background: #262320; margin: 0 20px;"></div>
+      <div style="padding: 0 20px; display: flex; flex-direction: column; gap: 7px;">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Source</div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7E9E86" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">guard_event</span>
+        </div>
+        <div style="font-size: 11.5px; color: #8C857B; line-height: 1.5;">Durable. Survives restarts, shared across instances.</div>
+      </div>
+    </div>
+
+    <div style="flex-grow: 1; display: flex; flex-direction: column; min-width: 0;">
+      <div style="display: flex; align-items: center; gap: 14px; padding: 13px 24px; border-bottom: 1px solid #262320;">
+        <span style="font-family: 'Archivo Black', Impact, sans-serif; font-size: 14px; letter-spacing: 0.02em; text-transform: uppercase;">Event stream</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #8C857B;">1,204 in the last hour</span>
+        <div style="margin-left: auto; display: flex; align-items: center; gap: 9px; padding: 5px 11px; border: 1px solid #262320; background: #0E0D0C;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8C857B" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.5-4.5"/></svg>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8C857B;">detail @&gt; { }</span>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column;">
+        <div style="border-bottom: 1px solid #1B1917; border-left: 2px solid #E2483A; background: #150C0B;">
+          <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px;">
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:14:02</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #E2483A;">CRITICAL</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">IP_BLOCKED</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">203.0.113.9</span>
+            <span style="font-size: 12.5px; color: #A39C92;">Auto-blocked: honeypot path, 3 strikes</span>
+          </div>
+          <div style="padding: 0 24px 13px 24px; display: flex; gap: 24px;">
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.75; color: #A39C92; background: #080706; border: 1px solid #262320; padding: 10px 14px; flex-grow: 1;"><span style="color: #8C857B;">{</span> <span style="color: #D4B95F;">"reason"</span>: <span style="color: #A39C92;">"honeypot"</span>, <span style="color: #D4B95F;">"path"</span>: <span style="color: #A39C92;">"/.env"</span>, <span style="color: #D4B95F;">"strikes"</span>: <span style="color: #FFC24D;">3</span> <span style="color: #8C857B;">}</span></div>
+            <div style="display: flex; flex-direction: column; gap: 6px; min-width: 160px;">
+              <div style="padding: 7px 12px; border: 1px solid #E2483A; color: #E2483A; font-size: 12px; text-align: center;">Extend to 24h</div>
+              <div style="padding: 7px 12px; border: 1px solid #262320; color: #A39C92; font-size: 12px; text-align: center;">Lift bar</div>
+            </div>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #E2483A;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:13:47</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #E2483A;">CRITICAL</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">TOKEN_ON_OPERATOR_ROUTE</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">198.51.100.7</span>
+          <span style="font-size: 12.5px; color: #A39C92;">Service token refused at /api/execute</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #E8913D;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:13:31</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #E8913D;">HIGH</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">STRIKE</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">203.0.113.9</span>
+          <span style="font-size: 12.5px; color: #A39C92;">Rate limit exceeded &mdash; strike 2 of 3</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #E8913D;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:12:58</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #E8913D;">HIGH</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">TOKEN_SCOPE_DENIED</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #A39C92;">snt_WB8abPiT lacks audit:run</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #E8913D;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:12:20</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #E8913D;">HIGH</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">LOGIN_FAILED</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">45.9.148.3</span>
+          <span style="font-size: 12.5px; color: #A39C92;">admin@sentinel.local</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #D4B95F;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:11:04</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #D4B95F;">WARN</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">SSRF_BLOCKED</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #A39C92;">Refused 169.254.169.254 &mdash; link-local</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:10:52</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">AUDIT_CACHE_HIT</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #A39C92;">src/db/query.ts &mdash; no provider call</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:10:31</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">AUDIT_COMPLETE</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #A39C92;">qwen-plus &middot; 4 findings &middot; $0.000431</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #D4B95F;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:09:58</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #D4B95F;">WARN</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">THROTTLED</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">45.9.148.3</span>
+          <span style="font-size: 12.5px; color: #A39C92;">11 requests in 60s &mdash; limit is 10</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:09:12</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A39C92;">ORIGIN_FIRST_SEEN</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">203.0.113.9</span>
+          <span style="font-size: 12.5px; color: #8C857B;">No prior record</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:08:44</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A39C92;">AUDIT_COMPLETE</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #8C857B;">qwen-flash &middot; 0 findings &middot; $0.000112</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #E8913D;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:08:02</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #E8913D;">HIGH</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">STRIKE</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">45.9.148.3</span>
+          <span style="font-size: 12.5px; color: #A39C92;">Failed login &mdash; strike 1 of 3</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:07:31</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A39C92;">LOGIN_OK</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #8C857B;">markramcharran2002 &middot; operator</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #D4B95F;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:06:55</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #D4B95F;">WARN</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #F5F1EA;">PAYLOAD_TOO_LARGE</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #A39C92;">812 KB &mdash; ceiling is 500 KB</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:06:10</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A39C92;">AUDIT_CACHE_HIT</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">10.4.1.22</span>
+          <span style="font-size: 12.5px; color: #8C857B;">src/auth/login.ts &mdash; no provider call</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 76px 84px 200px 128px minmax(0,1fr); gap: 18px; align-items: center; padding: 11px 24px; border-bottom: 1px solid #1B1917; border-left: 2px solid #6B7B8C;">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #8C857B;">09:05:22</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.12em; color: #6B7B8C;">INFO</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A39C92;">MIGRATION_APPLIED</span>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">&mdash;</span>
+          <span style="font-size: 12.5px; color: #8C857B;">150_align_revocation_naming</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="width: 280px; border-left: 1px solid #262320; background: #060606; display: flex; flex-direction: column;">
+      <div style="padding: 13px 20px; border-bottom: 1px solid #262320;">
+        <span style="font-family: 'Archivo Black', Impact, sans-serif; font-size: 14px; letter-spacing: 0.02em; text-transform: uppercase;">Origin</span>
+      </div>
+      <div style="padding: 20px; display: flex; flex-direction: column; gap: 20px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #F5F1EA;">203.0.113.9</div>
+          <div style="display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; padding: 4px 9px; background: #1E0F0D; border: 1px solid #4A2320;">
+            <div style="width: 5px; height: 5px; border-radius: 50%; background: #E2483A;"></div>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #E2483A;">BARRED &middot; 58m left</span>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 9px;">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Strikes</div>
+          <svg width="112" height="32" viewBox="0 0 112 32" fill="none">
+            <path d="M5 3 C12 10 16 20 18 29" stroke="#E2483A" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M23 3 C30 10 34 20 36 29" stroke="#E2483A" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M41 3 C48 10 52 20 54 29" stroke="#E2483A" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+          <div style="font-size: 11.5px; color: #8C857B; line-height: 1.5;">Third strike bars the address for an hour.</div>
+        </div>
+        <div style="height: 1px; background: #262320;"></div>
+        <div style="display: flex; flex-direction: column; gap: 11px;">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Trail</div>
+          <div style="display: flex; flex-direction: column; gap: 9px;">
+            <div style="display: flex; gap: 11px;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #8C857B; min-width: 52px;">09:14:02</span><span style="font-size: 12px; color: #E2483A;">Barred</span></div>
+            <div style="display: flex; gap: 11px;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #8C857B; min-width: 52px;">09:13:31</span><span style="font-size: 12px; color: #A39C92;">Strike 2 &mdash; rate limit</span></div>
+            <div style="display: flex; gap: 11px;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #8C857B; min-width: 52px;">09:11:58</span><span style="font-size: 12px; color: #A39C92;">Strike 1 &mdash; bad token</span></div>
+            <div style="display: flex; gap: 11px;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #8C857B; min-width: 52px;">09:09:12</span><span style="font-size: 12px; color: #8C857B;">First seen</span></div>
+          </div>
+        </div>
+        <div style="height: 1px; background: #262320;"></div>
+        <div style="display: flex; flex-direction: column; gap: 9px;">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.2em; color: #8C857B; text-transform: uppercase;">Reached for</div>
+          <div style="display: flex; flex-direction: column; gap: 6px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #A39C92;">
+            <div>/.env</div><div>/.git/config</div><div>/wp-admin</div><div>/api/execute</div>
+          </div>
+          <div style="font-size: 11.5px; color: #8C857B; line-height: 1.5; margin-top: 2px;">None exist. The first three are honeypots.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

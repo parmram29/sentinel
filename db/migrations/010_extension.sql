@@ -1,0 +1,31 @@
+-- ===========================================================================
+--  010  EXTENSION - types must exist before a column can declare one
+-- ===========================================================================
+--
+--  WHY THIS FILE IS FIRST
+--    Chapter 5 orders DDL by dependency: an object cannot be referenced
+--    before it exists. An extension is the deepest dependency of all - it
+--    installs the TYPE that later CREATE TABLE statements name in their
+--    column specifications. Run 020 before this and it fails on the word
+--    "citext", because no such type is defined yet.
+--
+--  WHY citext
+--    Email addresses are case-insensitive in practice. Stored as plain text,
+--    'Mark@gmail.com' and 'mark@gmail.com' are two different values, and a
+--    UNIQUE constraint will happily allow both - so one person ends up with
+--    two accounts and no way to tell which one they registered.
+--
+--    citext compares case-insensitively, which makes the UNIQUE constraint in
+--    020 mean what a reader assumes it means.
+--
+--  WHAT IS DELIBERATELY NOT INSTALLED
+--    pgcrypto. It used to be required for gen_random_uuid(). Since PostgreSQL
+--    13 that function is built in, so installing pgcrypto would add a
+--    dependency for something the server already does.
+--
+--  IF EXISTS, AND WHY
+--    Chapter 5 notes that re-running a script raises errors on objects that
+--    are already there. IF NOT EXISTS makes this file safe to re-run, which
+--    matters because the runner may be pointed at a partially built database.
+
+CREATE EXTENSION IF NOT EXISTS citext;
