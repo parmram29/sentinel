@@ -30,6 +30,8 @@ interface Props {
   onToggleDevMode: () => void;
   isDemoVisitor: boolean;
   userEmail?: string;
+  /** Navigate to the privacy page without a full page load. */
+  onPrivacy: () => void;
   historyCount: number;
   rightView: "report" | "history";
   onToggleHistory: () => void;
@@ -51,6 +53,7 @@ export default function AppHeader({
   onToggleDevMode,
   isDemoVisitor,
   userEmail,
+  onPrivacy,
   historyCount,
   rightView,
   onToggleHistory,
@@ -99,6 +102,22 @@ export default function AppHeader({
               <Terminal className="h-3.5 w-3.5" aria-hidden />
             </button>
           )}
+
+          {/* A privacy policy reachable only by typing the URL is not a
+              disclosure. An anchor rather than a button so it can be opened
+              in a new tab and copied like any other link; the click handler
+              keeps it a same-page navigation for everyone else. */}
+          <a
+            href="/privacy"
+            onClick={(e) => {
+              e.preventDefault();
+              onPrivacy();
+            }}
+            className={`${CONTROL} border-line text-muted hover:border-eyeshine-dim hover:text-eyeshine no-underline`}
+          >
+            <span className="hidden sm:inline">Privacy</span>
+            <span className="sm:hidden">?</span>
+          </a>
 
           {isDemoVisitor ? (
             <button

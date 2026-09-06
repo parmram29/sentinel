@@ -1,0 +1,20 @@
+# Sentinel is an operator tool, not a website.
+#
+# WHY EVERYTHING IS DISALLOWED
+#   This application holds security findings about other people's source
+#   code, including fragments of that source. None of it should appear in a
+#   search result, ever, and the pages behind a login could not be indexed
+#   anyway.
+#
+# THIS FILE IS NOT THE CONTROL, IT IS THE REQUEST
+#   robots.txt is honoured voluntarily. A crawler that ignores it is not
+#   prevented from anything, so it is not a security measure and is not
+#   relied on as one - the actual protection is that every route carrying
+#   data requires an authenticated operator session.
+#
+#   It exists because the meta robots tag in index.html only covers HTML
+#   that a crawler chose to render, and because saying so in the obvious
+#   place costs nothing.
+
+User-agent: *
+Disallow: /

@@ -317,8 +317,26 @@ export async function createApp() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath, { dotfiles: "deny" }));
+
+    // AN UNKNOWN /api PATH IS A 404, NOT A WEB PAGE.
+    //
+    //   The single-page fallback below returns index.html for anything it
+    //   does not recognise, which is correct for a browser and wrong for a
+    //   program: a mistyped endpoint answered 200 with HTML, so a client
+    //   parsing JSON failed on "<!doctype" and reported something that had
+    //   nothing to do with the actual mistake.
+    //
+    //   This sits ABOVE the fallback so it wins, and it is reached only when
+    //   no real route matched.
+    app.use("/api", (req: Request, res: Response) =>
+      res.status(404).json({
+        error: `No such endpoint: ${req.method} /api${req.path}`,
+      }),
+    );
+
     // Single-page app: any unmatched path returns index.html so client-side
-    // routing works on a hard refresh.
+    // routing works on a hard refresh. The interface decides whether the path
+    // is a real screen or a typo, because only it knows the route list (C1.2).
     app.get("*", (_req: Request, res: Response) =>
       res.sendFile(path.join(distPath, "index.html")),
     );
