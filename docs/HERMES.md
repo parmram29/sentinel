@@ -1,82 +1,82 @@
 # Hermes: running a local model in the audit path
 
-Status: **REOPENED. The original rejection rested on 4 GB of RAM, and the real
-machine has 16 GB (32 GB maximum). The memory blocker is gone; the other two
-were guessed from the same wrong model number and are unconfirmed.** Kept, as
-before, because the arithmetic is the deliverable - and now the arithmetic says
-the fit question that closed this needs redoing against the machine's real
-CPU and storage.
+Status: **it fits and runs locally, but slowly - so ladder it, do not reject
+it.** The original verdict was "rejected", built on 4 GB of RAM. The machine
+actually has 16 GB, so the model fits with headroom. The CPU (Celeron N4120,
+no AVX2) and the eMMC storage are now confirmed and unchanged, so local
+inference is slow: fine for a single audit or an offline demo, too slow for the
+100-case evaluation. The call is to run it where slow-but-free-and-private is
+worth it and send the evaluation and batches to a cloud tier - which is exactly
+what `MODEL_LADDER` is for.
 
-The plan below the verdict is correct for a machine with the memory to run it,
-which this now appears to be. Read the verdict first.
+Read the verdict, then the plan.
 
 ---
 
-## The verdict: reopened, pending two facts
+## The verdict: it fits and runs, slowly
 
-The first draft named the machine an HP 14-dq0051dx (Celeron N4120, 4 GB
-soldered, 64 GB eMMC) from a model-number lookup. `dmidecode` on the actual
-machine contradicts it: a single **16 GB DDR4 SODIMM**, one slot, **32 GB
-maximum**. A soldered-4 GB laptop does not have a DDR4 SODIMM slot, so the CPU
-and storage figures from that same lookup are now suspect too and are retracted
-until confirmed.
+The first draft guessed the machine from a model-number lookup and got the RAM
+wrong. `lscpu`, `lsblk` and `dmidecode` on the real machine settle every row:
 
-| | Was assumed | Actually confirmed |
+| | Confirmed | What it means |
 |---|---|---|
-| RAM | 4 GB soldered, ~8 GB ceiling | **16 GB DDR4 SODIMM, one slot, 32 GB max, 2400 MT/s** (dmidecode) |
-| CPU | Intel Celeron N4120, no AVX2 | **unconfirmed** - run `lscpu` (model + `avx2` flag) |
-| Storage | 64 GB eMMC | **unconfirmed** - run `lsblk -d -o NAME,SIZE,ROTA,TRAN` and `df -h /` |
-| OS | - | Kali kali-rolling, kernel `6.18.12+kali-amd64`, x86_64 |
+| RAM | **16 GB DDR4 SODIMM**, one slot, 32 GB max, 2400 MT/s | a ~6 GB model fits with headroom |
+| CPU | **Intel Celeron N4120**, 4 cores @ 1.1 GHz (2.6 turbo), **no AVX/AVX2** | runs on fallback kernels, ~1-3 tok/s at 8B |
+| Storage | **64 GB eMMC** (`mmcblk0`), 23 GB free on `/` | model file fits; load is slow; it is eMMC, not SSD |
+| GPU | Intel UHD 600, integrated | not usable for CPU-model inference here |
+| OS | Kali kali-rolling, kernel `6.18.12+kali-amd64`, x86_64 | |
 
-**Memory - no longer a blocker.** Hermes 3 at 8B, Q4_K_M, is about 4.9 GB of
-weights, plus 0.5 to 1 GB of KV cache at a useful context, so close to 6 GB.
-Against 16 GB - with Kali's desktop, Postgres, Node and a browser also
-resident - that fits with real headroom, and 32 GB is on the table if a larger
-build is ever wanted. This is the blocker that closed the case, and it is
-false on this hardware.
+**Memory - solved.** Hermes 3 at 8B, Q4_K_M, is about 4.9 GB of weights plus
+0.5 to 1 GB of KV cache, so close to 6 GB. Against 16 GB, with Kali's desktop,
+Postgres, Node and a browser also resident, that fits with real headroom, and
+32 GB is on the table for a larger build later. This is the blocker that closed
+the case, and it is false on this hardware.
 
-**Instructions - AVX2 unknown, and it decides the speed.** The old note assumed
-Goldmont Plus with no AVX at all. That assumption came with the wrong model
-number. If the real CPU has AVX2, CPU inference is merely slow rather than
-crawling; if it does not, the token-rate table below applies. `lscpu | grep -o
-avx2` settles it in one line, and it is the single most important missing fact.
+**Instructions - no AVX2, confirmed, and it sets the speed.** The flag list has
+`sse4_2`, `aes` and `sha_ni` but no `avx` of any kind. llama.cpp and Ollama run
+without it, on fallback kernels, at a fraction of the throughput a vector-
+capable CPU gets. This is now the real constraint: not whether it runs, but how
+fast.
 
-**Storage - type unknown, size fine.** A 5 to 6 GB model file is nothing on a
-modern SSD and a real fraction of a small eMMC that also holds Kali and
-node_modules; and swapping (if memory ever ran short, which at 16 GB it should
-not) is slow and hard on eMMC but fine on SSD. `lsblk` with the `TRAN`/`ROTA`
-columns says which this is.
+**Storage - eMMC, and it fits.** 23 GB free holds a 5 to 6 GB model with room
+to spare. eMMC makes the one-time model load slow and is not something to swap
+onto, but at 16 GB there is little swap pressure, so this is a caveat, not a
+blocker.
 
-### What that would add up to, IF the CPU has no AVX2
+### What the speed adds up to
 
-Kept as the pessimistic bound, not the verdict. On a slow CPU with no AVX2, an
-8B model runs at roughly one to three tokens per second; a Sentinel report is
-1,500 to 3,000 output tokens:
+An 8B model on this CPU runs at roughly one to three tokens per second. A
+Sentinel report is 1,500 to 3,000 output tokens:
 
 | | Per audit | 100-case evaluation |
 |---|---|---|
 | deepseek-v4-pro (cloud) | seconds | about an hour |
-| 8B local, no-AVX2 CPU | 8 to 50 minutes | 20 to 80 hours |
+| 8B local on this CPU | 8 to 50 minutes | 20 to 80 hours |
 
-If that is the CPU, the evaluation still cannot be run in a sitting and cloud
-stays the measured path. If the CPU has AVX2, or the model is dropped to a
-smaller build, the numbers improve and the local path is worth measuring for
-real - which is exactly what the step-by-step at the end of this file does.
+So the split is clean and it is the whole point of the ladder:
+
+- **A single audit, or an offline / no-cloud demo:** local is fine. Minutes,
+  free, and nothing leaves the machine. A 3B build cuts the time further at a
+  real accuracy cost that the evaluation would then have to show.
+- **The 100-case evaluation, and 40-file batches:** cloud. The evaluation is
+  what gives a model claim its meaning, and 20 to 80 hours is not a sitting, so
+  it runs against a cloud tier and stays reproducible.
 
 ### What to do next
 
-1. Run `lscpu` and `lsblk` and fill the two unconfirmed rows above.
-2. If the CPU has AVX2 (or you accept the slower rate for a demo rather than a
-   100-case evaluation), the memory now fits: `ollama pull` an 8B Hermes build
-   and time one audit by hand, then follow the order-of-work section below.
-3. Either way the cloud models stay one `.env` line away, so nothing is lost by
-   trying.
+1. `ollama pull` an 8B Hermes build (or a 3B first, to feel the speed), and
+   time one audit by hand - the real number beats the estimate.
+2. Wire it as the local rung of `MODEL_LADDER`: small/interactive/offline work
+   local, evaluation and large batches to cloud. The three code changes in the
+   configuration section below (pricing 0/0, provider prefix, forced-tool-call
+   probe) are all it needs.
+3. Keep Qwen/DeepSeek/Anthropic configured as the cloud rungs - one `.env` line
+   away throughout, which is the point of the provider layer.
 
-**The decision is still the deliverable** - but the decision now is "measure
-it," not "decline on the numbers," because the number that forced the decline
-was wrong. Stating a requirement, checking it against the REAL hardware, and
-correcting the verdict when the hardware turns out different is the engineering;
-the first draft's mistake was trusting a model-number lookup over the machine.
+**The decision is the deliverable, and it is not "yes" or "no" but "where".**
+The first draft declined on a memory number that was wrong; the honest verdict
+on the real hardware is that the model fits and runs, the CPU makes it slow, and
+a ladder is exactly the tool for "slow-but-free here, fast-and-measured there".
 
 ### Why this document stays, and switches per machine
 

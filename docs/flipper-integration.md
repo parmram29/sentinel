@@ -12,7 +12,7 @@ The design is now pinned to the real kit, not a placeholder:
 | Piece | What it actually is |
 |---|---|
 | Flipper | model `FZ.1`, hardware/region string `12.F7B9C6 R02:US ARMICHOX` (region US), firmware `mntm-dev [03-06-2026] 8ed809fb`. A DEV build, not the `mntm-012` release the first draft assumed - so the `.proto` messages and BLE UUIDs must be confirmed against THIS build, which is exactly what the `RESUME(...)` markers in sec 14 and sec 15 are for. |
-| Operator laptop | x86_64. RAM confirmed by SMBIOS (`dmidecode`): **16 GB DDR4**, one SODIMM slot, **32 GB maximum**, 2400 MT/s. The browser side (Web Serial / Web Bluetooth) runs here and this machine is comfortably fine for it. CPU model and storage type are NOT yet confirmed on this machine - the earlier "Celeron N4120 / eMMC / no AVX2" figure came from a model-number guess that the 16 GB SODIMM contradicts, so it is retracted pending `lscpu` and `lsblk`. That reopens the local-model question - see `docs/HERMES.md`. |
+| Operator laptop | x86_64, all specs now confirmed. **16 GB DDR4 SODIMM** (32 GB max, `dmidecode`), **Intel Celeron N4120** 4 cores, **no AVX2** (`lscpu`), **64 GB eMMC** with ~23 GB free (`lsblk`/`df`). The browser side (Web Serial / Web Bluetooth) runs here and the machine is comfortably fine for it. For a LOCAL model the verdict is "fits and runs, but slowly" - use it as the local rung of the ladder and send the evaluation and batches to cloud. See `docs/HERMES.md`. |
 | Testbed | Kali Linux, kali-rolling, kernel `6.18.12+kali-amd64` (`6.18.12-1kali1`, 2026-02-25), x86_64, as a VM/target on the laptop. |
 
 ---

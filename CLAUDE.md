@@ -84,8 +84,10 @@ draft PR if none is open.
   `.env` change, not a code change (`AI_PROVIDER` + base URL + `MODEL_LADDER`).
   `docs/HERMES.md` is kept as the portability record: the local-model verdict
   is a property of the current hardware and is re-run when it changes, not a
-  permanent no. The hardware there is confirmed by `dmidecode` (16 GB DDR4,
-  32 GB max); CPU/storage await `lscpu`/`lsblk`. The operator's Linux is
+  permanent no. Hardware now fully confirmed: 16 GB DDR4 (32 GB max), Celeron
+  N4120 with no AVX2, 64 GB eMMC (~23 GB free). Verdict: the model fits and
+  runs locally but slowly, so ladder it - local for a single audit or offline
+  demo, cloud for the 100-case evaluation and batches. The operator's Linux is
   reached via the VPS, usually through their own machine, or Docker.
 - The audit ledger (6.10, migration 200) records what the pipeline did, not
   only what it found.
