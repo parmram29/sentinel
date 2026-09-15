@@ -1,6 +1,6 @@
 # V0.5 Spike - "Browser talks to Flipper" - First Sitting Task List
 
-**Goal:** prove the transport on your actual hardware (HP laptop, Chromium, Flipper Zero, Momentum `mntm-012`) before committing any production work.
+**Goal:** prove the transport on your actual hardware (HP laptop, Chromium, Flipper Zero FZ.1, Momentum `mntm-dev [03-06-2026] 8ed809fb`) before committing any production work.
 **Timebox:** one focused sitting (half a day to a day).
 **Exit:** a kill/keep verdict written to `docs/v05-verdict.md` with evidence.
 

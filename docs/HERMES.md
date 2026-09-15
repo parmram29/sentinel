@@ -1,76 +1,104 @@
 # Hermes: running a local model in the audit path
 
-Status: **rejected on the target hardware, and the arithmetic is below.** Kept
-because the decision and its numbers are worth more than the feature would
-have been, and because the same reasoning applies to any machine somebody
-tries this on next.
+Status: **REOPENED. The original rejection rested on 4 GB of RAM, and the real
+machine has 16 GB (32 GB maximum). The memory blocker is gone; the other two
+were guessed from the same wrong model number and are unconfirmed.** Kept, as
+before, because the arithmetic is the deliverable - and now the arithmetic says
+the fit question that closed this needs redoing against the machine's real
+CPU and storage.
 
-The plan that follows is correct for a machine with the memory to run it.
-Read the verdict first.
+The plan below the verdict is correct for a machine with the memory to run it,
+which this now appears to be. Read the verdict first.
 
 ---
 
-## The verdict: this laptop cannot run it
+## The verdict: reopened, pending two facts
 
-Target machine, HP 14-dq0051dx:
+The first draft named the machine an HP 14-dq0051dx (Celeron N4120, 4 GB
+soldered, 64 GB eMMC) from a model-number lookup. `dmidecode` on the actual
+machine contradicts it: a single **16 GB DDR4 SODIMM**, one slot, **32 GB
+maximum**. A soldered-4 GB laptop does not have a DDR4 SODIMM slot, so the CPU
+and storage figures from that same lookup are now suspect too and are retracted
+until confirmed.
 
-| | |
-|---|---|
-| CPU | Intel Celeron N4120, 4 cores, Goldmont Plus |
-| RAM | 4 GB |
-| Storage | 64 GB eMMC |
-| GPU | Intel UHD 600, integrated |
+| | Was assumed | Actually confirmed |
+|---|---|---|
+| RAM | 4 GB soldered, ~8 GB ceiling | **16 GB DDR4 SODIMM, one slot, 32 GB max, 2400 MT/s** (dmidecode) |
+| CPU | Intel Celeron N4120, no AVX2 | **unconfirmed** - run `lscpu` (model + `avx2` flag) |
+| Storage | 64 GB eMMC | **unconfirmed** - run `lsblk -d -o NAME,SIZE,ROTA,TRAN` and `df -h /` |
+| OS | - | Kali kali-rolling, kernel `6.18.12+kali-amd64`, x86_64 |
 
-Three independent blockers, any one of which is enough.
+**Memory - no longer a blocker.** Hermes 3 at 8B, Q4_K_M, is about 4.9 GB of
+weights, plus 0.5 to 1 GB of KV cache at a useful context, so close to 6 GB.
+Against 16 GB - with Kali's desktop, Postgres, Node and a browser also
+resident - that fits with real headroom, and 32 GB is on the table if a larger
+build is ever wanted. This is the blocker that closed the case, and it is
+false on this hardware.
 
-**Memory. The model does not fit.** Hermes 3 at 8B, quantised to Q4_K_M, is
-about 4.9 GB of weights before any context window. Add roughly 0.5 to 1 GB of
-KV cache at a useful context length and the requirement is close to 6 GB. The
-machine has 4 GB in total, of which Kali's desktop, Postgres, Node and a
-browser are already using a good share. There is no quantisation that closes a
-gap that size: Q2 would fit and would produce output not worth measuring.
+**Instructions - AVX2 unknown, and it decides the speed.** The old note assumed
+Goldmont Plus with no AVX at all. That assumption came with the wrong model
+number. If the real CPU has AVX2, CPU inference is merely slow rather than
+crawling; if it does not, the token-rate table below applies. `lscpu | grep -o
+avx2` settles it in one line, and it is the single most important missing fact.
 
-**Instructions. No AVX2.** Goldmont Plus has SSE4.2 and no AVX at all.
-llama.cpp and Ollama both run without it, on fallback kernels, at a fraction
-of the throughput they get on a CPU with the vector instructions. This is a
-constant-factor penalty on top of a CPU that was slow to begin with.
+**Storage - type unknown, size fine.** A 5 to 6 GB model file is nothing on a
+modern SSD and a real fraction of a small eMMC that also holds Kali and
+node_modules; and swapping (if memory ever ran short, which at 16 GB it should
+not) is slow and hard on eMMC but fine on SSD. `lsblk` with the `TRAN`/`ROTA`
+columns says which this is.
 
-**Storage. eMMC.** A 5 GB model file is a large fraction of a 64 GB drive that
-already holds Kali, its tooling and node_modules. Worse, once memory runs
-short the machine swaps, and swapping onto eMMC is both extremely slow and
-genuinely bad for the drive's lifespan.
+### What that would add up to, IF the CPU has no AVX2
 
-### What that adds up to
-
-Even at 3B, which is small enough to load and too small to do this job, a
-realistic figure on this CPU is one to three tokens per second. A Sentinel
-report is 1,500 to 3,000 output tokens:
+Kept as the pessimistic bound, not the verdict. On a slow CPU with no AVX2, an
+8B model runs at roughly one to three tokens per second; a Sentinel report is
+1,500 to 3,000 output tokens:
 
 | | Per audit | 100-case evaluation |
 |---|---|---|
 | deepseek-v4-pro (cloud) | seconds | about an hour |
-| 3B local on this laptop | 8 to 50 minutes | 20 to 80 hours |
+| 8B local, no-AVX2 CPU | 8 to 50 minutes | 20 to 80 hours |
 
-The evaluation is the thing that gives a model claim its meaning, and on this
-hardware it cannot be run in a sitting. A number nobody can reproduce is not
-evidence.
+If that is the CPU, the evaluation still cannot be run in a sitting and cloud
+stays the measured path. If the CPU has AVX2, or the model is dropped to a
+smaller build, the numbers improve and the local path is worth measuring for
+real - which is exactly what the step-by-step at the end of this file does.
 
-### What to do instead
+### What to do next
 
-Keep the cloud models. The laptop is a perfectly good **client** and a
-perfectly good **scanner host** - which is what phases 9, 10 and 11 make it,
-and none of them needs a GPU. Auditing costs cents.
+1. Run `lscpu` and `lsblk` and fill the two unconfirmed rows above.
+2. If the CPU has AVX2 (or you accept the slower rate for a demo rather than a
+   100-case evaluation), the memory now fits: `ollama pull` an 8B Hermes build
+   and time one audit by hand, then follow the order-of-work section below.
+3. Either way the cloud models stay one `.env` line away, so nothing is lost by
+   trying.
 
-**The rejection is itself worth writing up.** Stating a requirement,
-computing it against real hardware, and declining on the numbers is
-engineering; downloading a model and discovering it thrashes is not. The
-paragraph above is the deliverable.
+**The decision is still the deliverable** - but the decision now is "measure
+it," not "decline on the numbers," because the number that forced the decline
+was wrong. Stating a requirement, checking it against the REAL hardware, and
+correcting the verdict when the hardware turns out different is the engineering;
+the first draft's mistake was trusting a model-number lookup over the machine.
 
-If a genuinely cheap negative result is wanted later, the honest cheap version
-is to run `qwen2.5-coder:1.5b` over **five** corpus cases rather than a
-hundred, and report the shape failures and the precision with the interval
-that five cases actually supports - which is very wide, and should be shown as
-such.
+### Why this document stays, and switches per machine
+
+This file is kept on purpose, and not only as a record of a wrong guess:
+
+- **The machine is not forever.** The verdict is a property of the hardware, not
+  the project. On a 4 GB box it is "cloud only"; on this 16 GB one it is
+  "measure the local path"; on a future box with a GPU it is "run it locally by
+  default." The arithmetic here is what you re-run each time the hardware
+  changes, and the answer is allowed to change with it.
+- **The model layer is built to switch, per machine.** Selecting local versus
+  cloud is a `.env` change, not a code change: `AI_PROVIDER` plus the base URL
+  and `MODEL_LADDER` (see the configuration section below). The intent is that
+  whichever machine you are on picks the model that suits it - Ollama/Hermes
+  locally where the RAM and CPU allow, Qwen or DeepSeek or Anthropic in the
+  cloud otherwise - and the ladder can even split within one run: small files
+  local, large files cloud. Nothing downstream (scoring, ledger, guard events,
+  UI) knows or cares which served a given audit.
+- **The facts here are yours to correct.** The hardware rows above are filled
+  from whatever the machine reports; when you run `lscpu`/`lsblk`, or move to a
+  different box, update them and re-read the verdict. The document is meant to
+  be edited, not frozen.
 
 ---
 
