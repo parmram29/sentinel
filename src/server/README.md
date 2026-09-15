@@ -28,6 +28,10 @@ answerable without reading the whole codebase.
 | Allow or block an IP range for URL scans | `03-security/ssrf.ts` |
 | Permit another CLI scanner | `03-security/commands.ts` |
 | Add a honeypot path | `03-security/honeypot.ts` |
+| Change what a log line becomes | `03-ingest/parsers/` - one file per source |
+| Add a source parser (sshd, nginx, ...) | `03-ingest/parsers/` **and** a row in `parsers/index.ts` |
+| Change how the syslog receiver binds | `03-ingest/syslog-server.ts` |
+| Change what an event must have to store | `03-ingest/event.ts` (the validator) |
 | Change a security header or the CSP | `04-http/headers.ts` |
 | Let a new origin call the API | `04-http/cors.ts` |
 | Change who is allowed to do what | `05-auth/access.ts` |
@@ -74,6 +78,21 @@ without an HTTP server.
 | `commands.ts` | The CLI allowlist and metacharacter rejection |
 | `circuit.ts` | Circuit breaker for provider outages |
 | `honeypot.ts` | Paths only an attacker requests |
+
+### 3 - ingest
+The SIEM intake: a raw log line becomes a canonical event row. Pure logic,
+like security - the receiver is the one file that touches a socket. Shares the
+number 3 with `03-security` and `03-detect` because all three are the layer
+below HTTP; the directory name says which.
+
+| File | Owns |
+| --- | --- |
+| `event.ts` | The canonical shape, the per-event validator, and the batch store |
+| `parsers/syslog.ts` | The RFC 3164 / 5424 envelope: when, host, tag, severity |
+| `parsers/sshd.ts` | auth.log / sshd lines: failed and accepted logins |
+| `parsers/weblog.ts` | nginx / apache combined access format |
+| `parsers/index.ts` | Routes a line to its parser and merges into one event |
+| `syslog-server.ts` | The UDP + TCP listener. Off unless `SYSLOG_ENABLED=true` |
 
 ### 4 - http
 Express-aware middleware.
