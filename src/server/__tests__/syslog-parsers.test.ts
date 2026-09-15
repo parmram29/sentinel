@@ -53,6 +53,20 @@ describe("3.21 syslog envelope", () => {
     expect(env.severity).toBe(4);
   });
 
+  it("replaces a future-looking 3164 time with receipt time, not a rejection", () => {
+    // A 3164 stamp carries no timezone. A sender ahead of us, or a skewed
+    // clock, makes a recent log parse as the future - which the validator
+    // would drop. The parser must instead fall back to now. Build a stamp two
+    // hours ahead to force the case.
+    const d = new Date(Date.now() + 2 * 3600_000);
+    const mon = d.toLocaleString("en-US", { month: "short" });
+    const day = String(d.getDate()).padStart(2, "0");
+    const time = d.toTimeString().slice(0, 8);
+    const env = parseSyslog(`<38>${mon} ${day} ${time} web-01 sshd: hi`);
+    // Not in the future: it was clamped to (about) now.
+    expect(Date.parse(env.occurredAt)).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
   it("keeps an unrecognised line whole instead of dropping it", () => {
     const env = parseSyslog("this is not syslog at all");
     expect(env.host).toBeNull();

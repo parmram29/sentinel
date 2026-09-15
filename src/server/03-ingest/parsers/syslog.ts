@@ -36,6 +36,19 @@
  *    (a December log read in January). It is a heuristic, and it is the
  *    reason 5424, which has a real timestamp, is preferred when present.
  *
+ *  THE 3164 TIMEZONE PROBLEM, AND WHY A FUTURE 3164 TIME BECOMES NOW
+ *    A 3164 timestamp also carries no timezone: it is the SENDER's wall clock,
+ *    read here as this host's local time. When the sender is in a zone ahead
+ *    of us, or its clock is skewed, a log from a minute ago parses as minutes
+ *    or hours in the future - and the ingest validator (3.20) rejects any
+ *    future timestamp, so a legitimate recent log would be dropped. A zoneless
+ *    time cannot be trusted to be genuinely future, so a 3164 time that lands
+ *    beyond the same skew window the validator uses is treated as timezone or
+ *    skew and replaced with the receipt time (now). The event is kept with an
+ *    honest "when we saw it" rather than dropped over an offset we cannot know.
+ *    5424 has a real timezone, so a future 5424 time is a real clock fault and
+ *    is left to the validator to refuse.
+ *
  *  EDIT THIS FILE WHEN
  *    - a device emits a dialect neither RFC quite covers (add a branch, keep
  *      the bare-message fallback as the floor)
@@ -86,6 +99,21 @@ const MONTHS: Record<string, number> = {
   Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
 };
 
+/** The clock-skew window the ingest validator (3.20) allows on a future
+ *  timestamp. A zoneless 3164 time past it is timezone or skew, not a real
+ *  future event, so it is replaced with the receipt time. Kept in step with
+ *  validateEvent's own 10-minute allowance. */
+const FUTURE_SKEW_MS = 10 * 60_000;
+
+/** Resolve a zoneless 3164 wall-clock stamp to an ISO string, never a future
+ *  one: an unparseable or future-looking time becomes now (receipt time). */
+function resolve3164(stamp: string): string {
+  const parsed = Date.parse(stamp);
+  if (Number.isNaN(parsed)) return new Date().toISOString();
+  if (parsed > Date.now() + FUTURE_SKEW_MS) return new Date().toISOString();
+  return new Date(parsed).toISOString();
+}
+
 /**
  * Parse one syslog line into its envelope. Never throws, never returns null:
  * an unparseable line becomes a bare INFO message with the raw text, because
@@ -131,12 +159,9 @@ export function parseSyslog(line: string): SyslogEnvelope {
     const monthNum = MONTHS[mon] ?? 1;
     const dayPad = day.padStart(2, "0");
     const stamp = withAssumedYear(monthNum, `${mon} ${dayPad} ${time}`);
-    const parsed = Date.parse(stamp);
     return {
       severity,
-      occurredAt: Number.isNaN(parsed)
-        ? new Date().toISOString()
-        : new Date(parsed).toISOString(),
+      occurredAt: resolve3164(stamp),
       host,
       tag,
       content: msg ?? "",

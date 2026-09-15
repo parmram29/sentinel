@@ -75,7 +75,7 @@ interface OsvSeverity {
   score?: string;
 }
 
-interface OsvVuln {
+export interface OsvVuln {
   id: string;
   summary?: string;
   details?: string;
@@ -232,6 +232,64 @@ async function fetchVuln(id: string): Promise<OsvVuln | null> {
   }
 }
 
+/**
+ * One advisory, reduced to the parts a finding needs, with the hard and
+ * network-touching work already done: the CVSS scoring, the optional NVD
+ * fetch, and the KEV lookup.
+ *
+ * WHY THIS IS EXTRACTED
+ *   The host package scan (3.18) checks installed pip and npm packages against
+ *   the same OSV database this file checks a lockfile against. The version-
+ *   matching, severity derivation, NVD fallback and KEV lookup are identical
+ *   and subtle; only the sentence that describes WHERE the package came from
+ *   differs. Sharing the assessment keeps one place to get the scoring right,
+ *   and lets each caller write its own prose.
+ */
+export interface AdvisoryAssessment {
+  /** The CVE alias where there is one, else the OSV id. */
+  id: string;
+  /** First fixed version OSV knows, for the remediation line. */
+  fixed: string | null;
+  severity: string;
+  /** The KEV entry when CISA lists this as actively exploited, else null. */
+  kev: ReturnType<typeof kevEntryFor>;
+  /** " CVSS 9.8 Critical (vector)." or "" - the evidence, in the finding. */
+  scoreLine: string;
+  /** " CISA lists this as actively exploited..." or "". */
+  kevLine: string;
+}
+
+export async function classifyAdvisory(vuln: OsvVuln): Promise<AdvisoryAssessment> {
+  const id = preferredId(vuln);
+  const fixed = fixedVersion(vuln);
+
+  // NVD only when OSV gave nothing, and only when a key is configured. See
+  // 3.12: a second network request in the middle of an audit somebody is
+  // waiting on, asked for the minority of advisories that actually need it.
+  const hasOsvVector = Boolean(
+    vuln.severity?.find((sev) => sev.type?.startsWith("CVSS"))?.score,
+  );
+  const fromNvd =
+    !hasOsvVector && nvdEnabled() && id.startsWith("CVE-")
+      ? await nvdVector(id)
+      : null;
+
+  const { severity, score } = severityOf(vuln, fromNvd);
+
+  // KEV is about the world, not about the code: is anybody exploiting this
+  // right now. See 3.11 for why that cannot be folded into severity.
+  const kev = kevEntryFor(id);
+
+  const scoreLine = score
+    ? ` CVSS ${score.score.toFixed(1)} ${score.severity} (${score.vector}${fromNvd ? ", from NVD" : ""}).`
+    : "";
+  const kevLine = kev
+    ? ` CISA lists this as actively exploited, added ${kev.dateAdded}${kev.ransomware ? ", and known to be used in ransomware campaigns" : ""}.`
+    : "";
+
+  return { id, fixed, severity, kev, scoreLine, kevLine };
+}
+
 export interface DependencyScanResult {
   findings: Finding[];
   /** How many packages were actually checked, for the report. */
@@ -276,41 +334,14 @@ export async function scanDependencies(
     if (!vulns || vulns.length === 0) continue;
 
     for (const vuln of vulns) {
-      const id = preferredId(vuln);
-      const fixed = fixedVersion(vuln);
       const where = dep.transitive
         ? `It is a transitive dependency, so nothing in your manifest asked for it directly.`
         : `It is a direct dependency.`;
 
-      // NVD only when OSV gave nothing, and only when a key is configured.
-      // See 3.12: this is a second network request in the middle of an audit
-      // somebody is waiting on, so it is asked for the minority of advisories
-      // that actually need it.
-      const hasOsvVector = Boolean(
-        vuln.severity?.find((sev) => sev.type?.startsWith("CVSS"))?.score,
-      );
-      const fromNvd =
-        !hasOsvVector && nvdEnabled() && id.startsWith("CVE-")
-          ? await nvdVector(id)
-          : null;
-
-      const { severity, score } = severityOf(vuln, fromNvd);
-
-      // KEV is about the world, not about the code: is anybody exploiting
-      // this right now. See 3.11 for why that cannot be folded into severity.
-      const kev = kevEntryFor(id);
-
-      // THE EVIDENCE, IN THE FINDING ITSELF.
-      //   A reader can recompute a CVSS score from its vector. They cannot
-      //   check the word "High" against anything, so the vector is shown
-      //   whenever there is one, along with where it came from.
-      const scoreLine = score
-        ? ` CVSS ${score.score.toFixed(1)} ${score.severity} (${score.vector}${fromNvd ? ", from NVD" : ""}).`
-        : "";
-
-      const kevLine = kev
-        ? ` CISA lists this as actively exploited, added ${kev.dateAdded}${kev.ransomware ? ", and known to be used in ransomware campaigns" : ""}.`
-        : "";
+      // The CVSS scoring, NVD fallback and KEV lookup, shared with the host
+      // package scan (3.18) so there is one place to get them right.
+      const { id, fixed, severity, kev, scoreLine, kevLine } =
+        await classifyAdvisory(vuln);
 
       findings.push({
         finding: `${dep.name} ${dep.version} is affected by ${id}. ${vuln.summary ?? "See the advisory for details."}${scoreLine}${kevLine} ${where}`,
