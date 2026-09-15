@@ -11,8 +11,8 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
-| **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
+| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
@@ -25,6 +25,16 @@ Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
 number real. Until then it is a placeholder that only measurement
 can raise.
+
+### host-evidence
+
+`src/lib/risk.ts:235`
+
+Needs machines with known-correct answers. Two or three containers
+with deliberately broken sshd configs and file modes would do it, and
+unlike the scanner corpus it is cheap: the expected answer is written
+into the image. Worth doing when phase 10's fixtures are built, since
+it is the same shape of work.
 
 ### scan-fixtures
 
@@ -68,6 +78,17 @@ migration that recomputes them, not a column default.
 See docs/design-notes/multi-tenancy.md before starting. Do not add the
 tenant column alone and assume it is done.
 
+### host-apt-osv
+
+`src/server/03-detect/host/packages.ts:25`
+
+apt / dpkg packages are not checked against OSV. Doing it right needs a
+reliable local map from a binary package to its Debian SOURCE package and
+a pinned release ("Debian:12"), because that is how OSV keys its Debian
+advisories. Neither is available locally without guessing, and a guess
+here would report vulnerabilities against the wrong package. Revisit if a
+dependable binary-to-source map and release pin become available.
+
 ### multi-tenant-ledger
 
 `src/server/06-ai/budget-store.ts:6`
@@ -87,7 +108,7 @@ doing without the other.
 
 ### model-evidence
 
-`src/lib/risk.ts:218`
+`src/lib/risk.ts:244`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with

@@ -60,6 +60,17 @@ interface Options {
   saveToHistory: (r: AuditResult, input: string, filePath?: string) => void;
   /** Present only for operators - without pricing there is nothing to project. */
   pricing: { rate: ModelRate; maxOutputTokens: number; runBudgetUsd: number } | null;
+  /**
+   * Obtain a challenge token, when this server challenges anonymous traffic.
+   *
+   * A FUNCTION RATHER THAN A VALUE, because a token is single use and expires
+   * in minutes (3.16). Holding one in state would mean the first audit
+   * succeeded and every audit after it failed with a message about a
+   * duplicate token, which reads as a broken CAPTCHA rather than as a stale
+   * one. Returns null where nothing is configured, and for operators, who are
+   * never challenged.
+   */
+  getCaptchaToken?: () => Promise<string | null>;
 }
 
 export function useAuditRunner(opts: Options) {
@@ -92,7 +103,7 @@ export function useAuditRunner(opts: Options) {
     if (path) patchFile(path, { status: "auditing" });
 
     try {
-      const { result, usage } = await performAudit(code);
+      const { result, usage } = await performAudit(code, await opts.getCaptchaToken?.());
       editor.setAuditResult(result);
       setSpentUsd((s) => s + usage.costUsd);
       opts.saveToHistory(result, code, path ?? undefined);
@@ -144,7 +155,12 @@ export function useAuditRunner(opts: Options) {
       patchFile(file.path, { status: "auditing" });
 
       try {
-        const { result, usage } = await performAudit(file.content);
+        // One token per file, not one per batch: each is a separate request
+        // the server challenges separately, and a token is single use.
+        const { result, usage } = await performAudit(
+          file.content,
+          await opts.getCaptchaToken?.(),
+        );
         spent += usage.costUsd;
         setSpentUsd(spent);
         completed++;

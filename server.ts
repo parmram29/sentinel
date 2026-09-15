@@ -27,11 +27,24 @@ import { PORT, validateEnvironment } from "./src/server/01-config/env.js";
 import { createApp } from "./src/server/08-app/create-app.js";
 import { listen } from "./src/server/08-app/listen.js";
 import { installShutdown } from "./src/server/08-app/shutdown.js";
+import { startSyslogServer } from "./src/server/03-ingest/syslog-server.js";
 
 async function main() {
   validateEnvironment();
   const app = await createApp();
   const server = listen(app, PORT);
+
+  // Start the syslog receiver if it was deliberately enabled. Like the audit
+  // worker, a failure here must not stop the web server: the HTTP ingest
+  // endpoint and everything else keep working, and only network syslog is
+  // affected. It is off unless SYSLOG_ENABLED=true, so this is usually a
+  // no-op. See 3.25.
+  startSyslogServer().catch((err) =>
+    console.error(
+      "[syslog] receiver failed to start:",
+      err instanceof Error ? err.message : err,
+    ),
+  );
 
   // Registered here rather than inside listen(), because this is the only
   // place that owns the process. A library function that installs signal

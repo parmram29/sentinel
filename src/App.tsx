@@ -26,7 +26,7 @@
  *    3. login required    ->  AuthGate
  *  Each depends on the previous having passed, so none may be reordered.
  */
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 
 import { exportReport } from "./utils/exportUtils";
@@ -35,6 +35,7 @@ import AuthGate from "./components/AuthGate";
 
 import { useRuntimeConfig } from "./client/01-config/runtime";
 import { useAuthSession } from "./client/02-session/useAuthSession";
+import { useCaptcha } from "./client/02-session/useCaptcha";
 import { useFileWorkspace } from "./client/03-files/useFileWorkspace";
 import { useEditor } from "./client/04-audit/useEditor";
 import { useAuditRunner } from "./client/04-audit/useAuditRunner";
@@ -44,6 +45,9 @@ import { useUrlScan } from "./client/06-tools/useUrlScan";
 import { useCliRunner } from "./client/06-tools/useCliRunner";
 
 import { LoadingScreen } from "./client/07-screens/GateScreens";
+import Privacy from "./client/07-screens/Privacy";
+import NotFound from "./client/07-screens/NotFound";
+import { navigate, routeFor, type Route } from "./client/01-config/route";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
 import PayloadEditor from "./client/08-components/PayloadEditor";
@@ -55,6 +59,28 @@ import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPane
 import DevModePanel from "./client/08-components/DevModePanel";
 
 export default function App() {
+  // WHICH SCREEN, DECIDED BEFORE ANYTHING EXPENSIVE RUNS.
+  //
+  //   The privacy page and the 404 need no session, no runtime config and no
+  //   workspace, and mounting those for a mistyped URL would fetch and
+  //   allocate for a screen that shows none of it. React requires hooks to
+  //   run unconditionally, so the hooks below still execute - what this
+  //   controls is what renders, and the early returns sit directly after the
+  //   hook list for that reason.
+  const [route, setRoute] = useState<Route>(() => routeFor(window.location.pathname));
+
+  // The back button has to work, or pushState has made the address bar lie.
+  useEffect(() => {
+    const onPop = () => setRoute(routeFor(window.location.pathname));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const goHome = () => {
+    navigate("/");
+    setRoute("app");
+  };
+
   const auth = useAuthSession();
   const config = useRuntimeConfig(auth.session);
 
@@ -80,6 +106,19 @@ export default function App() {
         }
       : null;
 
+  // THE CHALLENGE, AND WHO IS ASKED FOR ONE.
+  //
+  //   The server challenges anonymous demo traffic only (3.16), so an
+  //   operator is never asked. The site key is withheld from them here as
+  //   well as ignored there, which means the widget's script is not even
+  //   fetched on the machine of somebody who has already signed in.
+  const captcha = useCaptcha(config?.isOperator ? null : config?.captcha?.siteKey);
+
+  // A fresh token per request. Failing to obtain one must not silently send
+  // the request without it - the server would refuse, with a message far less
+  // useful than the one the challenge itself produced.
+  const getCaptchaToken = useCallback(() => captcha.execute(), [captcha]);
+
   const runner = useAuditRunner({
     editor,
     files: workspace.files,
@@ -89,6 +128,7 @@ export default function App() {
     isOversized: workspace.isOversized,
     saveToHistory: history.saveToHistory,
     pricing,
+    getCaptchaToken,
   });
 
   const cost = useCostPreview(
@@ -98,8 +138,21 @@ export default function App() {
     pricing,
   );
 
-  const urlScan = useUrlScan((message) => editor.setError(message || null));
+  const urlScan = useUrlScan(
+    (message) => editor.setError(message || null),
+    getCaptchaToken,
+  );
   const cli = useCliRunner();
+
+  // -------------------------------------------------------------------------
+  // Gate 0: a different page entirely. Neither of these needs to know who is
+  // signed in, so they answer before the loading gate rather than after it -
+  // a privacy policy that makes you wait for a session check is a privacy
+  // policy somebody closes.
+  // -------------------------------------------------------------------------
+  if (route === "privacy") return <Privacy onBack={goHome} />;
+  if (route === "unknown")
+    return <NotFound path={window.location.pathname} onBack={goHome} />;
 
   // -------------------------------------------------------------------------
   // Gate 1: no client config. See C7.1 - this used to be a blank white page.
@@ -162,6 +215,10 @@ export default function App() {
         onToggleDevMode={() => setIsDevMode((d) => !d)}
         isDemoVisitor={isDemoVisitor}
         userEmail={auth.session?.email}
+        onPrivacy={() => {
+          navigate("/privacy");
+          setRoute("privacy");
+        }}
         historyCount={history.history.length}
         rightView={rightView}
         onToggleHistory={() =>
@@ -346,6 +403,17 @@ export default function App() {
           </div>
         </div>
       </main>
+
+      {/*
+        The challenge needs somewhere to draw, even though it usually draws
+        nothing: configured interaction-only, a visitor Cloudflare already
+        trusts is never shown a puzzle. It sits at the end of the document so
+        that when a puzzle IS shown it appears over the work rather than
+        pushing the layout around mid-audit.
+      */}
+      {captcha.required && (
+        <div ref={captcha.containerRef} className="fixed bottom-4 right-4 z-50" />
+      )}
     </div>
   );
 }

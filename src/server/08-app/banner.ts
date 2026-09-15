@@ -13,6 +13,7 @@
  *    holding the port. Print the resolved configuration, not the intended one.
  */
 import { networkInterfaces } from "node:os";
+import { captchaMisconfigured, captchaStatus } from "../03-security/captcha.js";
 import {
   AI_PROVIDER,
   CLI_EXECUTION_ENABLED,
@@ -126,6 +127,17 @@ export function printBanner(port: number) {
       ? `argon2id sessions + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`
       : `UNAVAILABLE - no DATABASE_URL, every login will return 503`,
   );
+
+  // A challenge that is off looks exactly like a challenge that nobody has
+  // tripped, which is why it is stated rather than left to be inferred (3.16).
+  row("Challenge", captchaStatus());
+
+  if (captchaMisconfigured())
+    console.warn(
+      `[Sentinel] ! TURNSTILE_SECRET_KEY is set but TURNSTILE_SITE_KEY is not, ` +
+        `so the challenge cannot be displayed and no login or demo audit can ` +
+        `pass it. Set both, or remove the secret to switch the challenge off.`,
+    );
 
   if (!hasDatabase())
     console.warn(

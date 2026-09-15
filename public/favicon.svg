@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Sentinel">
+  <!--
+    THE MARK, REDUCED UNTIL IT STILL READS AT 16 PIXELS.
+
+    KanaimaMark (C9) draws the full jaguar: a head emerging from darkness, a
+    bloom filter on the eyes, four gradients. None of that survives being
+    scaled to a browser tab - the head becomes a grey smudge and the bloom
+    becomes nothing at all.
+
+    So this keeps the two things that carry the identity at any size: the
+    shield silhouette, which is the same path the full mark uses, and the
+    eyeshine. Everything between them is dropped rather than shrunk.
+  -->
+  <path
+    d="M60 5 L107 19 V60 C107 87 87 106 60 115 C33 106 13 87 13 60 V19 Z"
+    fill="#000000"
+    stroke="#E8A33D"
+    stroke-width="6"
+  />
+  <!-- The eyes. Amber appears in exactly two places in this product, and one
+       of them is here, so amber always means something. -->
+  <circle cx="45" cy="56" r="8" fill="#FFC24D"/>
+  <circle cx="75" cy="56" r="8" fill="#FFC24D"/>
+</svg>
