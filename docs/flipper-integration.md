@@ -3,7 +3,17 @@
 **Status:** Design / phase V1 (web).
 **Author:** Sentinel engineering.
 **Companion to:** `Sentinel-Complete-Record.pdf`.
-**Device target:** Flipper Zero running Momentum, build `mntm-012` (release 30.12.2025).
+**Device target:** Flipper Zero, hardware model `FZ.1`, running Momentum firmware `mntm-dev [03-06-2026] 8ed809fb` (a development build, confirmed on the actual device).
+
+## Confirmed hardware (as of this revision)
+
+The design is now pinned to the real kit, not a placeholder:
+
+| Piece | What it actually is |
+|---|---|
+| Flipper | model `FZ.1`, hardware/region string `12.F7B9C6 R02:US ARMICHOX` (region US), firmware `mntm-dev [03-06-2026] 8ed809fb`. A DEV build, not the `mntm-012` release the first draft assumed - so the `.proto` messages and BLE UUIDs must be confirmed against THIS build, which is exactly what the `RESUME(...)` markers in sec 14 and sec 15 are for. |
+| Operator laptop | x86_64, all specs now confirmed. **16 GB DDR4 SODIMM** (32 GB max, `dmidecode`), **Intel Celeron N4120** 4 cores, **no AVX2** (`lscpu`), **64 GB eMMC** with ~23 GB free (`lsblk`/`df`). The browser side (Web Serial / Web Bluetooth) runs here and the machine is comfortably fine for it. For a LOCAL model the verdict is "fits and runs, but slowly" - use it as the local rung of the ladder and send the evaluation and batches to cloud. See `docs/HERMES.md`. |
+| Testbed | Kali Linux, kali-rolling, kernel `6.18.12+kali-amd64` (`6.18.12-1kali1`, 2026-02-25), x86_64, as a VM/target on the laptop. |
 
 ---
 
@@ -42,7 +52,7 @@ These are not optional. Each one exists because Sentinel already made the mistak
 ```
             OPERATOR'S BROWSER                      SENTINEL SERVER (VPS / Docker)
 +--------------------------------------+      +----------------------------------------+
-|  Flipper Zero (Momentum mntm-012)    |      |  Express - PostgreSQL - existing code  |
+|  Flipper Zero (FZ.1, mntm-dev build)  |      |  Express - PostgreSQL - existing code  |
 |  +------------------------------+    |      |                                        |
 |  | Device Gateway (browser)     |    |      |  Device Session API (transport-        |
 |  |  - Web Bluetooth (primary)   |    |      |  agnostic REST contract)               |
@@ -304,7 +314,7 @@ Written down now so they are not discovered later:
 3. **Web Bluetooth reliability varies by OS/browser.** USB/Web Serial is the dependable path; Bluetooth is the convenient one. Test both on the actual laptop before finalizing the default.
 4. **Raw captures are sensitive by nature** (they can be credentials). The design protects them with a view boundary + encryption, but the honest limit is that server-side encryption still lets the server decrypt. Operator-keyed encryption is Phase 2.
 5. **BadUSB payload execution is running a scripting host.** The manifest + hash-pinning + Tier-2/3 approval is the boundary, but a reviewed payload can still do what a script can do. Document each payload's blast radius in the Payloads pane.
-6. **Exact protocol details need verification against your build.** The BLE service/characteristic UUIDs and the exact `.proto` messages in `mntm-012` may differ from the public protocol spec - the code marks these with `RESUME(...)` markers until confirmed from the shipped definitions.
+6. **Exact protocol details need verification against your build.** The BLE service/characteristic UUIDs and the exact `.proto` messages in this `mntm-dev [03-06-2026]` build may differ from the public protocol spec - the code marks these with `RESUME(...)` markers until confirmed from the shipped definitions.
 7. **Transferability is an interface promise, not a free lunch.** The future local model must still be sized against the real hardware it will run on (sec 26 arithmetic applies - do not repeat the 4 GB mistake on a new machine).
 8. **Orchestration quality is unmeasured at first.** The self-learning loop only becomes trustworthy once an outcome corpus exists and is evaluated like every other detector.
 
@@ -325,7 +335,7 @@ Written down now so they are not discovered later:
 | Term | Meaning |
 |---|---|
 | **Flipper Zero** | A portable multi-tool for RFID/NFC/Sub-GHz/iButton/IR/BadUSB, with no native Wi-Fi. |
-| **Momentum** | The custom firmware on your device (build `mntm-012`); the integration targets it specifically. |
+| **Momentum** | The custom firmware on your device (build `mntm-dev [03-06-2026] 8ed809fb`, a dev build); the integration targets it specifically. |
 | **Web Serial / Web Bluetooth** | Browser APIs that let a page talk to a local device after an explicit user-permission chooser; Chromium-only in practice. |
 | **Protobuf** | Platform-neutral structured message encoding; commands travel as typed messages, never text. |
 | **Finite command manifest** | The printable, exhaustive set of capability profiles the system may send to the device. |

@@ -1,6 +1,6 @@
 # Flipper Zero + Kali + VPS - Integration Index
 
-**Repo:** Sentinel - **Feature:** Flipper Zero (Momentum `mntm-012`) as Sensor + Actor
+**Repo:** Sentinel - **Feature:** Flipper Zero (model `FZ.1`, Momentum `mntm-dev [03-06-2026] 8ed809fb`) as Sensor + Actor
 **Status:** Design complete -> V0.5 spike pending (hardware in hand, laptop + Flipper)
 
 This README is the entry point for the Flipper/Kali integration. It tells you where everything
@@ -27,7 +27,7 @@ lives, the full deployment topology, and what to do first.
 |  - Sentinel UI              | <----------------|  in Docker (compose.yaml)       |
 |  - Flipper Gateway (BLE|USB)|                  |  behind reverse proxy + TLS     |
 | +-------------------------+ |                  |                                 |
-| | Flipper Zero (mntm-012) | |   protobuf       |  Scanner / host profiles        |
+| | Flipper Zero (FZ.1)     | |   protobuf       |  Scanner / host profiles        |
 | | = capture + action tool | |   BLE, fallback  |  (nmap, nikto)                  |
 | +-------------------------+ |   USB            |      |                          |
 | +-------------------------+ |                  |      v scans over the network   |
@@ -98,7 +98,7 @@ only the TLS and env-switch requirements stay unchanged.
 ## Current blockers / what to bring to the next session
 
 1. Real `src/`, `db/`, `rules/` layout (pin the doc's path references).
-2. `.proto` definitions from the Momentum `mntm-012` build (BLE UUIDs + RPC messages).
+2. `.proto` definitions from the Momentum `mntm-dev [03-06-2026] 8ed809fb` build (BLE UUIDs + RPC messages). It is a DEV build, so confirm against it, not the public spec.
 3. A small labelled capture set (5-10) to start the flipper detector corpus.
 4. Decision: REST + polling (current default) vs a streaming channel for device commands.
 5. Confirmed `FLIPPER_TESTBED_CIDR` scope (must include the Kali VM network).

@@ -26,8 +26,14 @@ becomes one detector among many.
   dashes, en dashes, curly quotes, ellipsis characters, non-breaking spaces,
   or the multiplication sign. Plain ASCII: `-`, `"`, `...`, `x`. This is
   checked before every commit.
-- **Verify before pushing, and explain before pushing.** Run the checks
-  below, say what changed and why, then push. Do not push speculative work.
+- **Never push without explicit confirmation.** Run the checks below and say
+  what changed and why, then STOP and wait for Mark to say push. Committing
+  locally is fine; pushing is not, until confirmed each time. Do not push
+  speculative work.
+- **Small commits, frequent.** One focused change per commit. Do not let a
+  branch accumulate dozens of commits before a merge - reconcile with `main`,
+  land a small PR, repeat. PR #18 (the big catch-up) was the one allowed
+  exception.
 - **Secrets never enter the browser bundle.** Never prefix a server secret
   with `VITE_` - Vite inlines every `VITE_` value into the public bundle.
 - **API keys never appear in chat.** They exist only in `.env` on the
@@ -65,8 +71,23 @@ draft PR if none is open.
 
 ## Current state
 
-- 718 tests (138 need a database and skip without `DATABASE_URL`).
-- Phases 9-12 are partly done or planned; see `docs/RESUME.md` and the task
-  list.
+- 757 tests (some need a database and skip without `DATABASE_URL`).
+- Phase 9 (host audit) is complete: facts, posture, packages, the host
+  detector (3.19) and the `/api/host/audit` route (7.13). SIEM Phase 1 (log
+  ingestion: the syslog receiver and parsers) is in. Phases 10-12 are planned;
+  see `docs/RESUME.md` and the task list.
+- The Flipper Zero integration is designed, not built: `README-INTEGRATION.md`,
+  `docs/flipper-integration.md`, `docs/flipper-v05-spike.md`. It waits on a
+  V0.5 hardware spike (Chromium + device over USB/BLE) before any code.
+- **The model layer switches per machine, on purpose.** Local (Ollama/Hermes)
+  where the hardware allows, cloud (Qwen/DeepSeek/Anthropic) otherwise - a
+  `.env` change, not a code change (`AI_PROVIDER` + base URL + `MODEL_LADDER`).
+  `docs/HERMES.md` is kept as the portability record: the local-model verdict
+  is a property of the current hardware and is re-run when it changes, not a
+  permanent no. Hardware now fully confirmed: 16 GB DDR4 (32 GB max), Celeron
+  N4120 with no AVX2, 64 GB eMMC (~23 GB free). Verdict: the model fits and
+  runs locally but slowly, so ladder it - local for a single audit or offline
+  demo, cloud for the 100-case evaluation and batches. The operator's Linux is
+  reached via the VPS, usually through their own machine, or Docker.
 - The audit ledger (6.10, migration 200) records what the pipeline did, not
   only what it found.
