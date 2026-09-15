@@ -82,6 +82,7 @@ import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
 import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
 import { startAuditWorker } from "../06-ai/worker.js";
 import { eventsRoute } from "../07-routes/events.js";
+import { eventsIngestRoute } from "../07-routes/events.ingest.js";
 import { healthRoute } from "../07-routes/health.js";
 
 export async function createApp() {
@@ -225,6 +226,18 @@ export async function createApp() {
   );
   app.post("/api/auth/logout", logoutRoute);
   app.get("/api/auth/me", meRoute);
+
+  // Log ingestion (7.12): the door a SIEM is built around. A service token
+  // with events:ingest, or an operator - never anonymous, because a stranger
+  // who can write events can bury a real incident under noise. The scope is
+  // machine-appropriate (a log shipper is an agent by definition), unlike
+  // execute and scan which are human-only.
+  app.post(
+    "/api/events",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("events:ingest"),
+    eventsIngestRoute,
+  );
 
   // History. Read-only and scoped: past findings are the product, not a demo.
   app.get(
