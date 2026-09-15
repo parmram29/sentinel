@@ -206,6 +206,26 @@ if (process.env.SCANNING_ENABLED === "true") {
   }
 }
 
+// The host self-audit (7.13) degrades instead of failing: a missing probe
+// binary becomes a reported GAP, not a 503, so these are warnings, not
+// blockers. The point is to tell the operator WHICH parts of the audit will
+// be blind before they run it, rather than after they read a thin report.
+if (process.env.HOST_AUDIT_ENABLED === "true") {
+  for (const binary of ["ss", "dpkg-query", "ufw", "pip3", "npm"]) {
+    if (onPath(binary)) ok(`${binary.padEnd(21)} present (host audit)`);
+    else
+      warn(
+        `${binary.padEnd(21)} missing - the host audit will report its checks as a\n` +
+          `                        gap rather than fail. Install it to close that blind spot.`,
+      );
+  }
+  if (process.env.DEPENDENCY_SCAN !== "true")
+    warn(
+      "DEPENDENCY_SCAN is off, so the host audit will not check installed\n" +
+        "                        packages against OSV (it reports that as a gap).",
+    );
+}
+
 // ---------------------------------------------------------------
 head("Environment");
 
