@@ -164,6 +164,7 @@
  *    - a new exposure signal becomes available
  */
 import { lowerBound } from "./statistics.js";
+import { corroborate } from "./corroborate.js";
 import type { Confidence, Detector, Finding } from "../types.js";
 
 /**
@@ -365,6 +366,17 @@ export interface ExposureSignals {
    * property of the vulnerability and not of where it was found.
    */
   knownExploited?: boolean;
+
+  /**
+   * Another detector independently agreed with this finding (L.6, Phase 11).
+   *
+   * "same-input" - both read the same artifact (weaker, they can be wrong
+   * together); "different-input" - one on the machine, one over the network
+   * (stronger). Absent when nothing independent agreed, which is the common
+   * case. Computed across a whole finding set by corroborate.ts, not read off
+   * one finding, because agreement is a relationship between two.
+   */
+  corroboration?: import("./corroborate.js").CorroborationTier;
 }
 
 /**
@@ -403,6 +415,27 @@ export function exposureOf(signals: ExposureSignals = {}): number {
   //   function is documented by, rather than quietly breaking it for a
   //   signal that felt important.
   if (signals.knownExploited) factor *= 2;
+
+  // CORROBORATION (L.6, Phase 11, docs/CORROBORATION.md).
+  //
+  //   A second detector agreeing on the same fact is evidence, and it is
+  //   folded in here rather than into P(real) on purpose: it is a bounded
+  //   nudge on impact, not an inference about the detector's accuracy, exactly
+  //   as KEV above is. Both multipliers stay within the "factor of two of 1.0"
+  //   rule this function is documented by, and both stay BELOW the KEV 2.0 -
+  //   which is correct, because "a government agency observed this being
+  //   exploited" is stronger evidence than "two of my own detectors agree".
+  //
+  //   different-input (host config plus an off-machine scan) is rated above
+  //   same-input (two readers of the same file) because only the first pair is
+  //   genuinely independent - see docs/CORROBORATION.md sec 5.
+  //
+  //   NOT YET WIRED INTO THE DEFAULT RANKING. The pipeline still calls plain
+  //   byRisk; this fires only through byRiskCorroborated, which nothing ships
+  //   through until the corpus shows corroborated findings are more often
+  //   real. RESUME(corroboration-measured).
+  if (signals.corroboration === "different-input") factor *= 1.5;
+  else if (signals.corroboration === "same-input") factor *= 1.25;
 
   return factor;
 }
@@ -493,6 +526,35 @@ export function byRisk<T extends Finding>(
     const diff = scoreFinding(b, signalsFor(b)).score - scoreFinding(a, signalsFor(a)).score;
     if (Math.abs(diff) > 1e-9) return diff;
     return impactOf(b.severity) - impactOf(a.severity);
+  });
+}
+
+/**
+ * Like byRisk, but first cross-checks the whole set for corroboration (L.6)
+ * and folds each finding's tier into its exposure signals, so a finding two
+ * detectors independently agree on ranks above an identical one that stands
+ * alone.
+ *
+ * RESUME(corroboration-measured) BLOCKED
+ *   Nothing in the pipeline calls this yet, and it should not until the corpus
+ *   answers the question docs/CORROBORATION.md sec 6 step 2 poses: are
+ *   corroborated findings actually more often real than uncorroborated ones
+ *   from the same detector? If they are not, the multipliers in exposureOf
+ *   belong at 1.0 and this stays a measured dead end rather than a shipped
+ *   feature. The mechanism and its tests exist so that measurement is a
+ *   one-evening job on `npm run evaluate`, not a build-from-scratch.
+ */
+export function byRiskCorroborated<T extends Finding>(
+  findings: T[],
+  signalsFor: (f: T) => ExposureSignals = () => ({}),
+): T[] {
+  const marks = corroborate(findings);
+  const tierOf = new Map<T, ExposureSignals["corroboration"]>();
+  findings.forEach((f, i) => tierOf.set(f, marks[i]?.tier));
+
+  return byRisk(findings, (f) => {
+    const tier = tierOf.get(f);
+    return tier ? { ...signalsFor(f), corroboration: tier } : signalsFor(f);
   });
 }
 
