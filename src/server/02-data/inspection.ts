@@ -36,6 +36,7 @@ import type { AuditResult, Finding } from "../../types.js";
 import { hasDatabase, query as query_, transaction } from "./pool.js";
 import { fingerprintOf } from "./fingerprint.js";
 import type { PoolClient } from "pg";
+import type { Ledger, LedgerStep } from "../06-ai/ledger.js";
 
 /** Severity word to sort order. The reason weakness stores both. */
 const GRAVITY_ORDER: Record<string, number> = {
@@ -107,11 +108,56 @@ export interface RecordInspection {
   tokensSent: number;
   tokensReturned: number;
   costUsd: number;
+  /**
+   * What the pipeline did (6.10). Optional: callers without a ledger store
+   * an inspection exactly as before, and the absence of steps is then
+   * honest - it means nobody recorded any, not that nothing ran.
+   */
+  ledger?: Ledger;
 }
 
 export interface StoredInspection {
   inspectionId: number;
   publicRef: string;
+}
+
+/**
+ * Write the pipeline ledger for one inspection (migration 200).
+ *
+ * WHY step_no IS THE ARRAY INDEX AND NOT A TIMESTAMP
+ *   Steps finish in order and some take under a millisecond, so ordering by
+ *   time would put two detectors in an arbitrary order and occasionally a
+ *   misleading one. The array is the sequence; it is recorded as such.
+ *
+ * WHY THE DETAIL IS STRINGIFIED HERE
+ *   node-postgres sends a JS object to a jsonb column as a string already,
+ *   but doing it explicitly means the shape stored is the shape written,
+ *   rather than depending on a driver behaviour that could change.
+ */
+async function recordSteps(
+  client: PoolClient,
+  inspectionId: number,
+  ledger: Ledger,
+): Promise<void> {
+  for (let i = 0; i < ledger.length; i++) {
+    const step: LedgerStep = ledger[i];
+    await client.query(
+      `INSERT INTO inspection_step
+         (inspection_id, step_no, stage, outcome, reason, findings_count,
+          elapsed_ms, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+      [
+        inspectionId,
+        i + 1,
+        step.stage,
+        step.outcome,
+        step.reason ?? null,
+        step.found,
+        step.elapsedMs ?? null,
+        JSON.stringify(step.detail ?? {}),
+      ],
+    );
+  }
 }
 
 /**
@@ -224,6 +270,11 @@ export async function recordInspection(
         ],
       );
     }
+
+    // THE LEDGER GOES IN THE SAME TRANSACTION, for the reason in this
+    // function's header: a report that records findings but not what looked
+    // for them is the reassuring half of the truth.
+    await recordSteps(client, inspectionId, input.ledger ?? []);
 
     return {
       inspectionId,

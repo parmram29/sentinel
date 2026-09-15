@@ -242,6 +242,8 @@ export async function auditRoute(req: Request, res: Response) {
             outcome.usage?.output_tokens ?? 0,
             rateFor(model),
           ),
+          // What the pipeline did, recorded in the same transaction (6.10).
+          ledger: outcome.ledger,
         });
         inspectionRef = stored?.publicRef;
 
