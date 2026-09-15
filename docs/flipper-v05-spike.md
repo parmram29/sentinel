@@ -1,6 +1,6 @@
 # V0.5 Spike - "Browser talks to Flipper" - First Sitting Task List
 
-**Goal:** prove the transport on your actual hardware (HP laptop, Chromium, Flipper Zero, Momentum `mntm-012`) before committing any production work.
+**Goal:** prove the transport on your actual hardware (HP laptop, Chromium, Flipper Zero FZ.1, Momentum `mntm-dev [03-06-2026] 8ed809fb`) before committing any production work.
 **Timebox:** one focused sitting (half a day to a day).
 **Exit:** a kill/keep verdict written to `docs/v05-verdict.md` with evidence.
 
@@ -13,9 +13,12 @@
 - [ ] Prove both device links at firmware level:
   - USB: connect via qFlipper / `flipper cli` at 115200 8N1.
   - BLE: pair via the companion app, confirm RFCOMM serial works.
-- [ ] Locate the `.proto` files in your Momentum build (RPC/storage/system definitions) and copy them into `data/flipper-proto/` (this unblocks the code-gen step).
+- [ ] Get the `.proto` files. They are NOT on the Flipper's SD card - they are a build-time artifact of the firmware SOURCE. Two ways:
+  - From the Momentum firmware source: the `flipperzero-protobuf` protobuf submodule (upstream `flipperdevices/flipperzero-protobuf`), checked out at the commit your `mntm-dev [03-06-2026] 8ed809fb` build was cut from. Files: `flipper.proto`, `system.proto`, `storage.proto`, `gui.proto`, `application.proto`, etc.
+  - Or, to start today without the exact build: clone the PUBLIC `flipperdevices/flipperzero-protobuf` and use it as a placeholder. The RPC envelope and `system.info` have been stable for a long time, so the spike (system.info + one capture) will almost certainly work against it. Mark `RESUME(flipper-proto-version)` and reconcile against the exact build before any production code.
+  - Copy whichever you use into `data/flipper-proto/`.
 
-**Done when:** both links open at the OS/browser level and you have the `.proto` files.
+**Done when:** both links open at the OS/browser level and you have a `.proto` set in `data/flipper-proto/` (exact-build or public placeholder - either unblocks the spike).
 
 ---
 
