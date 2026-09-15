@@ -50,6 +50,7 @@
  */
 import type { Server } from "http";
 import { stopQueue } from "../02-data/queue.js";
+import { stopSyslogServer } from "../03-ingest/syslog-server.js";
 import { closeDatabase } from "../02-data/pool.js";
 import { envNum } from "../01-config/env.js";
 
@@ -103,6 +104,11 @@ async function shutdown(signal: string, server: Server) {
     //    the entire point - close() is not "cut everyone off", it is "serve
     //    who is already here and take nobody else".
     await new Promise<void>((resolve) => server.close(() => resolve()));
+
+    // 1a. Stop the syslog listeners and flush the last accepted lines. Before
+    //     the database, because the flush writes them; a no-op when the
+    //     receiver was never enabled.
+    await stopSyslogServer();
 
     // 2. Stop the queue. This lets pg-boss finish the job it is holding and
     //    put anything unstarted back, so another instance can pick it up.
