@@ -12,7 +12,7 @@ decided about.
 | | | |
 |---|---|---|
 | **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
-| **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
+| **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
@@ -77,6 +77,17 @@ migration that recomputes them, not a column default.
 
 See docs/design-notes/multi-tenancy.md before starting. Do not add the
 tenant column alone and assume it is done.
+
+### host-apt-osv
+
+`src/server/03-detect/host/packages.ts:25`
+
+apt / dpkg packages are not checked against OSV. Doing it right needs a
+reliable local map from a binary package to its Debian SOURCE package and
+a pinned release ("Debian:12"), because that is how OSV keys its Debian
+advisories. Neither is available locally without guessing, and a guess
+here would report vulnerabilities against the wrong package. Revisit if a
+dependable binary-to-source map and release pin become available.
 
 ### multi-tenant-ledger
 
