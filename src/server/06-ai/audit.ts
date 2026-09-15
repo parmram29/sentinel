@@ -46,13 +46,28 @@ import { anthropicClient, qwenClient } from "./providers.js";
 import { classifyAuditError, RECOVERABLE } from "./errors.js";
 import type { TokenUsage } from "./budget.js";
 import { scanForSecrets } from "../03-detect/secret.js";
-import { scanDependencies } from "../03-detect/dependency.js";
-import { rulePackFor } from "./rules.js";
+import { scanDependencies, DEPENDENCY_SCAN } from "../03-detect/dependency.js";
+import { rulePackFor, rulePackEnabled, selectRules } from "./rules.js";
+import {
+  newLedger,
+  stepNotRun,
+  stepRan,
+  timeStep,
+  type Ledger,
+} from "./ledger.js";
 import type { AuditResult, Finding } from "../../types.js";
 
 export interface AuditOutcome {
   report: unknown;
   usage: TokenUsage;
+  /**
+   * What the pipeline did to produce this report (6.10).
+   *
+   * Optional because the two low-level call helpers below build an outcome
+   * before any detector has run, and only runAudit is in a position to fill
+   * it in. A caller with no database can ignore it entirely.
+   */
+  ledger?: Ledger;
   /**
    * Which request shape produced this report. "json" means forced function
    * calling was rejected and the fallback carried the audit - a working result
@@ -349,7 +364,25 @@ export async function runAudit(
   //   6.9 explains why the whole pack is sent rather than retrieved: at
   //   roughly 2,450 tokens it is 2.4% of a 100k context, and retrieval that
   //   misses a rule loses a finding silently.
+  const ledger = newLedger();
+
+  // WHICH RULES, RECORDED BEFORE THE CALL THAT USES THEM.
+  //
+  //   The pack is selected deterministically from the file extension, so it
+  //   is reproducible in principle - but only if you still have the corpus
+  //   that was in force at the time. rules/corpus.json is edited; a report
+  //   from three months ago was produced under a pack that no longer exists,
+  //   and nothing recorded which one.
   const rules = rulePackFor(sourceLabel);
+  if (!rulePackEnabled()) {
+    stepNotRun(ledger, "rules", "off", "RULEPACK=false");
+  } else {
+    const selected = selectRules({ sourceLabel });
+    stepRan(ledger, "rules", selected.length, undefined, {
+      ids: selected.map((r) => r.id),
+      chars: rules.length,
+    });
+  }
 
   if (isQwen && !qwenClient())
     throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
@@ -407,14 +440,75 @@ export async function runAudit(
   // Neither can do the other's job: the model cannot know what advisories
   // were published this week, and no pattern can reason about whether a
   // value reaching a query is attacker-controlled.
-  const deterministic = [
-    ...scanForSecrets(payload, { sourceLabel }),
-    ...(sourceLabel
-      ? (await scanDependencies(sourceLabel, payload)).findings
-      : []),
-  ];
+  // THE MODEL'S OWN STEP. Its errors are handled above and do not reach
+  // here, so by this point it has produced a report one way or the other -
+  // and WHICH way is worth recording, because the JSON fallback is a weaker
+  // guarantee than the forced schema and the operator should be able to see
+  // that a run took it.
+  stepRan(
+    ledger,
+    "model",
+    Array.isArray((outcome.report as any)?.findings)
+      ? (outcome.report as any).findings.length
+      : 0,
+    undefined,
+    { model, route: outcome.path },
+  );
 
-  return { ...outcome, report: merge(outcome.report, deterministic) };
+  const secrets = await timeStep(
+    ledger,
+    "secret",
+    (found: Finding[]) => found.length,
+    async () => scanForSecrets(payload, { sourceLabel }),
+    [],
+  );
+
+  // THE FOUR OUTCOMES THIS TABLE EXISTS TO TELL APART.
+  //   No source label means no way to know whether this is a lockfile, so
+  //   the scan does not apply rather than being switched off. Both produce
+  //   zero findings and they are not the same fact.
+  let dependencies: Finding[] = [];
+  if (!DEPENDENCY_SCAN) {
+    stepNotRun(ledger, "dependency", "off", "DEPENDENCY_SCAN is not true");
+  } else if (!sourceLabel) {
+    stepNotRun(
+      ledger,
+      "dependency",
+      "skipped",
+      "no filename, so a lockfile cannot be recognised",
+    );
+  } else {
+    dependencies = await timeStep(
+      ledger,
+      "dependency",
+      (r: { findings: Finding[] }) => r.findings.length,
+      () => scanDependencies(sourceLabel, payload),
+      { findings: [] },
+    ).then((r) => r.findings);
+  }
+
+  const deterministic = [...secrets, ...dependencies];
+
+  // THE MERGE IS A STEP TOO, and the count it records is the one that cannot
+  // be recovered afterwards: how many model findings were dropped for
+  // duplicating a deterministic one. That overlap is precisely what phase 11
+  // wants to reason about (docs/CORROBORATION.md), and without this row it
+  // is gone the moment the report is written.
+  const before = Array.isArray((outcome.report as any)?.findings)
+    ? (outcome.report as any).findings.length
+    : 0;
+  const merged = merge(outcome.report, deterministic);
+  const after = Array.isArray((merged as any)?.findings)
+    ? (merged as any).findings.length
+    : 0;
+
+  stepRan(ledger, "merge", after, undefined, {
+    modelFindings: before,
+    deterministicFindings: deterministic.length,
+    supersededByDeterministic: Math.max(0, before + deterministic.length - after),
+  });
+
+  return { ...outcome, ledger, report: merged };
 }
 
 /**
