@@ -70,6 +70,7 @@ import { auditRoute } from "../07-routes/audit.js";
 import { urlScanRoute } from "../07-routes/url-scan.js";
 import { executeRoute } from "../07-routes/execute.js";
 import { scanRoute } from "../07-routes/scan.js";
+import { hostAuditRoute } from "../07-routes/host.audit.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
@@ -288,6 +289,19 @@ export async function createApp() {
     rejectBearer,
     requireOperator,
     scanRoute,
+  );
+
+  // Privileged: reads this machine's own configuration and produces a map of
+  // where it is weak. Sends no packets anywhere, but the report is sensitive,
+  // so it takes the same three door-locks as /api/scan - rejectBearer first,
+  // then a human operator - repeated rather than shared, per 7.9. The feature
+  // switch and the fixed, input-free probe set are enforced inside 7.13.
+  app.post(
+    "/api/host/audit",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    hostAuditRoute,
   );
 
   // Machine-to-machine: authenticated by HMAC, so it needs the raw body.
