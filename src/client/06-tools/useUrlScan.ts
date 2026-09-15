@@ -26,7 +26,11 @@ export interface UrlFetchResult {
   url: string;
 }
 
-export function useUrlScan(onError: (message: string) => void) {
+export function useUrlScan(
+  onError: (message: string) => void,
+  /** See useAuditRunner: a function, because a challenge token is single use. */
+  getCaptchaToken?: () => Promise<string | null>,
+) {
   const [urlInput, setUrlInput] = useState("");
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
   const [urlFetchResult, setUrlFetchResult] = useState<UrlFetchResult | null>(null);
@@ -43,7 +47,7 @@ export function useUrlScan(onError: (message: string) => void) {
     onError("");
 
     try {
-      const result = await fetchUrlContent(urlInput.trim());
+      const result = await fetchUrlContent(urlInput.trim(), await getCaptchaToken?.());
       setUrlFetchResult(result);
       setShowSourcePrompt(true);
     } catch (err: any) {

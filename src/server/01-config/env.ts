@@ -307,3 +307,19 @@ export const CLI_EXECUTION_ENABLED =
  *  traffic aimed at other people's computers.
  */
 export const SCANNING_ENABLED = process.env.SCANNING_ENABLED === "true";
+
+/**
+ * Host self-audit (7.13, 3.15-3.19).
+ *
+ *  READS THIS MACHINE, THE ONE RUNNING SENTINEL. Separate from SCANNING_ENABLED
+ *  because the consequence is different again: this sends no packets to anyone
+ *  and touches no other host, it runs fixed read-only probes against the local
+ *  box (its sshd config, listening ports, file modes, installed packages). It
+ *  is still off by default and operator-only, because the report it produces -
+ *  where the private keys are, which ports face the network - is a map an
+ *  attacker would value, and because it names Sentinel's own .env.
+ *
+ *  === true, not a truthiness check, for the same reason as the others: only
+ *  the exact word turns it on.
+ */
+export const HOST_AUDIT_ENABLED = process.env.HOST_AUDIT_ENABLED === "true";

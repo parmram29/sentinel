@@ -44,7 +44,14 @@ import { query } from "../02-data/pool.js";
  * an oversight. If this file is ever wrong, the DATABASE still refuses, so
  * widening the boundary takes a reviewed migration rather than one edit here.
  */
-export const SCOPES = ["audit:run", "audit:read", "scan:url"] as const;
+// events:ingest is a MACHINE scope, and that is the whole point of it being
+// here rather than behind requireOperator like execute and scan. A log
+// shipper is an automated agent by definition - a person does not hand-post
+// syslog - so a bearer token is the correct credential for it, unlike command
+// execution which must never be reachable by a token at all. It grants only
+// writing events in; reading and searching them is a separate concern with
+// its own scope when that route exists.
+export const SCOPES = ["audit:run", "audit:read", "scan:url", "events:ingest"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 const PREFIX = "snt_";

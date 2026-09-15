@@ -30,6 +30,12 @@ export interface RuntimeConfig {
   maxPayload: number;
   demoAvailable: boolean | null;
   isOperator: boolean;
+  /**
+   * Null when no challenge is configured, which is the default and the state
+   * of every offline install. The site key is public by design; it is served
+   * here rather than built into the bundle so one build runs anywhere (7.5).
+   */
+  captcha: { provider: "turnstile"; siteKey: string } | null;
   /** Cost fields below are served only to operators. */
   model?: string;
   rate?: ModelRate;

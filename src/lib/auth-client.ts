@@ -69,15 +69,25 @@ export async function currentIdentity(): Promise<AuthIdentity | null> {
   }
 }
 
-/** Sign in. Throws with a message worth showing on failure. */
+/**
+ * Sign in. Throws with a message worth showing on failure.
+ *
+ * The challenge token travels as a header rather than in the body (3.16), so
+ * the credentials this posts are exactly the credentials and nothing else.
+ * Absent when the server has no CAPTCHA configured, which is the default.
+ */
 export async function signIn(
   email: string,
   password: string,
+  captchaToken?: string | null,
 ): Promise<AuthIdentity> {
   const res = await fetch("/api/auth/login", {
     method: "POST",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(captchaToken ? { "X-Captcha-Token": captchaToken } : {}),
+    },
     body: JSON.stringify({ email, password }),
   });
 
