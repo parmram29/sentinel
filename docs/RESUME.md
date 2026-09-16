@@ -11,9 +11,9 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 3 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -25,16 +25,6 @@ Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
 number real. Until then it is a placeholder that only measurement
 can raise.
-
-### host-evidence
-
-`src/lib/risk.ts:236`
-
-Needs machines with known-correct answers. Two or three containers
-with deliberately broken sshd configs and file modes would do it, and
-unlike the scanner corpus it is cheap: the expected answer is written
-into the image. Worth doing when phase 10's fixtures are built, since
-it is the same shape of work.
 
 ### corroboration-measured
 
@@ -117,6 +107,16 @@ Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
 doing without the other.
 
 ## KNOWN
+
+### host-evidence
+
+`src/lib/risk.ts:236`
+
+The corpus is synthetic (CIS-anchored HostFacts, not live machines) and
+small, so the lower bound is conservative. Grow it, or add real
+captured HostFacts from an audited machine, and re-run `npm run
+evaluate` to raise it. Do not hand-edit the counts - a test pins them
+to the corpus.
 
 ### model-evidence
 

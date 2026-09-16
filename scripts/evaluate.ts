@@ -40,8 +40,10 @@
  *    should not be worse, and CI enforces that.
  */
 import { loadCorpus, type Case } from "../src/eval/corpus.js";
+import { runHostCorpus } from "../src/eval/host-corpus.js";
 import { judge, pct, summarise, type Judgement } from "../src/eval/metrics.js";
 import { formatInterval, wilson } from "../src/lib/statistics.js";
+import { DETECTOR_EVIDENCE } from "../src/lib/risk.js";
 import { extractFeatures, FEATURE_NAMES, toVector } from "../src/lib/features.js";
 import { scanForSecrets } from "../src/server/03-detect/secret.js";
 import { classifyAuditError, type AuditErrorKind } from "../src/server/06-ai/errors.js";
@@ -487,6 +489,43 @@ async function main() {
       `  Note: this run included the model, so it is ONE SAMPLE. The same\n` +
         `  corpus scored again will not give exactly this number.\n`,
     );
+
+  await reportHostPosture();
+}
+
+/**
+ * The host detector (3.17) has its own corpus, because its input is a machine's
+ * configuration rather than a source file. Deterministic and free, like the
+ * secret scanner, so it always runs. Prints the measured precision, the Wilson
+ * interval, and whether DETECTOR_EVIDENCE.host is still in step with it.
+ */
+async function reportHostPosture() {
+  const r = await runHostCorpus();
+  const ci = wilson(r.truePositives, r.truePositives + r.falsePositives);
+
+  console.log(`\n  Host posture (3.17), against the CIS-anchored corpus`);
+  console.log(`  ${"-".repeat(52)}`);
+  console.log(`  cases            ${r.cases}`);
+  console.log(`  true positives   ${r.truePositives}`);
+  console.log(`  false positives  ${r.falsePositives}`);
+  console.log(`  false negatives  ${r.falseNegatives}`);
+  console.log();
+  console.log(`  precision  ${bar(r.precision)}  ${pct(r.precision)}   ${formatInterval(ci)}`);
+  console.log(`  recall     ${bar(r.recall)}  ${pct(r.recall)}`);
+  console.log();
+
+  const pinned = DETECTOR_EVIDENCE.host;
+  const inStep = pinned.correct === r.evidence.correct && pinned.reported === r.evidence.reported;
+  if (inStep) {
+    console.log(`  DETECTOR_EVIDENCE.host is in step: {correct:${r.evidence.correct}, reported:${r.evidence.reported}}.`);
+  } else {
+    console.log(
+      `  DETECTOR_EVIDENCE.host is STALE. Measured {correct:${r.evidence.correct}, ` +
+        `reported:${r.evidence.reported}}, file has {correct:${pinned.correct}, ` +
+        `reported:${pinned.reported}}. Update src/lib/risk.ts and re-run.`,
+    );
+  }
+  console.log(`  ${"-".repeat(52)}\n`);
 }
 
 main().catch((err) => {

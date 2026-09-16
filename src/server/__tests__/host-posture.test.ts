@@ -256,7 +256,6 @@ describe("3.17 file permissions", () => {
   it("says nothing about a correctly locked file", () => {
     const facts = cleanFacts();
     facts.fileModes = [
-      { path: "/etc/shadow", mode: "0640", groupOrOtherReadable: false, ownedByThisUser: false },
       {
         path: "/home/kali/.ssh/id_ed25519",
         mode: "0600",
@@ -265,6 +264,24 @@ describe("3.17 file permissions", () => {
       },
     ];
     expect(assessHost(facts).findings).toHaveLength(0);
+  });
+
+  it("leaves the standard 0640 /etc/shadow alone but flags a wider mode", () => {
+    // 0640 root:shadow IS group-readable (so groupOrOtherReadable is true), and
+    // it is the Debian/Ubuntu default and CIS-accepted - the shadow group
+    // reading it is by design. The host corpus caught the old rule flagging it;
+    // posture now flags only world access or group write. 0644 still fires.
+    const good = cleanFacts();
+    good.fileModes = [
+      { path: "/etc/shadow", mode: "0640", groupOrOtherReadable: true, ownedByThisUser: false },
+    ];
+    expect(assessHost(good).findings).toHaveLength(0);
+
+    const bad = cleanFacts();
+    bad.fileModes = [
+      { path: "/etc/shadow", mode: "0644", groupOrOtherReadable: true, ownedByThisUser: false },
+    ];
+    expect(assessHost(bad).findings[0].severity).toBe("Critical");
   });
 });
 
