@@ -140,24 +140,26 @@ describe("L.6 the multiplier is a bounded nudge", () => {
 });
 
 describe("L.6 byRiskCorroborated lifts an agreed finding, byRisk does not", () => {
-  // Two identical-severity findings from different detectors that agree on a
-  // port, plus a lone one. Corroboration should reorder; plain byRisk cannot,
-  // because it never sees the agreement.
+  // A host finding and a scanner finding that agree on port 22 (different-input
+  // corroboration), plus a lone finding OF EACH detector on other ports. The
+  // comparison is WITHIN a detector, so reliability differences between host
+  // and scanner do not confound it: corroboration is the only variable.
   const agreedHost = f({ detector: "host", severity: "MEDIUM", confidence: "certain", affectedCode: "tcp 0.0.0.0:22" });
   const agreedScan = f({ detector: "scanner", severity: "MEDIUM", confidence: "certain", affectedCode: "10.0.0.5:22" });
-  const alone = f({ detector: "host", severity: "MEDIUM", confidence: "certain", affectedCode: "tcp 0.0.0.0:9999" });
+  const aloneHost = f({ detector: "host", severity: "MEDIUM", confidence: "certain", affectedCode: "tcp 0.0.0.0:9999" });
+  const aloneScan = f({ detector: "scanner", severity: "MEDIUM", confidence: "certain", affectedCode: "10.0.0.5:8888" });
 
-  it("byRisk leaves the corroborated pair unmoved by agreement", () => {
-    // Same detector+confidence+severity, so host findings tie and keep input
-    // order; the point is only that agreement plays no part here.
-    const ranked = byRisk([alone, agreedHost, agreedScan]);
-    expect(ranked).toHaveLength(3);
+  it("byRisk leaves the findings unmoved by agreement", () => {
+    // Plain byRisk never sees the agreement, so nothing is lifted by it.
+    const ranked = byRisk([aloneHost, agreedHost, aloneScan, agreedScan]);
+    expect(ranked).toHaveLength(4);
   });
 
-  it("byRiskCorroborated ranks a corroborated finding above an uncorroborated peer", () => {
-    const ranked = byRiskCorroborated([alone, agreedHost, agreedScan]);
-    // the two that agree on port 22 outrank the lone host finding
-    expect(ranked.indexOf(agreedHost)).toBeLessThan(ranked.indexOf(alone));
-    expect(ranked.indexOf(agreedScan)).toBeLessThan(ranked.indexOf(alone));
+  it("ranks a corroborated finding above its uncorroborated same-detector peer", () => {
+    const ranked = byRiskCorroborated([aloneHost, agreedHost, aloneScan, agreedScan]);
+    // host vs host, and scanner vs scanner: same reliability within each pair,
+    // so the corroborated one wins purely on the agreement multiplier.
+    expect(ranked.indexOf(agreedHost)).toBeLessThan(ranked.indexOf(aloneHost));
+    expect(ranked.indexOf(agreedScan)).toBeLessThan(ranked.indexOf(aloneScan));
   });
 });
