@@ -84,6 +84,7 @@ import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
 import { startAuditWorker } from "../06-ai/worker.js";
 import { eventsRoute } from "../07-routes/events.js";
 import { eventsIngestRoute } from "../07-routes/events.ingest.js";
+import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
 
 export async function createApp() {
@@ -238,6 +239,16 @@ export async function createApp() {
     rateLimit(auditMax, auditWindow),
     requireScopeOrSession("events:ingest"),
     eventsIngestRoute,
+  );
+
+  // Detections (7.14): the alerts correlated from those events. A READ over the
+  // same events, so a read scope suffices - unlike the write above. Summarises
+  // who attacked whom, so it is operator/token, never anonymous.
+  app.get(
+    "/api/detections",
+    rateLimit(auditMax, auditWindow),
+    requireScopeOrSession("audit:read"),
+    detectionsRoute,
   );
 
   // History. Read-only and scoped: past findings are the product, not a demo.
