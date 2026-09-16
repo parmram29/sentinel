@@ -152,12 +152,21 @@ export function needsThinkingDisabled(model: string): boolean {
  * Models that refuse a forced tool call NO MATTER WHAT, so the first attempt
  * is wasted and is skipped.
  *
- *  Empty today, and kept rather than deleted because the escape hatch is the
- *  point: a model may yet reject tool_choice for a reason that switching
- *  reasoning off does not fix. `npm run probe` distinguishes the two cases -
- *  if no forced shape passes, the model goes here.
+ *  The escape hatch is the point: a model may reject tool_choice for a reason
+ *  that switching reasoning off does not fix. `npm run probe` distinguishes the
+ *  two cases - if no forced shape passes, the model goes here.
+ *
+ *  qwen2.5-coder:* is served locally by Ollama, whose OpenAI-compatible layer
+ *  ACCEPTS tool_choice but does not HONOUR it: the small coder models answer in
+ *  prose and never emit the tool call. `npm run probe` against qwen2.5-coder:1.5b
+ *  measured this directly - all three tool-call shapes came back "accepted, but
+ *  answered in prose", and only JSON mode passed - so forcing a tool call only
+ *  wastes the first request before the fallback runs. The pattern matches the
+ *  Ollama tag family (qwen2.5-coder:1.5b, :3b, :7b, :14b) and deliberately NOT
+ *  the cloud qwen-* models (qwen-flash, qwen-plus, qwen-max), which DO honour a
+ *  forced call - the colon in the tag is what separates the two namespaces.
  */
-const NO_FORCED_TOOL_CALL: RegExp[] = [];
+const NO_FORCED_TOOL_CALL: RegExp[] = [/^qwen2\.5-coder/];
 
 export function supportsForcedToolCall(model: string): boolean {
   return !NO_FORCED_TOOL_CALL.some((p) => p.test(model));
