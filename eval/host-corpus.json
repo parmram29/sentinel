@@ -1,0 +1,169 @@
+{
+  "$comment": [
+    "GROUND TRUTH for the host detector (3.17). Every host reliability number",
+    "Sentinel reports is measured against this file.",
+    "",
+    "The answer key is not this file's opinion. Each expected finding cites an",
+    "external rule in its 'cis' field - a CIS Benchmark for Debian/Ubuntu Linux",
+    "number where one exists, or an established external reference (OpenSSH's",
+    "own StrictModes, ssh-audit's guidance, CWE) where CIS has none. A case with",
+    "an empty 'expected' array is CLEAN: it violates no rule, so any finding on",
+    "it is a false positive by definition.",
+    "",
+    "The clean cases are the more valuable half. Flagging PermitRootLogin is",
+    "easy; staying quiet about a per-user Match block, a loopback-only service,",
+    "SSH answering on port 22, and safe file modes is what separates a detector",
+    "from a tripwire.",
+    "",
+    "'sockets' is raw `ss -tulpn` text, parsed by the real parseSockets, so the",
+    "score covers socket parsing and posture judgement together. 'match' is a",
+    "substring that must appear in the finding's affectedCode."
+  ],
+  "cases": [
+    {
+      "name": "ssh-root-login",
+      "title": "sshd permits root login with a password",
+      "sshdConfig": "Port 22\nPermitRootLogin yes\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\n",
+      "expected": [
+        { "cwe": "CWE-250", "match": "PermitRootLogin", "cis": "CIS 5.2.7", "note": "root login enabled" }
+      ]
+    },
+    {
+      "name": "ssh-empty-passwords",
+      "title": "sshd accepts accounts with an empty password",
+      "sshdConfig": "PermitRootLogin no\nPermitEmptyPasswords yes\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\n",
+      "expected": [
+        { "cwe": "CWE-258", "match": "PermitEmptyPasswords", "cis": "CIS 5.2.11", "note": "empty passwords permitted" }
+      ]
+    },
+    {
+      "name": "ssh-password-auth",
+      "title": "sshd accepts password authentication",
+      "sshdConfig": "PermitRootLogin no\nPasswordAuthentication yes\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\n",
+      "expected": [
+        { "cwe": "CWE-1391", "match": "PasswordAuthentication", "cis": "ssh-audit: prefer key-based auth", "note": "password auth enabled (medium)" }
+      ]
+    },
+    {
+      "name": "exposed-postgres",
+      "title": "PostgreSQL bound to the network",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 244 0.0.0.0:5432 0.0.0.0:* users:((\"postgres\",pid=901,fd=7))\n",
+      "expected": [
+        { "cwe": "CWE-668", "match": ":5432", "cis": "CIS 3.5 (host firewall / least exposure)", "note": "database reachable from the network" }
+      ]
+    },
+    {
+      "name": "exposed-redis-and-app",
+      "title": "Redis and an app server both bound externally",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 511 0.0.0.0:6379 0.0.0.0:* users:((\"redis-server\",pid=440,fd=6))\ntcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"node\",pid=1201,fd=18))\n",
+      "expected": [
+        { "cwe": "CWE-668", "match": ":6379", "cis": "CIS 3.5 (host firewall / least exposure)", "note": "redis reachable from the network" },
+        { "cwe": "CWE-668", "match": ":8080", "cis": "CIS 3.5 (host firewall / least exposure)", "note": "app server reachable from the network" }
+      ]
+    },
+    {
+      "name": "world-readable-shadow",
+      "title": "/etc/shadow readable by non-root accounts",
+      "fileModes": [{ "path": "/etc/shadow", "mode": "0644" }],
+      "expected": [
+        { "cwe": "CWE-732", "match": "/etc/shadow", "cis": "CIS 6.1.6", "note": "shadow readable, hashes exposed" }
+      ]
+    },
+    {
+      "name": "world-readable-env",
+      "title": "Application .env readable by other accounts",
+      "fileModes": [{ "path": "/opt/app/.env", "mode": "0644" }],
+      "expected": [
+        { "cwe": "CWE-732", "match": ".env", "cis": "CWE-732 (least privilege on secrets)", "note": "env with secrets readable" }
+      ]
+    },
+    {
+      "name": "open-ssh-key",
+      "title": "SSH private key with loose permissions",
+      "fileModes": [{ "path": "/home/deploy/.ssh/id_rsa", "mode": "0644" }],
+      "expected": [
+        { "cwe": "CWE-732", "match": "id_rsa", "cis": "OpenSSH StrictModes", "note": "private key readable by others" }
+      ]
+    },
+    {
+      "name": "extra-uid0-account",
+      "title": "A second account with uid 0",
+      "passwd": "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\ntoor:x:0:0:backup root:/root:/bin/bash\ndeploy:x:1000:1000::/home/deploy:/bin/bash\n",
+      "expected": [
+        { "cwe": "CWE-250", "match": "toor", "cis": "CIS 6.2.9 (root is the only UID 0)", "note": "second uid-0 account" }
+      ]
+    },
+    {
+      "name": "firewall-off-with-exposure",
+      "title": "Firewall inactive with an externally bound service",
+      "firewall": "Status: inactive",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"node\",pid=1201,fd=18))\n",
+      "expected": [
+        { "cwe": "CWE-668", "match": ":8080", "cis": "CIS 3.5 (host firewall / least exposure)", "note": "app server reachable from the network" },
+        { "cwe": "CWE-668", "match": "ufw status: inactive", "cis": "CIS 3.5.1 (ensure ufw is enabled)", "note": "no firewall in front of an open port" }
+      ]
+    },
+    {
+      "name": "realistic-bad-host",
+      "title": "Several real misconfigurations at once",
+      "sshdConfig": "PermitRootLogin yes\nPasswordAuthentication yes\n",
+      "passwd": "root:x:0:0:root:/root:/bin/bash\nbackdoor:x:0:0::/root:/bin/bash\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\ntcp LISTEN 0 244 0.0.0.0:5432 0.0.0.0:* users:((\"postgres\",pid=901,fd=7))\n",
+      "fileModes": [{ "path": "/opt/app/.env", "mode": "0644" }],
+      "expected": [
+        { "cwe": "CWE-250", "match": "PermitRootLogin", "cis": "CIS 5.2.7", "note": "root login enabled" },
+        { "cwe": "CWE-1391", "match": "PasswordAuthentication", "cis": "ssh-audit: prefer key-based auth", "note": "password auth enabled" },
+        { "cwe": "CWE-250", "match": "backdoor", "cis": "CIS 6.2.9 (root is the only UID 0)", "note": "second uid-0 account" },
+        { "cwe": "CWE-668", "match": ":5432", "cis": "CIS 3.5 (host firewall / least exposure)", "note": "database reachable from the network" },
+        { "cwe": "CWE-732", "match": ".env", "cis": "CWE-732 (least privilege on secrets)", "note": "env with secrets readable" }
+      ]
+    },
+    {
+      "name": "clean-ssh-good-config",
+      "title": "Hardened sshd, SSH answering on 22",
+      "sshdConfig": "PermitRootLogin prohibit-password\nPermitEmptyPasswords no\nPasswordAuthentication no\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\n",
+      "expected": []
+    },
+    {
+      "name": "clean-ssh-match-block",
+      "title": "PermitRootLogin yes only inside a per-user Match block",
+      "sshdConfig": "# global defaults are safe\nMatch User deploy\n    PermitRootLogin yes\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\n",
+      "expected": []
+    },
+    {
+      "name": "clean-loopback-services",
+      "title": "Database and cache bound to loopback only",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 244 127.0.0.1:5432 0.0.0.0:* users:((\"postgres\",pid=901,fd=7))\ntcp LISTEN 0 511 [::1]:6379 [::]:* users:((\"redis-server\",pid=440,fd=6))\n",
+      "expected": []
+    },
+    {
+      "name": "clean-firewall-off-no-exposure",
+      "title": "Firewall inactive but nothing bound externally",
+      "firewall": "Status: inactive",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 127.0.0.1:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\ntcp LISTEN 0 244 127.0.0.1:5432 0.0.0.0:* users:((\"postgres\",pid=901,fd=7))\n",
+      "expected": []
+    },
+    {
+      "name": "clean-safe-file-modes",
+      "title": "Sensitive files with correct permissions",
+      "fileModes": [
+        { "path": "/opt/app/.env", "mode": "0600" },
+        { "path": "/etc/shadow", "mode": "0640" },
+        { "path": "/home/deploy/.ssh/id_rsa", "mode": "0600" }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-commented-directive",
+      "title": "A dangerous directive that is only a comment",
+      "sshdConfig": "# PermitRootLogin yes   <- left as a note, not active\nPermitRootLogin no\n",
+      "sockets": "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=712,fd=3))\n",
+      "expected": []
+    }
+  ]
+}
