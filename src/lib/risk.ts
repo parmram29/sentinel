@@ -214,32 +214,32 @@ export const DETECTOR_EVIDENCE: Record<
   //     number real. Until then it is a placeholder that only measurement
   //     can raise.
   scanner: { correct: 1, reported: 1 },
-  // THE HOST DETECTOR (3.17), AND WHY IT IS NOT RATED HIGHEST OF ALL.
+  // THE HOST DETECTOR (3.17), NOW MEASURED.
   //
-  //   Its observations are the most mechanical in the product. A file mode is
-  //   a number from stat. A listening socket is a row in the kernel's table.
-  //   "PermitRootLogin yes" is a line in a file. None of it is judged, and
-  //   none of it can be wrong in the way a model can be wrong.
+  //   Its observations are the most mechanical in the product - a file mode, a
+  //   row in the kernel's listen table, a line in sshd_config - but "mechanical"
+  //   is not "reliable" until it is measured, and the placeholder here (1 of 1,
+  //   lower bound 0.207) said exactly that. It is measured now.
   //
-  //   It still claims one confirmed case, because reliability here means one
-  //   thing throughout this file: agreement with a labelled corpus. There is
-  //   no corpus of machines with known-correct posture answers, so there is
-  //   no measurement, and a detector that has not been measured does not get
-  //   to outrank one that has just because its inputs feel solid. That is the
-  //   same discipline the scanner entry above states, and the same reason the
-  //   model's placeholder started below a coin flip.
+  //   MEASURED: 17 of 17 on the 16-case host corpus (eval/host-corpus.json),
+  //   Wilson lower bound 0.816. The corpus answer key is anchored to the CIS
+  //   Benchmark for Linux, not to this project's opinion, and half its cases
+  //   are CLEAN (a per-user Match block, loopback-only services, SSH on 22, the
+  //   standard 0640 /etc/shadow) so the number reflects staying quiet as much
+  //   as flagging. It is a synthetic corpus, so the bound is honest-but-modest
+  //   and rises when the corpus grows or real captured hosts are added.
   //
-  //   What DOES separate a host finding from a scanner finding is severity
-  //   and reachability, both of which 3.17 sets deliberately - a directive
-  //   nothing is listening on is graded a step lower, and says so.
+  //   THE CORPUS ALREADY PAID FOR ITSELF: it caught a false positive on the
+  //   CIS-compliant 0640 /etc/shadow mode, which 3.17 was fixed to stop
+  //   flagging. That is the eval loop working - measure, find the flaw, fix it.
   //
-  //   RESUME(host-evidence) BLOCKED
-  //     Needs machines with known-correct answers. Two or three containers
-  //     with deliberately broken sshd configs and file modes would do it, and
-  //     unlike the scanner corpus it is cheap: the expected answer is written
-  //     into the image. Worth doing when phase 10's fixtures are built, since
-  //     it is the same shape of work.
-  host: { correct: 1, reported: 1 },
+  //   RESUME(host-evidence) KNOWN
+  //     The corpus is synthetic (CIS-anchored HostFacts, not live machines) and
+  //     small, so the lower bound is conservative. Grow it, or add real
+  //     captured HostFacts from an audited machine, and re-run `npm run
+  //     evaluate` to raise it. Do not hand-edit the counts - a test pins them
+  //     to the corpus.
+  host: { correct: 17, reported: 17 },
   //
   //
   //  RESUME(model-evidence) KNOWN

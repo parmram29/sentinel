@@ -272,11 +272,22 @@ function permissionFindings(modes: FileMode[]): Finding[] {
     const isShadow = file.path === "/etc/shadow";
 
     if (isShadow) {
+      // 0640 root:shadow IS THE DEBIAN/UBUNTU DEFAULT, AND CIS ACCEPTS IT.
+      //   The measurement corpus (eval/host-corpus.json) caught this over-flag:
+      //   the old rule fired on any group-or-other-readable bit, which condemns
+      //   the standard, CIS-6.1.6-compliant mode as Critical. The `shadow` group
+      //   reading it is by design - passwd/pam tooling uses it, and the group
+      //   has no members on a default system. What is a real exposure is WORLD
+      //   access (any of the last three bits) or GROUP WRITE. So flag on
+      //   `& 0o027`, not on group read. 0640 passes; 0644, 0660, 0604 do not.
+      const perm = parseInt(file.mode, 8);
+      if ((perm & 0o027) === 0) continue;
+
       out.push({
         finding:
-          `/etc/shadow is mode ${file.mode}, so accounts other than root can` +
-          ` read it. It holds every password hash on this machine, and a hash` +
-          ` that can be read can be attacked offline at whatever speed the` +
+          `/etc/shadow is mode ${file.mode}, which grants access beyond root and` +
+          ` the shadow group. It holds every password hash on this machine, and a` +
+          ` hash that can be read can be attacked offline at whatever speed the` +
           ` attacker's hardware allows.`,
         domain: "File Permissions",
         severity: "Critical",
