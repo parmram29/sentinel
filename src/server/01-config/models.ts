@@ -209,6 +209,7 @@ export const PRICING: Record<string, ModelRate> = {
   // The provider is still the OpenAI-compatible client (a qwen-prefixed name,
   // 1.1), pointed at a local base URL. Add the exact `ollama list` name here.
   // -------------------------------------------------------------------
+  "qwen2.5-coder:1.5b": { input: 0, output: 0 },
   "qwen2.5-coder:7b": { input: 0, output: 0 },
   "qwen2.5-coder:3b": { input: 0, output: 0 },
   "qwen2.5-coder:14b": { input: 0, output: 0 },
