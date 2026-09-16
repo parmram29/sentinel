@@ -11,7 +11,7 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 2 | An accepted limitation, left visible rather than hidden. |
 
@@ -19,7 +19,7 @@ decided about.
 
 ### scanner-evidence
 
-`src/lib/risk.ts:210`
+`src/lib/risk.ts:211`
 
 Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
@@ -28,13 +28,25 @@ can raise.
 
 ### host-evidence
 
-`src/lib/risk.ts:235`
+`src/lib/risk.ts:236`
 
 Needs machines with known-correct answers. Two or three containers
 with deliberately broken sshd configs and file modes would do it, and
 unlike the scanner corpus it is cheap: the expected answer is written
 into the image. Worth doing when phase 10's fixtures are built, since
 it is the same shape of work.
+
+### corroboration-measured
+
+`src/lib/risk.ts:538`
+
+Nothing in the pipeline calls this yet, and it should not until the corpus
+answers the question docs/CORROBORATION.md sec 6 step 2 poses: are
+corroborated findings actually more often real than uncorroborated ones
+from the same detector? If they are not, the multipliers in exposureOf
+belong at 1.0 and this stays a measured dead end rather than a shipped
+feature. The mechanism and its tests exist so that measurement is a
+one-evening job on `npm run evaluate`, not a build-from-scratch.
 
 ### scan-fixtures
 
@@ -108,7 +120,7 @@ doing without the other.
 
 ### model-evidence
 
-`src/lib/risk.ts:244`
+`src/lib/risk.ts:245`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with

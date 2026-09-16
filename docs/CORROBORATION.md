@@ -1,9 +1,12 @@
 # Phase 11: corroboration, and what Shannon says about it
 
-Status: **design, not built.** Written after reading Keygraph's Shannon, an
-open-source autonomous pentester solving the same problem from the opposite
-direction. Nothing here is committed to yet; the point is to have the
-argument before writing the code, because the maths has a trap in it.
+Status: **Step 1 built (the mechanism), not yet wired into the ranking.**
+Written after reading Keygraph's Shannon, an open-source autonomous pentester
+solving the same problem from the opposite direction. The argument came before
+the code, because the maths has a trap in it. `src/lib/corroborate.ts` now
+finds the agreements and `exposureOf` (L.5) carries the bounded multiplier; the
+default ranking still calls plain `byRisk`, and stays that way until Step 2
+measures a lift. See `RESUME(corroboration-measured)` and section 6 below.
 
 ---
 
@@ -146,7 +149,14 @@ defensible in a way "we multiplied the probabilities" is not.
 
 ## 6. What to build, and in which order
 
-### Step one: corroboration as a capped exposure multiplier
+### Step one: corroboration as a capped exposure multiplier - BUILT
+
+Implemented in `src/lib/corroborate.ts` (matching and tiering) and
+`exposureOf()` in `src/lib/risk.ts` (the multiplier), with `byRiskCorroborated`
+as the opt-in ranker. Matching is conservative on purpose - a shared port, a
+shared name@version, or overlapping SPECIFIC source lines, and never two
+findings from the same detector. The tier is "spans the on-machine/off-machine
+boundary": host + scanner is different-input, everything else same-input.
 
 Do **not** modify `P(real | detector)` at first. Instead treat agreement the
 way `exposureOf()` already treats the KEV catalogue: a bounded multiplier on
