@@ -166,8 +166,11 @@
     // protobufjs resolves imports relative to this fetch path.
     root.resolvePath = (origin, target) => `../data/flipper-proto/${target.split("/").pop()}`;
     await root.load("../data/flipper-proto/flipper.proto", { keepCase: true });
-    PBMain = root.lookupType("PB_Main");
-    log("loaded flipper.proto - PB_Main resolved");
+    // flipper.proto is `package PB; message Main { ... }`, so the fully
+    // qualified name is PB.Main - not PB_Main, which is the C symbol nanopb
+    // generates, a different thing.
+    PBMain = root.lookupType("PB.Main");
+    log("loaded flipper.proto - PB.Main resolved");
   }
 
   // -----------------------------------------------------------------------
@@ -201,17 +204,29 @@
       log(`USB chooser denied or dismissed: ${e.message}. Not reconnecting.`);
       return;
     }
-    await port.open({ baudRate: 115200 });
-    writer = port.writable.getWriter();
-    reader = port.readable.getReader();
-    log("USB port opened at 115200 8N1");
 
-    // Flipper boots its serial into CLI; "start_rpc_session\r" hands the line to
-    // the protobuf RPC. Sent as a profile step, not free text from the user.
-    await writer.write(new TextEncoder().encode("start_rpc_session\r"));
-    log("sent start_rpc_session");
+    // From here on, any failure must log AND leave no half-open port behind, or
+    // the next click hits "port is already open" instead of the real cause.
+    try {
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      reader = port.readable.getReader();
+      log("USB port opened at 115200 8N1");
 
-    if (!PBMain) await loadProto();
+      // Flipper boots its serial into CLI; "start_rpc_session\r" hands the line
+      // to the protobuf RPC. Sent as a profile step, not free text.
+      await writer.write(new TextEncoder().encode("start_rpc_session\r"));
+      log("sent start_rpc_session");
+
+      if (!PBMain) await loadProto();
+    } catch (e) {
+      log(`connect failed: ${e.message}`);
+      try { reader?.releaseLock(); } catch {}
+      try { writer?.releaseLock(); } catch {}
+      try { await port?.close(); } catch {}
+      port = writer = reader = null;
+      return;
+    }
 
     readLoop = (async () => {
       try {
