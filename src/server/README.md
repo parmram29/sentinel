@@ -31,6 +31,7 @@ answerable without reading the whole codebase.
 | Change what a log line becomes | `03-ingest/parsers/` - one file per source |
 | Add a source parser (sshd, nginx, ...) | `03-ingest/parsers/` **and** a row in `parsers/index.ts` |
 | Change how the syslog receiver binds | `03-ingest/syslog-server.ts` |
+| Add or tune a detection rule | `03-ingest/detect.ts` (the `RULES` array) |
 | Change what an event must have to store | `03-ingest/event.ts` (the validator) |
 | Change a security header or the CSP | `04-http/headers.ts` |
 | Let a new origin call the API | `04-http/cors.ts` |
@@ -93,6 +94,7 @@ below HTTP; the directory name says which.
 | `parsers/weblog.ts` | nginx / apache combined access format |
 | `parsers/index.ts` | Routes a line to its parser and merges into one event |
 | `syslog-server.ts` | The UDP + TCP listener. Off unless `SYSLOG_ENABLED=true` |
+| `detect.ts` | Correlation over stored events: brute force, scanning, root login. ATT&CK-mapped |
 
 ### 4 - http
 Express-aware middleware.
