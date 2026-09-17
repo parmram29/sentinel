@@ -13,7 +13,7 @@ decided about.
 |---|---|---|
 | **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 3 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 4 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -107,6 +107,16 @@ Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
 doing without the other.
 
 ## KNOWN
+
+### flipper-real-frame
+
+`src/flipper/__tests__/framing.test.ts:11`
+
+Task 2's exit is "parses a captured REAL frame from the device". That
+capture is a device-side step of the V0.5 spike; drop the bytes into a
+fixture here and assert the generated code decodes them once the .proto set
+is in data/flipper-proto/. Until then these synthetic frames exercise the
+framing itself, which is the part that has no device dependency.
 
 ### host-evidence
 
