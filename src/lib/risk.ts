@@ -541,8 +541,18 @@ export function byRisk<T extends Finding>(
  *   corroborated findings actually more often real than uncorroborated ones
  *   from the same detector? If they are not, the multipliers in exposureOf
  *   belong at 1.0 and this stays a measured dead end rather than a shipped
- *   feature. The mechanism and its tests exist so that measurement is a
- *   one-evening job on `npm run evaluate`, not a build-from-scratch.
+ *   feature.
+ *
+ *   The MEASURE now exists: src/eval/corroboration-lift.ts, printed by
+ *   `npm run evaluate`, buckets every finding by corroboration tier and states
+ *   the ship rule (a tier's multiplier is earned only when its corroborated
+ *   rate's Wilson lower bound clears the uncorroborated point rate). A
+ *   deterministic-only run shows ~0 corroborated findings - the detectors seldom
+ *   share a coordinate - so the number that decides this comes from a run WITH
+ *   the model (`npm run evaluate -- --model`), whose line-level findings overlap
+ *   the deterministic ones. Until that run reports a justified tier, byRisk
+ *   stays the default and the multiplier is a documented no-op, not a shipped
+ *   feature.
  */
 export function byRiskCorroborated<T extends Finding>(
   findings: T[],
