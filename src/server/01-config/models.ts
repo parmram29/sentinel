@@ -202,6 +202,18 @@ export const PRICING: Record<string, ModelRate> = {
   "deepseek-v4-pro": { input: 0.435, output: 0.87 },
   "deepseek-v4-flash": { input: 0.14, output: 0.28 },
 
+  // -------------------------------------------------------------------
+  // Local models served by Ollama / LM Studio / llama.cpp. Priced at ZERO
+  // because local inference costs no money - the electricity is real but it
+  // is not a per-token API charge, and the budget governor meters API spend.
+  // The provider is still the OpenAI-compatible client (a qwen-prefixed name,
+  // 1.1), pointed at a local base URL. Add the exact `ollama list` name here.
+  // -------------------------------------------------------------------
+  "qwen2.5-coder:1.5b": { input: 0, output: 0 },
+  "qwen2.5-coder:7b": { input: 0, output: 0 },
+  "qwen2.5-coder:3b": { input: 0, output: 0 },
+  "qwen2.5-coder:14b": { input: 0, output: 0 },
+
   // THE DATED SNAPSHOTS ARE PRICED AT DOUBLE, ON PURPOSE.
   //
   //   Model Studio moved these to peak/off-peak pricing on 2026-08-17, and

@@ -135,6 +135,29 @@ describeDb("6.3 hold, charge, release", () => {
     expect(Number(rows[1].amount_usd)).toBeCloseTo(0.11, 6);
   });
 
+  it("records a free local-model audit: a zero-dollar hold and charge", async () => {
+    // A model served locally by Ollama is priced at zero (1.3.3), so both its
+    // hold and its charge are 0. ck_spend_entry_amount was CHECK (amount_usd >
+    // 0), which rejected the zero hold and failed the whole audit AFTER the
+    // model had already returned a report. Migration 230 relaxed the floor to
+    // >= 0 so a free call is recorded like any other, keeping the hold/charge
+    // lifecycle uniform instead of branching on whether the model was free.
+    const hold = await holdSpend("service_monthly", 0);
+    expect(hold).not.toBeNull();
+    await expect(chargeSpend(hold!, 0)).resolves.toBeUndefined();
+
+    const rows = await query<{ movement: string; amount_usd: string }>(
+      "SELECT movement, amount_usd FROM spend_entry ORDER BY spend_entry_id",
+    );
+    expect(rows.map((r) => r.movement)).toEqual(["hold", "charge"]);
+    expect(Number(rows[0].amount_usd)).toBe(0);
+    expect(Number(rows[1].amount_usd)).toBe(0);
+
+    const w = await windowRow();
+    expect(w.held).toBeCloseTo(0, 6);
+    expect(w.charged).toBeCloseTo(0, 6);
+  });
+
   it("held money counts as consumed while the call is in flight", async () => {
     // Treating a hold as still available would let a second request be
     // approved against the same dollars - reopening the race in the report.
