@@ -1,0 +1,127 @@
+{
+  "_comment": [
+    "Labelled event corpus for the SIEM detection rules (server 3.26).",
+    "Each case is a stream of events, expressed as one or more bursts that the",
+    "loader (src/eval/detect-corpus.ts) expands into EventRows and feeds through",
+    "the REAL runDetections. Expected detections cite the MITRE ATT&CK technique",
+    "the rule claims, the same way the host corpus cites CIS: the answer key is an",
+    "external catalogue, not this file's opinion.",
+    "The clean cases (expected: []) are the valuable half. A rule that fires on a",
+    "brute-force burst but also fires on four failures, or merges two IPs, is a",
+    "tripwire, not a detector. Those below-threshold and cross-entity cases are",
+    "what separate the two.",
+    "A burst: count events for one srcIp/actor, starting at startSec past a fixed",
+    "base, spaced everySec apart. window is 5 minutes for every threshold rule."
+  ],
+  "cases": [
+    {
+      "name": "ssh-brute-force-classic",
+      "title": "Five failed root logins from one address in under a minute",
+      "bursts": [
+        { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 5, "startSec": 0, "everySec": 10 }
+      ],
+      "expected": [
+        { "rule": "ssh-brute-force", "entity": "203.0.113.7", "attack": "T1110", "note": "5 failures >= threshold of 5 inside the 5-minute window" }
+      ]
+    },
+    {
+      "name": "ssh-brute-force-window-edge",
+      "title": "Five failures spanning exactly five minutes still count",
+      "bursts": [
+        { "srcIp": "203.0.113.9", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 5, "startSec": 0, "everySec": 75 }
+      ],
+      "expected": [
+        { "rule": "ssh-brute-force", "entity": "203.0.113.9", "attack": "T1110", "note": "0..300s is a 300s span, equal to the window, not beyond it" }
+      ]
+    },
+    {
+      "name": "ssh-brute-force-two-attackers",
+      "title": "Two addresses each brute forcing raise two separate detections",
+      "bursts": [
+        { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 5, "startSec": 0, "everySec": 5 },
+        { "srcIp": "198.51.100.9", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 6, "startSec": 0, "everySec": 5 }
+      ],
+      "expected": [
+        { "rule": "ssh-brute-force", "entity": "203.0.113.7", "attack": "T1110", "note": "each address is grouped on its own" },
+        { "rule": "ssh-brute-force", "entity": "198.51.100.9", "attack": "T1110", "note": "grouping never merges two sources" }
+      ]
+    },
+    {
+      "name": "web-scan",
+      "title": "Twenty rejected requests from one address is scanning",
+      "bursts": [
+        { "srcIp": "198.51.100.23", "class": "network", "activity": "request", "outcome": "failure", "count": 20, "startSec": 0, "everySec": 8 }
+      ],
+      "expected": [
+        { "rule": "web-probe", "entity": "198.51.100.23", "attack": "T1595", "note": "20 failed requests >= threshold of 20 inside the window" }
+      ]
+    },
+    {
+      "name": "root-direct-login",
+      "title": "A single successful direct root login is its own alert",
+      "bursts": [
+        { "srcIp": "10.0.0.5", "class": "authentication", "activity": "login", "actor": "root", "outcome": "success", "count": 1, "startSec": 0, "everySec": 1 }
+      ],
+      "expected": [
+        { "rule": "root-direct-login", "entity": "root", "attack": "T1078.003", "note": "one event is enough for a single-shape rule" }
+      ]
+    },
+    {
+      "name": "clean-below-threshold",
+      "title": "Four failures from one address is not yet brute force",
+      "bursts": [
+        { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 4, "startSec": 0, "everySec": 10 }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-spread-beyond-window",
+      "title": "Five failures, one every two minutes, never five inside five",
+      "bursts": [
+        { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 5, "startSec": 0, "everySec": 120 }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-two-ips-under-threshold",
+      "title": "Two addresses each below the threshold must not be merged",
+      "bursts": [
+        { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 3, "startSec": 0, "everySec": 5 },
+        { "srcIp": "198.51.100.9", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 3, "startSec": 0, "everySec": 5 }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-web-scan-under-threshold",
+      "title": "Nineteen rejected requests is under the scanning threshold",
+      "bursts": [
+        { "srcIp": "198.51.100.23", "class": "network", "activity": "request", "outcome": "failure", "count": 19, "startSec": 0, "everySec": 8 }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-user-login-success",
+      "title": "A normal user logging in successfully is not a root login",
+      "bursts": [
+        { "srcIp": "10.0.0.5", "class": "authentication", "activity": "login", "actor": "alice", "outcome": "success", "count": 1, "startSec": 0, "everySec": 1 }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-root-login-failed",
+      "title": "A single failed root login is neither a brute force nor a success",
+      "bursts": [
+        { "srcIp": "10.0.0.5", "class": "authentication", "activity": "login", "actor": "root", "outcome": "failure", "count": 1, "startSec": 0, "everySec": 1 }
+      ],
+      "expected": []
+    },
+    {
+      "name": "clean-benign-web-traffic",
+      "title": "Successful web requests from one address are not a probe",
+      "bursts": [
+        { "srcIp": "198.51.100.23", "class": "network", "activity": "request", "outcome": "success", "count": 40, "startSec": 0, "everySec": 4 }
+      ],
+      "expected": []
+    }
+  ]
+}
