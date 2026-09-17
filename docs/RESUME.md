@@ -11,9 +11,9 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 4 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 5 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -25,28 +25,6 @@ Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
 number real. Until then it is a placeholder that only measurement
 can raise.
-
-### corroboration-measured
-
-`src/lib/risk.ts:538`
-
-Nothing in the pipeline calls this yet, and it should not until the corpus
-answers the question docs/CORROBORATION.md sec 6 step 2 poses: are
-corroborated findings actually more often real than uncorroborated ones
-from the same detector? If they are not, the multipliers in exposureOf
-belong at 1.0 and this stays a measured dead end rather than a shipped
-feature.
-
-The MEASURE now exists: src/eval/corroboration-lift.ts, printed by
-`npm run evaluate`, buckets every finding by corroboration tier and states
-the ship rule (a tier's multiplier is earned only when its corroborated
-rate's Wilson lower bound clears the uncorroborated point rate). A
-deterministic-only run shows ~0 corroborated findings - the detectors seldom
-share a coordinate - so the number that decides this comes from a run WITH
-the model (`npm run evaluate -- --model`), whose line-level findings overlap
-the deterministic ones. Until that run reports a justified tier, byRisk
-stays the default and the multiplier is a documented no-op, not a shipped
-feature.
 
 ### scan-fixtures
 
@@ -149,6 +127,17 @@ nudge them by hand - the value of the figure is that it was observed.
 
 Changing it moves the ranking, and this replacement moved it. See the
 crossover note in the file header and the test that pins it.
+
+### corroboration-corpus
+
+`src/lib/risk.ts:552`
+
+The only thing that could justify the multiplier is a purpose-built
+multi-detector corpus - a host with ports a scan also sees, a dependency
+in both a lockfile and the installed set, labelled real/not-real - where
+corroboration can actually occur. Build that and re-run the lift measure
+(src/eval/corroboration-lift.ts) before wiring byRiskCorroborated in.
+Until then the mechanism stays built, tested, and unused.
 
 ### secret-in-argv
 
