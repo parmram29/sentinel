@@ -1,0 +1,290 @@
+<!doctype html>
+<!--
+  =========================================================================
+   FLIPPER V0.5 SPIKE PAGE - browser talks to Flipper (dev only)
+  =========================================================================
+
+  WHAT THIS IS
+    The throwaway page for docs/flipper-v05-spike.md Tasks 3-5. It proves the
+    transport on real hardware: open the device from the browser, send
+    system.info over the length-prefixed protobuf RPC, and show the reply.
+    NO production route is touched. This file is served locally, run by hand,
+    and its verdict is written to docs/v05-verdict.md.
+
+  HOW TO RUN
+    1. Put the Flipper .proto files in ../data/flipper-proto/ (Task 1).
+    2. From the repo root:  python3 -m http.server 8000
+    3. Open  http://localhost:8000/scripts/flipper-spike.html
+       localhost is a SECURE CONTEXT, so Web Serial / Web Bluetooth work with
+       no TLS. Any other host needs https, and this page refuses to run on it.
+    4. Chrome or Edge only - Web Serial / Web Bluetooth are Chromium-only.
+
+  THE FRAMING IS A MIRROR, ON PURPOSE
+    The length-prefix framing below is a vanilla-JS mirror of the TESTED module
+    src/flipper/framing.ts, which is the source of truth (F.1, unit tested).
+    A standalone page cannot import a .ts module without a build step, and a
+    spike should run with nothing but a static server. When this graduates to
+    V1, the production path imports the tested module; this copy dies with the
+    spike. Keep the two in step until then.
+
+  GUARD RAILS (Task 5), visible in the log
+    - refuses to run outside a secure context;
+    - fails closed if the user denies the chooser - no silent reconnect;
+    - every command is a named PROFILE (system.info, storage.list), never a raw
+      CLI string typed by the user.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Flipper V0.5 Spike</title>
+<script src="https://cdn.jsdelivr.net/npm/protobufjs@7.4.0/dist/protobuf.min.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0b0d; color: #e6e6e6;
+         font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  header { padding: 16px 20px; border-bottom: 1px solid #26262b; }
+  h1 { margin: 0; font-size: 16px; letter-spacing: .06em; text-transform: uppercase; color: #f3c969; }
+  .sub { color: #8a8a92; font-size: 12px; margin-top: 4px; }
+  main { padding: 20px; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+  button { background: #17171b; color: #e6e6e6; border: 1px solid #33333a;
+           padding: 8px 14px; border-radius: 6px; cursor: pointer; font: inherit; }
+  button:hover:not(:disabled) { border-color: #f3c969; color: #f3c969; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .ok { background: #10331d; color: #6ee7a0; }
+  .no { background: #3a1414; color: #ff8b8b; }
+  pre { background: #101014; border: 1px solid #26262b; border-radius: 6px;
+        padding: 12px; overflow: auto; max-height: 340px; white-space: pre-wrap; }
+  #log { color: #b9b9c2; }
+  .k { color: #f3c969; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Flipper V0.5 Spike</h1>
+  <div class="sub">Browser to Flipper over Web Serial / Web Bluetooth. Dev only, no production route.</div>
+</header>
+<main>
+  <div class="row" id="capabilities"></div>
+  <div class="row">
+    <button id="btnUsb">Connect over USB (Web Serial)</button>
+    <button id="btnInfo" disabled>Send system.info</button>
+    <button id="btnList" disabled>Send storage.list /ext</button>
+    <button id="btnDisconnect" disabled>Disconnect</button>
+  </div>
+  <div><span class="k">Device info:</span></div>
+  <pre id="info">(not read yet)</pre>
+  <div><span class="k">Event log:</span></div>
+  <pre id="log"></pre>
+</main>
+
+<script type="module">
+  // -----------------------------------------------------------------------
+  //  Framing - mirror of src/flipper/framing.ts (F.1). Tested there.
+  // -----------------------------------------------------------------------
+  const MAX_FRAME_BYTES = 1024 * 1024;
+
+  function readVarint(buf) {
+    let value = 0, shift = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const byte = buf[i];
+      value |= (byte & 0x7f) << shift;
+      if ((byte & 0x80) === 0) return { value: value >>> 0, length: i + 1 };
+      shift += 7;
+      if (shift > 35) throw new Error("varint too long to be a frame length");
+    }
+    return null;
+  }
+  function encodeVarint(value) {
+    const out = []; let v = value;
+    do { let b = v & 0x7f; v = Math.floor(v / 128); if (v > 0) b |= 0x80; out.push(b); } while (v > 0);
+    return Uint8Array.from(out);
+  }
+  function frame(message) {
+    const p = encodeVarint(message.length);
+    const out = new Uint8Array(p.length + message.length);
+    out.set(p, 0); out.set(message, p.length); return out;
+  }
+  function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a,0); o.set(b,a.length); return o; }
+  class FrameReader {
+    constructor() { this.buffer = new Uint8Array(0); }
+    push(chunk) {
+      this.buffer = concat(this.buffer, chunk);
+      const frames = [];
+      for (;;) {
+        const h = readVarint(this.buffer);
+        if (!h) break;
+        if (h.value > MAX_FRAME_BYTES) throw new Error(`frame length ${h.value} exceeds MAX_FRAME_BYTES`);
+        const total = h.length + h.value;
+        if (this.buffer.length < total) break;
+        frames.push(this.buffer.slice(h.length, total));
+        this.buffer = this.buffer.slice(total);
+      }
+      return frames;
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  //  Page state and helpers
+  // -----------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+  const t0 = performance.now();
+  function log(msg) {
+    const ms = Math.round(performance.now() - t0);
+    $("log").textContent += `[+${ms}ms] ${msg}\n`;
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+
+  // GUARD RAIL 1: secure context or nothing.
+  if (!window.isSecureContext) {
+    document.body.innerHTML =
+      '<main><h1 style="color:#ff8b8b">Refused: not a secure context.</h1>' +
+      '<p>Serve this from http://localhost or https. Web Serial will not run otherwise.</p></main>';
+    throw new Error("insecure context");
+  }
+
+  // Capability pills (Task 3 feature-detect).
+  const caps = $("capabilities");
+  const hasSerial = "serial" in navigator;
+  const hasBle = "bluetooth" in navigator;
+  caps.innerHTML =
+    `<span class="pill ${hasSerial ? "ok" : "no"}">Web Serial ${hasSerial ? "available" : "missing"}</span>` +
+    `<span class="pill ${hasBle ? "ok" : "no"}">Web Bluetooth ${hasBle ? "available" : "missing"}</span>`;
+  log(`secure context ok. serial=${hasSerial} bluetooth=${hasBle}`);
+
+  // -----------------------------------------------------------------------
+  //  Protobuf - load the .proto set the operator placed in data/flipper-proto/
+  // -----------------------------------------------------------------------
+  let PBMain = null; // the PB_Main message type, once loaded
+  async function loadProto() {
+    // The exact command message names come from YOUR .proto version. flipper.proto
+    // defines PB_Main with a oneof of content messages; protobufjs reads the field
+    // names and numbers from the file, so we do not hard-code them.
+    const root = new protobuf.Root();
+    // protobufjs resolves imports relative to this fetch path.
+    root.resolvePath = (origin, target) => `../data/flipper-proto/${target.split("/").pop()}`;
+    await root.load("../data/flipper-proto/flipper.proto", { keepCase: true });
+    PBMain = root.lookupType("PB_Main");
+    log("loaded flipper.proto - PB_Main resolved");
+  }
+
+  // -----------------------------------------------------------------------
+  //  Web Serial transport
+  // -----------------------------------------------------------------------
+  let port = null, writer = null, reader = null, readLoop = null;
+  const framer = new FrameReader();
+  const inbox = []; // decoded PB_Main messages awaiting a consumer
+  let waiters = [];
+
+  function deliver(msg) {
+    inbox.push(msg);
+    const w = waiters.shift();
+    if (w) w(inbox.shift());
+  }
+  // Wait for the next message, or a stream of them until has_next is false.
+  function nextMessage(timeoutMs = 8000) {
+    if (inbox.length) return Promise.resolve(inbox.shift());
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout waiting for a reply")), timeoutMs);
+      waiters.push((m) => { clearTimeout(timer); resolve(m); });
+    });
+  }
+
+  async function connectUsb() {
+    if (!hasSerial) return log("Web Serial not available in this browser.");
+    try {
+      port = await navigator.serial.requestPort(); // GUARD RAIL 2: real chooser
+    } catch (e) {
+      // Denied or dismissed: fail closed, say why, do not retry silently.
+      log(`USB chooser denied or dismissed: ${e.message}. Not reconnecting.`);
+      return;
+    }
+    await port.open({ baudRate: 115200 });
+    writer = port.writable.getWriter();
+    reader = port.readable.getReader();
+    log("USB port opened at 115200 8N1");
+
+    // Flipper boots its serial into CLI; "start_rpc_session\r" hands the line to
+    // the protobuf RPC. Sent as a profile step, not free text from the user.
+    await writer.write(new TextEncoder().encode("start_rpc_session\r"));
+    log("sent start_rpc_session");
+
+    if (!PBMain) await loadProto();
+
+    readLoop = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          for (const f of framer.push(value)) {
+            try { deliver(PBMain.decode(f)); }
+            catch (e) { log(`decode error (${f.length} bytes): ${e.message}`); }
+          }
+        }
+      } catch (e) { log(`read loop ended: ${e.message}`); }
+    })();
+
+    $("btnInfo").disabled = false;
+    $("btnList").disabled = false;
+    $("btnDisconnect").disabled = false;
+    $("btnUsb").disabled = true;
+  }
+
+  async function send(profileName, payload) {
+    // GUARD RAIL 3: every command is a named profile object, never a raw string.
+    const errMsg = PBMain.verify(payload);
+    if (errMsg) { log(`profile "${profileName}" invalid: ${errMsg}`); return; }
+    const bytes = PBMain.encode(PBMain.create(payload)).finish();
+    await writer.write(frame(bytes));
+    log(`sent profile: ${profileName} (${bytes.length} bytes)`);
+  }
+
+  // system.info: the transport proof. Flipper answers with a stream of
+  // key/value responses, has_next=true until the last one.
+  async function systemInfo() {
+    const props = {};
+    const started = performance.now();
+    await send("system.info", { command_id: 1, system_device_info_request: {} });
+    for (;;) {
+      const m = await nextMessage();
+      const r = m.system_device_info_response;
+      if (r && r.key) props[r.key] = r.value;
+      if (!m.has_next) break;
+    }
+    $("info").textContent = JSON.stringify(props, null, 2);
+    log(`system.info complete: ${Object.keys(props).length} properties in ${Math.round(performance.now() - started)}ms`);
+  }
+
+  // storage.list /ext: a second round-trip, proving request/response beyond info.
+  async function storageList() {
+    const started = performance.now();
+    await send("storage.list", { command_id: 2, storage_list_request: { path: "/ext" } });
+    const names = [];
+    for (;;) {
+      const m = await nextMessage();
+      const r = m.storage_list_response;
+      if (r && r.file) for (const f of r.file) names.push(f.name);
+      if (!m.has_next) break;
+    }
+    log(`storage.list /ext: ${names.length} entries -> ${names.slice(0, 12).join(", ")}${names.length > 12 ? " ..." : ""}`);
+  }
+
+  async function disconnect() {
+    try { await reader?.cancel(); } catch {}
+    try { writer?.releaseLock(); } catch {}
+    try { await port?.close(); } catch {}
+    log("disconnected");
+    $("btnInfo").disabled = true; $("btnList").disabled = true;
+    $("btnDisconnect").disabled = true; $("btnUsb").disabled = false;
+  }
+
+  $("btnUsb").onclick = connectUsb;
+  $("btnInfo").onclick = () => systemInfo().catch((e) => log(`system.info failed: ${e.message}`));
+  $("btnList").onclick = () => storageList().catch((e) => log(`storage.list failed: ${e.message}`));
+  $("btnDisconnect").onclick = disconnect;
+</script>
+</body>
+</html>
