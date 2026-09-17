@@ -33,6 +33,22 @@
  *  Leave any of them BLANK to use the defaults in 1.3.2 below. Blank means
  *  absent here, deliberately: see envStr in 1.1 for the bug that taught us.
  *
+ *  ACCURACY IS A PROPERTY OF WHICH MODEL YOU PICK HERE.
+ *    AUDIT_MODEL is the single biggest lever on precision. On the 100-case
+ *    corpus, qwen-flash (the cheapest tier) measured ~54% precision / ~87%
+ *    recall - a raw model on a hard, half-clean corpus is about a coin flip,
+ *    which is WHY Sentinel wraps it with deterministic detectors and the
+ *    calibrated risk ranking rather than trusting it. A stronger AUDIT_MODEL
+ *    (qwen-plus, qwen-max, or a Claude model) raises precision and stops the
+ *    malformed-JSON fallbacks a small model produces. It costs more per audit,
+ *    the trade the ladder (6.1) exists to manage.
+ *
+ *    After changing AUDIT_MODEL, RE-MEASURE - the number is not portable
+ *    between models: `npm run evaluate -- --model`. The precision it prints is
+ *    the honest new figure, and DETECTOR_EVIDENCE (src/lib/risk.ts) should be
+ *    updated from it so the ranking uses what this model actually scores, not
+ *    what the last one did.
+ *
  *  ---------------------------------------------------------------------
  *  ADDING A MODEL THIS FILE HAS NEVER HEARD OF
  *  ---------------------------------------------------------------------
