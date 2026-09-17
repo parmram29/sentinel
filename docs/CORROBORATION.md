@@ -203,6 +203,42 @@ findings overlap the deterministic ones. Until that run reports a justified
 tier, `byRisk` stays the default. The instrument is built; the verdict waits on
 the model run, which is now a one-command job rather than a build.
 
+### Step two, MEASURED: 0 corroborated findings, so it does not ship
+
+Ran `npm run evaluate -- --model` on the 100-case corpus (qwen-flash). Result:
+
+```
+uncorroborated   48/89 real  53.9%  (LB 43.6%)
+same-input       0/0 real
+different-input  0/0 real
+No tier is justified yet: the multiplier stays 1.0 and byRisk stays the default.
+```
+
+Zero corroborated findings, and the reason is structural, not a shortfall to
+tune away:
+
+- This corpus is single source files, so it runs only the **secret** and
+  **model** detectors. There is no host audit and no network scan on a source
+  file, so the **different-input** tier (host + scanner agreeing on a port) has
+  nothing to fire on at all.
+- The **same-input** tier would need the model and the secret scanner to survive
+  as two findings on the same coordinate. But `audit.ts` deliberately DEDUPES
+  them: a model finding that lands on a credential the scanner already found is
+  superseded, not kept ("the deterministic version supersedes it"). The overlap
+  corroboration keys on is removed one line before corroboration could see it.
+
+So the source corpus cannot measure corroboration by construction, and the ship
+rule correctly refuses the multiplier. **The feature does not ship. The
+multiplier stays 1.0, `byRisk` stays the default.** That is the honest close of
+Phase 11 on the evidence available.
+
+`RESUME(corroboration-corpus)` reserves the only thing that could change this: a
+purpose-built corpus of MULTI-DETECTOR targets - a host with open ports that a
+scan also sees, a dependency present in both a lockfile and the installed set,
+labelled real/not-real - where corroboration can actually occur. Until that
+corpus exists and shows a lift, the mechanism stays built, tested, and unused,
+which is the correct state for an unproven idea.
+
 ### Step three: the probability update, only if the data supports it
 
 Once there is a measured lift, the multiplier can graduate into a proper
