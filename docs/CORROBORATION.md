@@ -181,7 +181,7 @@ Why this rather than a probability update:
   existing 0.6 `probable` discount already sets the precedent for;
 - it degrades to "no effect" when nothing matches, which is the common case.
 
-### Step two: measure whether it helps, before believing it
+### Step two: measure whether it helps, before believing it - INSTRUMENT BUILT
 
 The corpus can answer this. For each corroborated pair in the 100 labelled
 cases, is the corroborated finding more often real than an uncorroborated one
@@ -190,6 +190,18 @@ from the same detector?
 If corroborated findings are not measurably more reliable, **the multiplier
 should be 1.0 and the feature should not ship**. Writing that down now is what
 stops this becoming a feature that exists because it sounded clever.
+
+The measure is now `src/eval/corroboration-lift.ts` (EVAL 5), printed by
+`npm run evaluate`. It buckets every reported finding by corroboration tier and
+prints P(real | bucket) with a Wilson lower bound, and it states the ship rule
+in code: a tier's multiplier is earned only when its corroborated rate's lower
+bound clears the uncorroborated point rate, and too few corroborated findings is
+"not yet", never "ship it". A deterministic-only run shows ~0 corroborated
+findings (the detectors seldom name the same coordinate), so the decision comes
+from a run **with the model** - `npm run evaluate -- --model` - whose line-level
+findings overlap the deterministic ones. Until that run reports a justified
+tier, `byRisk` stays the default. The instrument is built; the verdict waits on
+the model run, which is now a one-command job rather than a build.
 
 ### Step three: the probability update, only if the data supports it
 

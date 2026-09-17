@@ -41,6 +41,7 @@
  */
 import { loadCorpus, type Case } from "../src/eval/corpus.js";
 import { runHostCorpus } from "../src/eval/host-corpus.js";
+import { measureCorroborationLift, type JudgedCase } from "../src/eval/corroboration-lift.js";
 import { judge, pct, summarise, type Judgement } from "../src/eval/metrics.js";
 import { formatInterval, wilson } from "../src/lib/statistics.js";
 import { DETECTOR_EVIDENCE } from "../src/lib/risk.js";
@@ -243,6 +244,10 @@ async function main() {
   const { OPERATOR_MODEL } = await import("../src/server/01-config/models.js");
 
   const judgements: Judgement[] = [];
+  // Per-case findings plus which were real, for the corroboration-lift measure
+  // (Phase 11 Step 2). Collected here because the worker is the only place that
+  // still holds both the findings and the judgement that labels them.
+  const judgedCases: JudgedCase[] = [];
   const failed: Array<{ name: string; reason: string }> = [];
   const dataset: Array<{
     label: 0 | 1;
@@ -345,6 +350,8 @@ async function main() {
 
         const j = judge(kase, findings);
         judgements.push(j);
+        const realSet = new Set<Finding>(j.matched);
+        judgedCases.push({ findings, isReal: (f) => realSet.has(f) });
         rows[i] = renderJudgement(kase, j);
         fatalStreak = 0;
 
@@ -491,6 +498,42 @@ async function main() {
     );
 
   await reportHostPosture();
+  reportCorroborationLift(judgedCases);
+}
+
+/**
+ * Phase 11 Step 2. Does corroboration between detectors actually predict truth?
+ * Buckets every finding by whether an independent detector agreed with it, and
+ * prints how often each bucket is real. The ship rule (docs/CORROBORATION.md
+ * sec 6) is stated in the instrument: a tier's multiplier is earned only when
+ * its corroborated findings are measurably more real than the uncorroborated
+ * baseline. Without a model run there is usually nothing to corroborate, and it
+ * says so rather than inventing a lift.
+ */
+function reportCorroborationLift(cases: JudgedCase[]) {
+  const lift = measureCorroborationLift(cases);
+
+  console.log(`  Corroboration lift (Phase 11), does agreement predict truth?`);
+  console.log(`  ${"-".repeat(52)}`);
+  const line = (b: (typeof lift.tiers)[number]) =>
+    `  ${b.bucket.padEnd(16)} ${b.real}/${b.total} real` +
+    (b.total > 0 ? `  ${pct(b.rate)}  (LB ${pct(b.lowerBound)})` : "");
+  console.log(line(lift.baseline));
+  for (const t of lift.tiers) console.log(line(t));
+  console.log();
+  for (const v of lift.verdicts) console.log(`  ${v.tier}: ${v.reason}`);
+  console.log();
+  console.log(
+    lift.anyJustified
+      ? `  A tier is justified. byRiskCorroborated may replace byRisk for it; update risk.ts.`
+      : `  No tier is justified yet: the multiplier stays 1.0 and byRisk stays the default.`,
+  );
+  if (!WITH_MODEL)
+    console.log(
+      `  (Deterministic-only run - detectors rarely share a coordinate, so\n` +
+        `   corroboration is near zero. Run with --model for the real measure.)`,
+    );
+  console.log(`  ${"-".repeat(52)}\n`);
 }
 
 /**
