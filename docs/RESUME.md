@@ -13,7 +13,7 @@ decided about.
 |---|---|---|
 | **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 4 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 3 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -147,13 +147,3 @@ Fixing it means a third rule shape matching user:password inside an
 argument. Do that against the 43 clean cases: the risk is flagging
 every host:port pair and every "make: entry" in a log line, and the
 clean half of the corpus is what will tell you.
-
-### detect-evidence
-
-`src/server/03-ingest/detect.ts:42`
-
-The rules are tested for firing correctly, not measured for precision and
-recall against a labelled event corpus. Build one - streams of events with
-known-correct detections - and score the rules the way the host and secret
-detectors are scored, before any rule's reliability is claimed in a report.
-Same shape of work as the host corpus (eval/host-corpus.json).

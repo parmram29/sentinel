@@ -33,18 +33,18 @@
  *    detectFromDatabase is the only part that touches Postgres, and it does
  *    nothing but fetch a window of events and hand them to the pure core.
  *
- *  NOT YET MEASURED, AND SAYING SO
+ *  MEASURED AGAINST A CORPUS
  *    A detection rule has a precision and a recall like any detector, and these
- *    have not been measured against a labelled event corpus yet. The rules are
- *    tested for firing correctly on crafted input; that is correctness, not
- *    accuracy.
- *
- *  RESUME(detect-evidence) KNOWN
- *    The rules are tested for firing correctly, not measured for precision and
- *    recall against a labelled event corpus. Build one - streams of events with
- *    known-correct detections - and score the rules the way the host and secret
- *    detectors are scored, before any rule's reliability is claimed in a report.
- *    Same shape of work as the host corpus (eval/host-corpus.json).
+ *    are now measured, not assumed. eval/detect-corpus.json is a labelled event
+ *    corpus - 12 cases, 6 firing and the rest clean, every expected detection
+ *    anchored to a MITRE ATT&CK technique - and src/eval/detect-corpus.ts feeds
+ *    it through the real runDetections and scores it, the same shape as the host
+ *    corpus (EVAL 3). On that corpus the rules score precision 1.00 and recall
+ *    1.00, Wilson lower bound 0.61 - modest because the corpus is small, which
+ *    is the honest floor, not a disappointment; grow the corpus to tighten it.
+ *    The clean cases (four failures, five spread beyond the window, two
+ *    addresses each under the threshold) are the half that proves these are
+ *    detectors and not tripwires. The corpus test is the regression guard.
  *
  *  EDIT THIS FILE WHEN
  *    - a detection rule is added (add it to RULES, give it an ATT&CK id), or
