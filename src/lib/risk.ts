@@ -535,24 +535,27 @@ export function byRisk<T extends Finding>(
  * detectors independently agree on ranks above an identical one that stands
  * alone.
  *
- * RESUME(corroboration-measured) BLOCKED
- *   Nothing in the pipeline calls this yet, and it should not until the corpus
- *   answers the question docs/CORROBORATION.md sec 6 step 2 poses: are
- *   corroborated findings actually more often real than uncorroborated ones
- *   from the same detector? If they are not, the multipliers in exposureOf
- *   belong at 1.0 and this stays a measured dead end rather than a shipped
- *   feature.
+ * MEASURED, AND CORRECTLY NOT SHIPPED
+ *   The question docs/CORROBORATION.md sec 6 step 2 poses - are corroborated
+ *   findings more often real than uncorroborated ones? - has now been measured.
+ *   `npm run evaluate -- --model` on the 100-case corpus reported ZERO
+ *   corroborated findings (same-input 0/0, different-input 0/0), so no tier is
+ *   justified and this function stays unused: byRisk is the default, and the
+ *   multipliers in exposureOf are a documented no-op.
  *
- *   The MEASURE now exists: src/eval/corroboration-lift.ts, printed by
- *   `npm run evaluate`, buckets every finding by corroboration tier and states
- *   the ship rule (a tier's multiplier is earned only when its corroborated
- *   rate's Wilson lower bound clears the uncorroborated point rate). A
- *   deterministic-only run shows ~0 corroborated findings - the detectors seldom
- *   share a coordinate - so the number that decides this comes from a run WITH
- *   the model (`npm run evaluate -- --model`), whose line-level findings overlap
- *   the deterministic ones. Until that run reports a justified tier, byRisk
- *   stays the default and the multiplier is a documented no-op, not a shipped
- *   feature.
+ *   The zero is structural, not a shortfall. The source corpus runs only the
+ *   secret and model detectors; there is no host audit or scan on a source file
+ *   for the different-input tier, and audit.ts dedupes a model finding that
+ *   lands on a scanner's credential before corroboration could pair them. So
+ *   this corpus cannot exercise corroboration by construction.
+ *
+ *   RESUME(corroboration-corpus) KNOWN
+ *     The only thing that could justify the multiplier is a purpose-built
+ *     multi-detector corpus - a host with ports a scan also sees, a dependency
+ *     in both a lockfile and the installed set, labelled real/not-real - where
+ *     corroboration can actually occur. Build that and re-run the lift measure
+ *     (src/eval/corroboration-lift.ts) before wiring byRiskCorroborated in.
+ *     Until then the mechanism stays built, tested, and unused.
  */
 export function byRiskCorroborated<T extends Finding>(
   findings: T[],
