@@ -151,3 +151,121 @@ export class FrameReader {
     this.buffer = new Uint8Array(0);
   }
 }
+
+/**
+ * How many bytes of not-yet-validated stream to keep while hunting for the
+ * first real frame. A Flipper RPC message is well under a kilobyte, so a few KB
+ * is a window that never discards the START of a genuine frame yet bounds the
+ * memory a flood of garbage can hold. See SyncingFrameReader.
+ */
+export const RESYNC_WINDOW = 4096;
+
+/**
+ * A FrameReader that assumes NOTHING about where the stream begins.
+ *
+ *  WHY THIS EXISTS - THE CLI-TO-RPC TRANSITION
+ *    When the Flipper's serial port opens it is in CLI mode and emits ASCII -
+ *    the echoed `start_rpc_session`, a prompt, a banner - before it switches to
+ *    binary RPC. Those bytes are not frames, but the plain FrameReader trusts
+ *    the first byte as a varint length and mis-parses them, which is exactly the
+ *    `decode error` burst the V0.5 spike recorded (docs/v05-verdict.md, the
+ *    flipper-rpc-drain item this class closes). One transport, one stream, and
+ *    the front of it is garbage.
+ *
+ *  HOW IT SYNCS
+ *    Until it has seen one frame that VALIDATES, it does not trust the length
+ *    prefix. It hunts: at each offset it reads a candidate length, slices the
+ *    candidate frame, and asks `validate` (in the spike, "does this decode as a
+ *    PB_Main?"). The first candidate that validates is real; everything before
+ *    it was the CLI banner and is discarded. From then on it is SYNCED and
+ *    trusts the length prefix like the plain reader - until a trusted frame
+ *    fails to validate, which means the stream desynced (a dropped byte, a
+ *    device reset) and it drops back to hunting.
+ *
+ *    validate must be cheap and total: it is called on candidate slices that are
+ *    usually garbage, so it must never throw. The spike wraps the protobuf
+ *    decode in a try/catch to satisfy that.
+ */
+export class SyncingFrameReader {
+  private buffer = new Uint8Array(0);
+  private synced = false;
+
+  constructor(private readonly validate: (frame: Uint8Array) => boolean) {}
+
+  /** True once a validating frame has been seen and the length prefix is trusted. */
+  get isSynced(): boolean {
+    return this.synced;
+  }
+
+  push(chunk: Uint8Array): Uint8Array[] {
+    this.buffer = concat(this.buffer, chunk);
+    const out: Uint8Array[] = [];
+    for (;;) {
+      const frame = this.synced ? this.takeTrusted() : this.hunt();
+      if (frame === null) break;
+      out.push(frame);
+    }
+    return out;
+  }
+
+  /** Synced path: trust the prefix, but re-validate so a desync is caught. */
+  private takeTrusted(): Uint8Array | null {
+    const header = readVarint(this.buffer);
+    if (!header) return null;
+
+    if (header.value > MAX_FRAME_BYTES) {
+      // A trusted length this large means the stream desynced. Hunt instead of
+      // throwing - a spike over a noisy link should recover, not die.
+      this.synced = false;
+      return this.hunt();
+    }
+
+    const total = header.length + header.value;
+    if (this.buffer.length < total) return null; // body not all here yet
+
+    const frame = this.buffer.slice(header.length, total);
+    if (this.validate(frame)) {
+      this.buffer = this.buffer.slice(total);
+      return frame;
+    }
+
+    // Length looked right but the body did not decode: we are no longer synced.
+    this.synced = false;
+    return this.hunt();
+  }
+
+  /**
+   * Unsynced path: scan for the first offset whose framed slice validates. That
+   * slice is the first real frame; the bytes before it are discarded as the CLI
+   * banner. Returns null (and trims old garbage) when no frame validates yet.
+   */
+  private hunt(): Uint8Array | null {
+    const buf = this.buffer;
+    for (let start = 0; start < buf.length; start++) {
+      const header = readVarint(buf.subarray(start));
+      if (!header) break; // incomplete varint from here on: wait for more bytes
+      if (header.value === 0 || header.value > MAX_FRAME_BYTES) continue;
+
+      const total = start + header.length + header.value;
+      if (total > buf.length) continue; // this candidate is not fully here yet
+
+      const candidate = buf.slice(start + header.length, total);
+      if (this.validate(candidate)) {
+        this.buffer = buf.slice(total); // discard the garbage prefix AND the frame
+        this.synced = true;
+        return candidate;
+      }
+    }
+
+    // Nothing validated. Keep only the tail, so unbounded garbage cannot grow
+    // memory, while never dropping less than a whole real frame's worth.
+    if (buf.length > RESYNC_WINDOW) this.buffer = buf.slice(buf.length - RESYNC_WINDOW);
+    return null;
+  }
+
+  /** Forget everything buffered and drop back to hunting. */
+  reset(): void {
+    this.buffer = new Uint8Array(0);
+    this.synced = false;
+  }
+}
