@@ -135,10 +135,11 @@ Until then the mechanism stays built, tested, and unused.
 
 `src/server/__tests__/scan-parse.test.ts:18`
 
-Capture real output on Kali into eval/scan-fixtures/nmap-real.xml and
-nikto-real.txt (see that directory's README). The structural test then
-activates and asserts the invariants a real capture can prove. The
-fixtures are file-based now, so this is a drop-in, not a test edit.
+nmap-real.xml is now a real capture (nmap 7.98 against scanme.nmap.org)
+and the nmap structural test runs green - the parser matches genuine
+output, not just the synthetic sample. nikto-real.txt is still a
+PLACEHOLDER; drop a real `nikto -host ...` capture in and its structural
+test activates too. See eval/scan-fixtures/README.md.
 
 ### secret-in-argv
 
