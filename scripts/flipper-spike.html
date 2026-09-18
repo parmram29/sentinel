@@ -108,21 +108,47 @@
     out.set(p, 0); out.set(message, p.length); return out;
   }
   function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a,0); o.set(b,a.length); return o; }
-  class FrameReader {
-    constructor() { this.buffer = new Uint8Array(0); }
+  const RESYNC_WINDOW = 4096;
+  // Mirror of SyncingFrameReader (src/flipper/framing.ts). Until a frame
+  // VALIDATES it does not trust the length prefix: it hunts for the first slice
+  // that decodes as a PB_Main and discards the CLI banner before it, then trusts
+  // the prefix until a trusted frame fails to validate (a desync).
+  class SyncingFrameReader {
+    constructor(validate) { this.buffer = new Uint8Array(0); this.synced = false; this.validate = validate; }
     push(chunk) {
       this.buffer = concat(this.buffer, chunk);
-      const frames = [];
+      const out = [];
       for (;;) {
-        const h = readVarint(this.buffer);
-        if (!h) break;
-        if (h.value > MAX_FRAME_BYTES) throw new Error(`frame length ${h.value} exceeds MAX_FRAME_BYTES`);
-        const total = h.length + h.value;
-        if (this.buffer.length < total) break;
-        frames.push(this.buffer.slice(h.length, total));
-        this.buffer = this.buffer.slice(total);
+        const f = this.synced ? this.takeTrusted() : this.hunt();
+        if (f === null) break;
+        out.push(f);
       }
-      return frames;
+      return out;
+    }
+    takeTrusted() {
+      const h = readVarint(this.buffer);
+      if (!h) return null;
+      if (h.value > MAX_FRAME_BYTES) { this.synced = false; return this.hunt(); }
+      const total = h.length + h.value;
+      if (this.buffer.length < total) return null;
+      const frame = this.buffer.slice(h.length, total);
+      if (this.validate(frame)) { this.buffer = this.buffer.slice(total); return frame; }
+      this.synced = false;
+      return this.hunt();
+    }
+    hunt() {
+      const buf = this.buffer;
+      for (let s = 0; s < buf.length; s++) {
+        const h = readVarint(buf.subarray(s));
+        if (!h) break;
+        if (h.value === 0 || h.value > MAX_FRAME_BYTES) continue;
+        const total = s + h.length + h.value;
+        if (total > buf.length) continue;
+        const cand = buf.slice(s + h.length, total);
+        if (this.validate(cand)) { this.buffer = buf.slice(total); this.synced = true; return cand; }
+      }
+      if (buf.length > RESYNC_WINDOW) this.buffer = buf.slice(buf.length - RESYNC_WINDOW);
+      return null;
     }
   }
 
@@ -177,7 +203,12 @@
   //  Web Serial transport
   // -----------------------------------------------------------------------
   let port = null, writer = null, reader = null, readLoop = null;
-  const framer = new FrameReader();
+  // The reader validates candidate frames by trying to decode them as PB_Main,
+  // so the CLI banner never reaches the consumer. validate must not throw.
+  const framer = new SyncingFrameReader((f) => {
+    if (!PBMain) return false;
+    try { PBMain.decode(f); return true; } catch { return false; }
+  });
   const inbox = []; // decoded PB_Main messages awaiting a consumer
   let waiters = [];
 
@@ -229,15 +260,17 @@
     }
 
     readLoop = (async () => {
+      let loggedSync = false;
       try {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
           if (!value) continue;
-          for (const f of framer.push(value)) {
-            try { deliver(PBMain.decode(f)); }
-            catch (e) { log(`decode error (${f.length} bytes): ${e.message}`); }
-          }
+          // Frames are pre-validated by the SyncingFrameReader, so the CLI
+          // banner is discarded before it reaches here and decode does not throw.
+          const frames = framer.push(value);
+          if (frames.length && !loggedSync) { loggedSync = true; log("RPC stream synced - CLI banner discarded"); }
+          for (const f of frames) deliver(PBMain.decode(f));
         }
       } catch (e) { log(`read loop ended: ${e.message}`); }
     })();
