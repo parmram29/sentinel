@@ -64,14 +64,19 @@ fixes.
 
 ## RESUME backlog for V1
 
-- **RPC drain - DONE** (was RESUME flipper-rpc-drain). `SyncingFrameReader`
-  (src/flipper/framing.ts, mirrored in the spike page) discards bytes until the
-  first slice that decodes as a `PB.Main`, so the CLI banner never reaches the
-  consumer; it then trusts the length prefix until a frame fails to validate,
-  which re-hunts. This removes the decode-error burst and the two empty
-  `system.info` calls, and the page logs "RPC stream synced" the moment it
-  locks on. Covered by unit tests (banner skip, byte-at-a-time sync, desync
-  recovery, bounded buffer on pure garbage).
+- **RPC drain - DONE and CONFIRMED ON DEVICE (2026-09-18).**
+  `SyncingFrameReader` (src/flipper/framing.ts, mirrored in the spike page)
+  discards bytes until the first slice that decodes as a `PB.Main`, so the CLI
+  banner never reaches the consumer; it then trusts the length prefix until a
+  frame fails to validate, which re-hunts. On the real Flipper the log now reads
+  "RPC stream synced - CLI banner discarded" with NO decode-error burst, and
+  `system.info` returns the full 60 properties. Covered by unit tests (banner
+  skip, byte-at-a-time sync, desync recovery, bounded buffer on pure garbage).
+- **Reply correlation - DONE.** The device confirmation showed the FIRST
+  `system.info` still reading 0 properties: the `start_rpc_session` ack sat in
+  the inbox and the first request consumed it. Fixed by matching replies to
+  their request on `command_id` (the ack carries a different id and is skipped),
+  so the first call now returns the full dump.
 - **`RESUME(flipper-proto-version)`** - reconcile `data/flipper-proto/` against
   the exact Momentum `mntm-dev [03-06-2026] 8ed809fb` build. The public schema
   worked for `system.info`; a production build must pin the matching `.proto`.

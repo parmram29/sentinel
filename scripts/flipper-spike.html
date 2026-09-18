@@ -298,6 +298,11 @@
     await send("system.info", { command_id: 1, system_device_info_request: {} });
     for (;;) {
       const m = await nextMessage();
+      // A reply carries the command_id of the request it answers. The
+      // start_rpc_session ack (and any other stray message) has a different id,
+      // so skip it - this is what stops the first call reading the ack and
+      // returning zero properties.
+      if (m.command_id !== 1) continue;
       const r = m.system_device_info_response;
       if (r && r.key) props[r.key] = r.value;
       if (!m.has_next) break;
@@ -313,6 +318,7 @@
     const names = [];
     for (;;) {
       const m = await nextMessage();
+      if (m.command_id !== 2) continue; // only this request's replies count
       const r = m.storage_list_response;
       if (r && r.file) for (const f of r.file) names.push(f.name);
       if (!m.has_next) break;
