@@ -64,11 +64,14 @@ fixes.
 
 ## RESUME backlog for V1
 
-- **`RESUME(flipper-rpc-drain)`** - discard bytes until the RPC stream is
-  confirmed (e.g. reset the `FrameReader` after `start_rpc_session` and ignore
-  frames until the first well-formed `PB.Main` decodes), so the CLI banner never
-  reaches the framer. This removes the decode-error burst and the two empty
-  `system.info` calls.
+- **RPC drain - DONE** (was RESUME flipper-rpc-drain). `SyncingFrameReader`
+  (src/flipper/framing.ts, mirrored in the spike page) discards bytes until the
+  first slice that decodes as a `PB.Main`, so the CLI banner never reaches the
+  consumer; it then trusts the length prefix until a frame fails to validate,
+  which re-hunts. This removes the decode-error burst and the two empty
+  `system.info` calls, and the page logs "RPC stream synced" the moment it
+  locks on. Covered by unit tests (banner skip, byte-at-a-time sync, desync
+  recovery, bounded buffer on pure garbage).
 - **`RESUME(flipper-proto-version)`** - reconcile `data/flipper-proto/` against
   the exact Momentum `mntm-dev [03-06-2026] 8ed809fb` build. The public schema
   worked for `system.info`; a production build must pin the matching `.proto`.
