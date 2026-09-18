@@ -1,23 +1,29 @@
 /**
  * Scanner output becomes findings (3.15).
  *
- * A WARNING ABOUT THESE FIXTURES, WHICH MATTERS MORE THAN THE TESTS
- *   nmap and nikto are not installed in the environment this was written in,
- *   so the samples below were written from the documented output formats
- *   rather than captured from a run. They are structurally faithful and they
- *   are NOT proof that the parser handles what your nmap actually emits.
+ * TWO KINDS OF FIXTURE, AND THE DIFFERENCE IS THE POINT
+ *   The SYNTHETIC fixtures (eval/scan-fixtures/*-synthetic.*) are structurally
+ *   faithful samples written from the documented nmap/nikto formats, not
+ *   captured from a run. They drive the exact-assertion tests below - known
+ *   ports, known services, known severities - and prove the parser's logic
+ *   against a document whose answer we already know. They do NOT prove it
+ *   handles what a real nmap on your machine emits.
  *
- *   The route reports `parsed` alongside the findings for exactly this
- *   reason: a parser that has stopped matching looks identical to a clean
- *   host, which is the worst failure mode a security tool has. First real
- *   scan on Kali, check that `openPorts` is not zero on a host you know has
- *   services, and replace these fixtures with the real output.
+ *   The REAL fixtures (eval/scan-fixtures/*-real.*) are captured from an actual
+ *   tool run. Until one is dropped in they say PLACEHOLDER and the structural
+ *   test at the bottom skips itself, because a parser that has quietly stopped
+ *   matching looks identical to a clean host - the worst failure a scanner has,
+ *   and the one a synthetic sample cannot catch.
  *
- *   RESUME(scan-fixtures) BLOCKED
- *     Replace with output captured from a real nmap and nikto run on Kali.
- *     Until then this file tests the parser against a plausible document
- *     rather than a true one.
+ *   RESUME(scan-fixtures) KNOWN
+ *     Capture real output on Kali into eval/scan-fixtures/nmap-real.xml and
+ *     nikto-real.txt (see that directory's README). The structural test then
+ *     activates and asserts the invariants a real capture can prove. The
+ *     fixtures are file-based now, so this is a drop-in, not a test edit.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   findingsFromNikto,
@@ -26,34 +32,12 @@ import {
   parseNmapXml,
 } from "../03-detect/scan-parse.js";
 
-const NMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<nmaprun scanner="nmap" args="nmap -sT -sV -oX - 192.168.1.10">
-<host starttime="1737000000" endtime="1737000060">
-<status state="up" reason="syn-ack" reason_ttl="64"/>
-<address addr="192.168.1.10" addrtype="ipv4"/>
-<ports>
-<port protocol="tcp" portid="22">
-  <state state="open" reason="syn-ack" reason_ttl="64"/>
-  <service name="ssh" product="OpenSSH" version="8.9p1" method="probed" conf="10"/>
-</port>
-<port protocol="tcp" portid="23">
-  <state state="open" reason="syn-ack" reason_ttl="64"/>
-  <service name="telnet" method="table" conf="3"/>
-</port>
-<port protocol="tcp" portid="6379">
-  <state state="open" reason="syn-ack" reason_ttl="64"/>
-  <service name="redis" product="Redis key-value store" version="6.0.16" method="probed" conf="10"/>
-</port>
-<port protocol="tcp" portid="8080">
-  <state state="closed" reason="conn-refused" reason_ttl="0"/>
-  <service name="http-proxy" method="table" conf="3"/>
-</port>
-<port protocol="tcp" portid="9999">
-  <state state="filtered" reason="no-response" reason_ttl="0"/>
-</port>
-</ports>
-</host>
-</nmaprun>`;
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURES = path.resolve(HERE, "../../../eval/scan-fixtures");
+const read = (name: string) => readFileSync(path.join(FIXTURES, name), "utf8");
+
+const NMAP_XML = read("nmap-synthetic.xml");
+const NIKTO = read("nikto-synthetic.txt");
 
 describe("3.15 nmap XML", () => {
   it("reads only the open ports", () => {
@@ -122,17 +106,6 @@ describe("3.15 ports become ranked findings", () => {
 });
 
 describe("3.15 nikto output is treated as the guesswork it is", () => {
-  const NIKTO = `- Nikto v2.5.0
----------------------------------------------------------------------------
-+ Target IP:          192.168.1.10
-+ Server: Apache/2.4.52 (Ubuntu)
-+ /: The anti-clickjacking X-Frame-Options header is not present.
-+ /: The X-Content-Type-Options header is not set.
-+ /admin/: This might be interesting.
-+ 8074 requests: 0 error(s) and 3 item(s) reported on remote host
-+ End Time:           2026-09-03 22:00:00 (GMT0) (60 seconds)
----------------------------------------------------------------------------`;
-
   it("keeps the findings and drops the banner lines", () => {
     const findings = findingsFromNikto("192.168.1.10", NIKTO);
     const text = findings.map((f) => f.finding);
@@ -160,5 +133,42 @@ describe("3.15 nikto output is treated as the guesswork it is", () => {
     const { blocksMerge } = await import("../../lib/risk.js");
     const findings = findingsFromNikto("192.168.1.10", NIKTO);
     expect(findings.some(blocksMerge)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The half a synthetic sample cannot prove: does the parser match REAL output?
+// These skip until eval/scan-fixtures/*-real.* are replaced with a capture.
+// ---------------------------------------------------------------------------
+const NMAP_REAL = read("nmap-real.xml");
+const NIKTO_REAL = read("nikto-real.txt");
+const hasRealNmap = !NMAP_REAL.includes("PLACEHOLDER");
+const hasRealNikto = !NIKTO_REAL.includes("PLACEHOLDER");
+
+describe("3.15 against a REAL capture", () => {
+  it.skipIf(!hasRealNmap)("parses real nmap XML into well-formed port findings", () => {
+    const ports = parseNmapXml(NMAP_REAL);
+    // The one invariant a real capture proves and a synthetic one cannot: the
+    // parser still matches. A host you scanned that HAS services must not come
+    // back empty - that silent zero is the failure this test exists to catch.
+    expect(ports.length).toBeGreaterThan(0);
+
+    const findings = findingsFromPorts("real-host", ports);
+    expect(findings.length).toBeGreaterThan(0);
+    for (const f of findings) {
+      expect(f.detector).toBe("scanner");
+      expect(f.confidence).toBe("certain");
+      expect(f.affectedCode).toContain("real-host:");
+    }
+  });
+
+  it.skipIf(!hasRealNikto)("parses a real nikto run into well-formed probable findings", () => {
+    // A clean host may report nothing, so this does not demand findings - only
+    // that whatever comes back is shaped like every other scanner finding.
+    const findings = findingsFromNikto("real-host", NIKTO_REAL);
+    for (const f of findings) {
+      expect(f.detector).toBe("scanner");
+      expect(f.confidence).toBe("probable");
+    }
   });
 });

@@ -1,0 +1,8 @@
+PLACEHOLDER - not a real capture yet.
+
+Replace this file with the real output of a nikto run captured on Kali:
+
+    nikto -host http://<a host you are authorised to scan>  > nikto-real.txt
+
+While this file still says PLACEHOLDER, the structural test in
+scan-parse.test.ts skips itself and says so.

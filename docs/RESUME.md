@@ -11,9 +11,9 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 2 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 5 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 6 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -25,14 +25,6 @@ Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
 number real. Until then it is a placeholder that only measurement
 can raise.
-
-### scan-fixtures
-
-`src/server/__tests__/scan-parse.test.ts:16`
-
-Replace with output captured from a real nmap and nikto run on Kali.
-Until then this file tests the parser against a plausible document
-rather than a true one.
 
 ### rulepack-effect
 
@@ -138,6 +130,15 @@ in both a lockfile and the installed set, labelled real/not-real - where
 corroboration can actually occur. Build that and re-run the lift measure
 (src/eval/corroboration-lift.ts) before wiring byRiskCorroborated in.
 Until then the mechanism stays built, tested, and unused.
+
+### scan-fixtures
+
+`src/server/__tests__/scan-parse.test.ts:18`
+
+Capture real output on Kali into eval/scan-fixtures/nmap-real.xml and
+nikto-real.txt (see that directory's README). The structural test then
+activates and asserts the invariants a real capture can prove. The
+fixtures are file-based now, so this is a drop-in, not a test edit.
 
 ### secret-in-argv
 

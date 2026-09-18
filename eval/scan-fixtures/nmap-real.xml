@@ -1,0 +1,12 @@
+PLACEHOLDER - not a real capture yet.
+
+Replace this file with the real output of a nmap run captured on Kali:
+
+    nmap -sT -sV -oX - <a host you are authorised to scan>  > nmap-real.xml
+
+Good targets: your own Kali box, another machine you own on the LAN, or
+scanme.nmap.org (the host nmap provides expressly for legal test scans).
+
+While this file still says PLACEHOLDER, the structural test in
+scan-parse.test.ts skips itself and says so - a skipped check never looks like
+a passed one.
