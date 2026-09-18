@@ -1,8 +1,11 @@
+/* Fonts first, before any other rule (Tailwind included), so the bundler keeps
+   the @import in valid order. display=swap paints in the fallback immediately. */
+@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 /**
  * ===========================================================================
- *  THE DESIGN SYSTEM
+ *  THE DESIGN SYSTEM - "Jaguar at Night" (Kanaima)
  * ===========================================================================
  *
  *  WHAT CHANGED, AND WHY IT MATTERED
@@ -17,64 +20,76 @@
  *    is not a colour problem.
  *
  *  THE SYSTEM
- *    Ground is pure black. Text is bone. Amber appears in exactly two places:
- *    the jaguar's eyes, and anything demanding attention. Because nothing
- *    else in the interface is warm, amber always means something.
+ *    Ground is obsidian with a green undertone - jungle at night, not the
+ *    blue-black of every other console. Jaguar GOLD is the one warm colour,
+ *    used sparingly, so it always means "act here". Phosphor GREEN means
+ *    live/secure. Blood RED is reserved for true critical findings. Nothing
+ *    else is coloured, which is what makes the gold and green carry meaning.
+ *
+ *  TOKENS KEEP THEIR NAMES ON PURPOSE
+ *    The whole app is styled off these token names (bg-ground, text-ash,
+ *    bg-eyeshine, text-gravity-0). Renaming would touch every component; so
+ *    the Kanaima palette re-skins the app by changing VALUES, not names.
+ *    eyeshine is now jaguar gold, ground is obsidian-moss, and a new
+ *    `live` token carries phosphor green.
  *
  *  ON TYPE
- *    Archivo Black for anything that should carry weight, Archivo for text,
- *    JetBrains Mono for data. Mono on data reads as precision; mono on prose
- *    reads as costume, which is why every all-monospace security tool looks
- *    the same.
+ *    Barlow Condensed for anything that should carry weight (caps, tracked),
+ *    Schibsted Grotesk for text, JetBrains Mono for data. Mono on data reads
+ *    as precision; mono on prose reads as costume, which is why every
+ *    all-monospace security tool looks the same.
  *
  *  EDIT THIS FILE WHEN
  *    - a colour or type step is added (never invent one inline)
  */
 
 @theme {
-  /* Ground and surfaces. Four steps, no more - a fifth would be a decision
-     nobody could make consistently. */
-  --color-ground: #000000;
-  --color-surface: #0A0908;
-  --color-raised: #121110;
-  --color-line: #262320;
-  --color-line-soft: #1B1917;
+  /* Ground and surfaces. Obsidian with a moss-green undertone - jungle night,
+     not blue-black. Four steps, no more. */
+  --color-ground: #060a07;
+  --color-surface: #0a110c;
+  --color-raised: #0c1410;
+  --color-line: #1c2a21;
+  --color-line-soft: #15211a;
 
   /* Text. Three steps: what you read, what supports it, what labels it. */
-  --color-bone: #F5F1EA;
-  --color-ash: #A39C92;
-  --color-muted: #8C857B;
+  --color-bone: #e6ede5;
+  --color-ash: #a3b4a8;
+  --color-muted: #6b7d71;
 
-  /* The eyes. Attention, and nothing else. */
-  --color-eyeshine: #FFC24D;
-  --color-eyeshine-dim: #E8A33D;
+  /* The eyes. Jaguar gold: attention and primary action, and nothing else. */
+  --color-eyeshine: #e3a53d;
+  --color-eyeshine-dim: #a87e2c;
+
+  /* Phosphor green: live, running, secure. The only other warm-adjacent tone,
+     and it never means "act" - that is gold's job alone. */
+  --color-live: #5ccb6f;
 
   /* Severity. Ordered, and the order is the point: these map to
      weakness.gravity_order 0..4, so the interface and the database agree
-     about what is worse than what. */
-  --color-gravity-0: #E2483A; /* CRITICAL */
-  --color-gravity-1: #E8913D; /* HIGH     */
-  --color-gravity-2: #D4B95F; /* MEDIUM   */
-  --color-gravity-3: #7E9E86; /* LOW      */
-  --color-gravity-4: #6B7B8C; /* INFO     */
+     about what is worse than what. Red is reserved for the top of the scale. */
+  --color-gravity-0: #e05555; /* CRITICAL - blood red */
+  --color-gravity-1: #e0713d; /* HIGH     - burnt orange */
+  --color-gravity-2: #d99b3e; /* MEDIUM   - amber */
+  --color-gravity-3: #6fa8cf; /* LOW      - cold blue */
+  --color-gravity-4: #6b7d71; /* INFO     - dim moss */
 
   /* Tinted grounds for a selected row of each severity. */
-  --color-gravity-0-bg: #150C0B;
-  --color-gravity-1-bg: #14100B;
+  --color-gravity-0-bg: #170d0c;
+  --color-gravity-1-bg: #14100b;
 
-  --font-display: "Archivo Black", Impact, "Helvetica Neue", sans-serif;
-  --font-sans: Archivo, "Helvetica Neue", Helvetica, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif;
+  --font-sans: "Schibsted Grotesk", "Segoe UI", Helvetica, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* One radius, nearly hard - crisp and cheap to paint. */
+  --radius-k: 2px;
 }
 
 /**
- * Fonts are loaded here rather than with a <link> in index.html so the whole
- * type system lives in one file. display=swap means text paints in the
- * fallback immediately instead of leaving the page blank while a font
- * downloads - the "flash of invisible text" that makes a fast app feel slow.
+ * Fonts are loaded at the top of this file (before @theme) so the whole type
+ * system lives in one place and the bundler keeps the @import in valid order.
  */
-@import url("https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap");
-
 @layer base {
   html {
     background: var(--color-ground);
@@ -91,12 +106,31 @@
   }
 
   /**
+   * The jungle-night pattern. Three faint phosphor-green radial dots, painted
+   * once, fixed behind everything. It is what stops the obsidian ground reading
+   * as flat black - a texture you feel more than see. Cheap: no filter, no
+   * animation, one paint.
+   */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(circle, rgba(92, 203, 111, 0.05) 1px, transparent 1.4px),
+      radial-gradient(circle, rgba(92, 203, 111, 0.06) 0 3px, transparent 4px),
+      radial-gradient(circle, rgba(92, 203, 111, 0.04) 0 5px, transparent 6px);
+    background-size: 96px 96px, 192px 192px, 384px 384px;
+    background-position: 0 0, 24px 40px, 96px 120px;
+  }
+
+  /**
    * A VISIBLE focus ring, on purpose.
    *
    * Tailwind's reset removes the browser's outline, and most projects never
    * put one back - which makes the interface unusable by keyboard and fails
-   * WCAG 2.4.7. Amber is already the attention colour, so it does this job
-   * too.
+   * WCAG 2.4.7. Gold is already the attention colour, so it does this job too.
    */
   :focus-visible {
     outline: 2px solid var(--color-eyeshine);
@@ -104,8 +138,14 @@
   }
 
   ::selection {
-    background: var(--color-eyeshine);
-    color: var(--color-ground);
+    background: color-mix(in srgb, var(--color-eyeshine) 30%, transparent);
+    color: var(--color-bone);
+  }
+
+  /* Thin, moss-toned scrollbars instead of the default chunky grey. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
   }
 
   /* Respect a reader who has asked for less motion. The live indicator and
