@@ -29,18 +29,46 @@
  *    - the BLE transport lands beside the USB one.
  */
 import { useEffect, useRef, useState } from "react";
-import { Cable, Cpu, Radio, ShieldCheck, Usb, X } from "lucide-react";
+import {
+  Cable,
+  ChevronRight,
+  Cpu,
+  File as FileIcon,
+  Folder,
+  Radio,
+  ShieldCheck,
+  Usb,
+  X,
+} from "lucide-react";
 import {
   FlipperUsb,
   webBluetoothAvailable,
   webSerialAvailable,
 } from "../../flipper/webserial";
-import { RpcSession } from "../../flipper/rpc";
+import { RpcSession, type StorageEntry } from "../../flipper/rpc";
 import { buildCodec } from "../../flipper/proto-loader";
 
 interface Props {
   /** False for a public demo visitor; the device path needs a session. */
   available: boolean;
+  /** Hand a file read off the device to the audit pipeline. */
+  onSendToAudit?: (text: string, filename: string) => void;
+}
+
+/** Where a Flipper keeps user files; the SD card mounts here. */
+const ROOT_PATH = "/ext";
+
+/** Decode bytes as UTF-8 text, or null when they are clearly binary. */
+function asText(bytes: Uint8Array): string | null {
+  // A NUL byte in the first kilobyte means binary; Flipper .nfc/.sub/.ir and
+  // BadUSB scripts are plain text and have none.
+  const probe = bytes.subarray(0, 1024);
+  if (probe.includes(0)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  } catch {
+    return null;
+  }
 }
 
 /** How many trailing bytes of the stream to keep for the monitor. */
@@ -69,7 +97,7 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-export default function DevicePanel({ available }: Props) {
+export default function DevicePanel({ available, onSendToAudit }: Props) {
   const [hasSerial] = useState(webSerialAvailable);
   const [hasBle] = useState(webBluetoothAvailable);
   const [connected, setConnected] = useState(false);
@@ -83,6 +111,12 @@ export default function DevicePanel({ available }: Props) {
   const [rpcReady, setRpcReady] = useState(false);
   const [reading, setReading] = useState(false);
   const [deviceInfo, setDeviceInfo] = useState<Record<string, string> | null>(null);
+
+  // The file browser over the Flipper's SD card. Only meaningful once rpcReady.
+  const [browsePath, setBrowsePath] = useState(ROOT_PATH);
+  const [entries, setEntries] = useState<StorageEntry[] | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [openFile, setOpenFile] = useState<{ path: string; text: string | null; size: number } | null>(null);
 
   const usbRef = useRef<FlipperUsb | null>(null);
   const rpcRef = useRef<RpcSession | null>(null);
@@ -167,6 +201,52 @@ export default function DevicePanel({ available }: Props) {
     }
   }
 
+  async function browse(path: string) {
+    if (!rpcRef.current || browsing) return;
+    setBrowsing(true);
+    setOpenFile(null);
+    try {
+      const list = await rpcRef.current.storageList(path);
+      // Directories first, then files, each alphabetical - the order a person
+      // expects, not the order the device happened to return.
+      list.sort(
+        (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name),
+      );
+      setEntries(list);
+      setBrowsePath(path);
+      addLog(`storage.list ${path}: ${list.length} entries`);
+    } catch (e) {
+      addLog(`storage.list failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBrowsing(false);
+    }
+  }
+
+  async function openEntry(entry: StorageEntry) {
+    const path = `${browsePath}/${entry.name}`.replace(/\/+/g, "/");
+    if (entry.isDir) {
+      void browse(path);
+      return;
+    }
+    if (!rpcRef.current || browsing) return;
+    setBrowsing(true);
+    try {
+      const bytes = await rpcRef.current.storageRead(path);
+      setOpenFile({ path, text: asText(bytes), size: bytes.length });
+      addLog(`storage.read ${path}: ${bytes.length} bytes`);
+    } catch (e) {
+      addLog(`storage.read failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBrowsing(false);
+    }
+  }
+
+  function goUp() {
+    if (browsePath === ROOT_PATH) return;
+    const parent = browsePath.slice(0, browsePath.lastIndexOf("/")) || ROOT_PATH;
+    void browse(parent);
+  }
+
   async function disconnect() {
     setBusy(true);
     try {
@@ -175,6 +255,9 @@ export default function DevicePanel({ available }: Props) {
       usbRef.current = null;
       rpcRef.current = null;
       setRpcReady(false);
+      setEntries(null);
+      setOpenFile(null);
+      setBrowsePath(ROOT_PATH);
       setConnected(false);
       setBusy(false);
     }
@@ -224,14 +307,24 @@ export default function DevicePanel({ available }: Props) {
         ) : (
           <>
             {rpcReady && (
-              <button
-                onClick={readInfo}
-                disabled={reading}
-                className="flex items-center gap-2 h-9 px-4 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-bold uppercase tracking-[0.1em] text-[11px] transition-colors"
-              >
-                <Cpu className="h-3.5 w-3.5" />
-                {reading ? "Reading..." : "Read system.info"}
-              </button>
+              <>
+                <button
+                  onClick={readInfo}
+                  disabled={reading}
+                  className="flex items-center gap-2 h-9 px-4 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-bold uppercase tracking-[0.1em] text-[11px] transition-colors"
+                >
+                  <Cpu className="h-3.5 w-3.5" />
+                  {reading ? "Reading..." : "Read system.info"}
+                </button>
+                <button
+                  onClick={() => browse(ROOT_PATH)}
+                  disabled={browsing}
+                  className="flex items-center gap-2 h-9 px-4 border border-line text-ash hover:border-eyeshine-dim hover:text-eyeshine disabled:opacity-40 uppercase tracking-[0.1em] text-[11px] transition-colors"
+                >
+                  <Folder className="h-3.5 w-3.5" />
+                  Browse files
+                </button>
+              </>
             )}
             <button
               onClick={disconnect}
@@ -270,13 +363,83 @@ export default function DevicePanel({ available }: Props) {
         </section>
       )}
 
+      {/* the file browser over the Flipper's SD card */}
+      {entries && (
+        <section>
+          <div className="mb-1.5 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span>Files</span>
+            <span className="normal-case tracking-normal text-ash">{browsePath}</span>
+            {browsing && <span className="text-live">...</span>}
+          </div>
+          <div className="border border-line bg-ground">
+            {browsePath !== ROOT_PATH && (
+              <button
+                onClick={goUp}
+                className="flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left text-ash hover:bg-raised"
+              >
+                <ChevronRight className="h-3.5 w-3.5 rotate-180 text-muted" />
+                ..
+              </button>
+            )}
+            {entries.length === 0 && (
+              <div className="px-3 py-2 text-muted">(empty)</div>
+            )}
+            {entries.map((e) => (
+              <button
+                key={e.name}
+                onClick={() => openEntry(e)}
+                disabled={browsing}
+                className="flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left last:border-b-0 hover:bg-raised disabled:opacity-50"
+              >
+                {e.isDir ? (
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-eyeshine-dim" />
+                ) : (
+                  <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+                )}
+                <span className="flex-1 truncate text-bone">{e.name}</span>
+                {!e.isDir && (
+                  <span className="tabular-nums text-muted">{e.size} B</span>
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* an opened file: preview, and hand it to the audit */}
+      {openFile && (
+        <section>
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span className="normal-case tracking-normal text-ash truncate">{openFile.path}</span>
+            {openFile.text != null && onSendToAudit && (
+              <button
+                onClick={() =>
+                  onSendToAudit(openFile.text as string, openFile.path.split("/").pop() ?? "flipper-file")
+                }
+                className="flex items-center gap-1.5 h-7 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground font-bold uppercase tracking-[0.1em] text-[10px] transition-colors"
+              >
+                <Cpu className="h-3 w-3" />
+                Send to audit
+              </button>
+            )}
+          </div>
+          <pre className="max-h-56 overflow-auto border border-line bg-ground p-3 text-[11px] leading-[1.5] text-ash whitespace-pre-wrap">
+            {openFile.text != null
+              ? openFile.text
+              : `(binary file, ${openFile.size} bytes - not shown as text)`}
+          </pre>
+        </section>
+      )}
+
       {/* the honest note: which tier is active */}
       <div className="border border-line bg-raised/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
         {rpcReady ? (
           <>
             <span className="text-ash">Decoding.</span> A .proto set is served, so{" "}
-            <span className="text-eyeshine-dim">system.info</span> reads as a table
-            above; the wire monitor still shows the raw stream underneath.
+            <span className="text-eyeshine-dim">system.info</span> and the file
+            browser work; open a text file (.nfc, .sub, .ir, a BadUSB script) and{" "}
+            <span className="text-eyeshine-dim">Send to audit</span> to run it
+            through the analysis. The wire monitor still shows the raw stream.
           </>
         ) : (
           <>

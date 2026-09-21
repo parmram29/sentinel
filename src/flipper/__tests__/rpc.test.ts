@@ -131,7 +131,7 @@ describe("F.3 RpcSession.systemInfo", () => {
 });
 
 describe("F.3 RpcSession.storageList", () => {
-  it("collects file names across a streamed listing", async () => {
+  it("collects entries across a streamed listing, marking directories", async () => {
     const written: Uint8Array[] = [];
     const session = new RpcSession(jsonCodec, async (f) => {
       written.push(f);
@@ -143,9 +143,36 @@ describe("F.3 RpcSession.storageList", () => {
     expect(req.storage_list_request).toEqual({ path: "/ext" });
     const id = req.command_id;
 
-    session.feed(wire({ command_id: id, has_next: true, storage_list_response: { file: [{ name: "nfc" }, { name: "subghz" }] } }));
-    session.feed(wire({ command_id: id, has_next: false, storage_list_response: { file: [{ name: "update" }] } }));
+    // type 1 is a directory, type 0 a file; size arrives as a string.
+    session.feed(wire({ command_id: id, has_next: true, storage_list_response: { file: [{ name: "nfc", type: 1, size: 0 }, { name: "subghz", type: 1, size: 0 }] } }));
+    session.feed(wire({ command_id: id, has_next: false, storage_list_response: { file: [{ name: "card.nfc", type: 0, size: "482" }] } }));
 
-    expect(await call).toEqual(["nfc", "subghz", "update"]);
+    expect(await call).toEqual([
+      { name: "nfc", isDir: true, size: 0 },
+      { name: "subghz", isDir: true, size: 0 },
+      { name: "card.nfc", isDir: false, size: 482 },
+    ]);
+  });
+});
+
+describe("F.3 RpcSession.storageRead", () => {
+  it("concatenates the streamed file chunks into one buffer", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    const call = session.storageRead("/ext/nfc/card.nfc");
+    await vi.waitFor(() => expect(written.length).toBe(1));
+    const req = readRequest(written[0]);
+    expect(req.storage_read_request).toEqual({ path: "/ext/nfc/card.nfc" });
+    const id = req.command_id;
+
+    // Two chunks; JSON cannot carry raw bytes, so the fake codec passes arrays
+    // that the reader turns back into a Uint8Array - the assembly is what matters.
+    session.feed(wire({ command_id: id, has_next: true, storage_read_response: { file: { data: [70, 105] } } }));
+    session.feed(wire({ command_id: id, has_next: false, storage_read_response: { file: { data: [108, 101] } } }));
+
+    expect(Array.from(await call)).toEqual([70, 105, 108, 101]); // "File"
   });
 });
