@@ -50,13 +50,15 @@ import NotFound from "./client/07-screens/NotFound";
 import { navigate, routeFor, type Route } from "./client/01-config/route";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
+import Telemetry from "./client/08-components/Telemetry";
+import ConsoleStrip from "./client/08-components/ConsoleStrip";
 import PayloadEditor from "./client/08-components/PayloadEditor";
 import FileExplorer from "./client/08-components/FileExplorer";
 import UrlScanPanel from "./client/08-components/UrlScanPanel";
-import CliPanel from "./client/08-components/CliPanel";
+import DevicePanel from "./client/08-components/DevicePanel";
 import ReportPanel from "./client/08-components/ReportPanel";
 import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPanel";
-import DevModePanel from "./client/08-components/DevModePanel";
+import TerminalOverlay from "./client/08-components/TerminalOverlay";
 
 export default function App() {
   // WHICH SCREEN, DECIDED BEFORE ANYTHING EXPENSIVE RUNS.
@@ -88,9 +90,9 @@ export default function App() {
   const history = useAuditHistory();
 
   const [rightView, setRightView] = useState<"report" | "history">("report");
-  const [activeTab, setActiveTab] = useState<"payload" | "cli" | "url">("payload");
+  const [activeTab, setActiveTab] = useState<"payload" | "url" | "device">("payload");
   const [showFileList, setShowFileList] = useState(true);
-  const [isDevMode, setIsDevMode] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
 
   // maxPayload is 0 until the server answers; nothing renders until then.
   const workspace = useFileWorkspace(editor, config?.maxPayload ?? 0);
@@ -180,10 +182,10 @@ export default function App() {
 
   const isDemoVisitor = !auth.session;
   const cliAvailable = config.cliEnabled && !!auth.session;
-  // The CLI tab can disappear underneath a selection (on logout, or when the
-  // server has execution disabled), so fall back rather than render a panel
-  // whose tab is gone.
-  const tab = activeTab === "cli" && !cliAvailable ? "payload" : activeTab;
+  // The Device panel gates itself on a session (its own message), so no tab
+  // needs to disappear underneath a selection any more; the CLI moved behind
+  // the shield overlay entirely.
+  const tab = activeTab;
 
   const clearAll = () => {
     editor.setInputCode("");
@@ -209,10 +211,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-ground text-ash font-sans selection:bg-eyeshine/30 flex flex-col">
+    <div className="h-screen flex flex-col overflow-hidden bg-ground text-bone font-sans selection:bg-eyeshine/30">
       <AppHeader
-        isDevMode={isDevMode}
-        onToggleDevMode={() => setIsDevMode((d) => !d)}
+        terminalOpen={terminalOpen}
+        onToggleTerminal={() => setTerminalOpen((o) => !o)}
         isDemoVisitor={isDemoVisitor}
         userEmail={auth.session?.email}
         onPrivacy={() => {
@@ -230,7 +232,7 @@ export default function App() {
 
       {isDemoVisitor && (
         <div className="border-b border-eyeshine-dim bg-eyeshine/5 shrink-0">
-          <div className="max-w-7xl mx-auto px-4 py-2 flex items-center gap-2 text-[11px] font-mono text-eyeshine/90">
+          <div className="w-full px-4 py-2 flex items-center gap-2 text-[11px] font-mono text-eyeshine/90">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>
               Public demo - run an audit with no account. Payloads up to{" "}
@@ -240,58 +242,67 @@ export default function App() {
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-2 gap-6 flex-1 h-full min-h-0">
-        {/* ---------------- left: input ---------------- */}
-        <div className="flex flex-col gap-4 h-full min-h-[400px]">
-          {isDevMode && (
-            <DevModePanel
-              onClose={() => setIsDevMode(false)}
-              onInjectPayload={() =>
-                editor.setInputCode(
-                  (p) => p + "\n// [DEV-INJECT]: Bypass standard validation check\n",
-                )
-              }
-              auditResult={editor.auditResult}
-            />
-          )}
+      {/* command bar - full width, the cockpit's controls */}
+      <div className="shrink-0 bg-surface border-b border-line px-3 py-2">
+        <PayloadToolbar
+          tab={tab}
+          setActiveTab={setActiveTab}
+          cliAvailable={cliAvailable}
+          fileInputRef={workspace.fileInputRef}
+          folderInputRef={workspace.folderInputRef}
+          onFileUpload={workspace.handleFileUpload}
+          hasContent={Boolean(editor.inputCode || workspace.files.length > 0)}
+          onClear={clearAll}
+          pendingCount={cost.pending.length}
+          affordable={cost.affordable}
+          showCost={cost.showCost}
+          pendingCost={cost.pendingCost}
+          runBudget={cost.runBudget}
+          isAuditing={runner.isAuditing}
+          isBatchRunning={runner.isBatchRunning}
+          canRunSingle={Boolean(editor.inputCode.trim())}
+          onRunAudit={() => runner.runAudit()}
+          onRunBatch={runner.runBatchAudit}
+        />
+      </div>
 
-          <PayloadToolbar
-            tab={tab}
-            setActiveTab={setActiveTab}
-            cliAvailable={cliAvailable}
-            fileInputRef={workspace.fileInputRef}
-            folderInputRef={workspace.folderInputRef}
-            onFileUpload={workspace.handleFileUpload}
-            hasContent={Boolean(editor.inputCode || workspace.files.length > 0)}
-            onClear={clearAll}
-            pendingCount={cost.pending.length}
-            affordable={cost.affordable}
-            showCost={cost.showCost}
-            pendingCost={cost.pendingCost}
-            runBudget={cost.runBudget}
-            isAuditing={runner.isAuditing}
-            isBatchRunning={runner.isBatchRunning}
-            canRunSingle={Boolean(editor.inputCode.trim())}
-            onRunAudit={() => runner.runAudit()}
-            onRunBatch={runner.runBatchAudit}
+      <Telemetry
+        files={workspace.files.length}
+        audited={workspace.files.filter((f) => f.status === "done").length}
+        skipped={workspace.skippedCount}
+        pending={cost.pending.length}
+        tokens={cost.showCost ? cost.pendingTokens : undefined}
+        costUsd={cost.showCost ? cost.pendingCost : null}
+        engine={config.model}
+        isAuditing={runner.isAuditing}
+      />
+
+      {/* the cockpit: TREE | SOURCE | FINDINGS. Stacks on a phone, three
+          columns from lg up. The whole band scrolls on mobile; on desktop each
+          panel scrolls inside its own frame. */}
+      <main
+        className={`relative flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 ${
+          tab === "payload"
+            ? "lg:grid-cols-[264px_minmax(360px,1fr)_360px]"
+            : "lg:grid-cols-[minmax(360px,1fr)_360px]"
+        }`}
+      >
+        {/* the one animation: a gold scanline that sweeps once per run */}
+        {runner.isAuditing && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 right-0 h-0.5 z-10 bg-gradient-to-r from-transparent via-eyeshine to-transparent"
+            style={{ top: 0, animation: "ksweep 0.55s ease-in-out" }}
           />
+        )}
 
-          {tab === "url" ? (
-            <UrlScanPanel
-              urlInput={urlScan.urlInput}
-              setUrlInput={urlScan.setUrlInput}
-              isFetchingUrl={urlScan.isFetchingUrl}
-              onFetch={urlScan.fetchUrl}
-              urlFetchResult={urlScan.urlFetchResult}
-              showSourcePrompt={urlScan.showSourcePrompt}
-              onDismissPrompt={() => urlScan.setShowSourcePrompt(false)}
-              urlSourceCode={urlScan.urlSourceCode}
-              setUrlSourceCode={urlScan.setUrlSourceCode}
-              onAudit={runUrlAudit}
-              isAuditing={runner.isAuditing}
-            />
-          ) : tab === "payload" ? (
-            <div className="flex-1 flex flex-col gap-3 min-h-0">
+        {/* TREE - only when there is a file workspace to browse */}
+        {tab === "payload" && (
+          <section className="flex flex-col min-h-[45vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-line bg-surface">
+            <div className="h-[34px] shrink-0 px-3 flex items-center bg-raised border-b border-line font-display text-[10.5px] font-bold uppercase tracking-[0.22em] text-ash">
+              Target Tree
+            </div>
+            <div className="flex-1 overflow-auto p-3">
               <FileExplorer
                 workspace={{
                   files: workspace.files,
@@ -328,46 +339,62 @@ export default function App() {
                 expanded={showFileList}
                 onToggleExpanded={() => setShowFileList((v) => !v)}
               />
+            </div>
+          </section>
+        )}
+
+        {/* SOURCE - the payload editor, the URL panel, or the CLI panel */}
+        <section className="flex flex-col min-h-[45vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-line bg-surface">
+          <div className="h-[34px] shrink-0 px-3 flex items-center gap-2 bg-raised border-b border-line">
+            <span className="font-mono text-[11px] text-ash truncate">
+              {workspace.activePath ??
+                (tab === "url" ? "url scan" : tab === "device" ? "device / flipper" : "payload")}
+            </span>
+          </div>
+          <div className="flex-1 overflow-auto p-3">
+            {tab === "url" ? (
+              <UrlScanPanel
+                urlInput={urlScan.urlInput}
+                setUrlInput={urlScan.setUrlInput}
+                isFetchingUrl={urlScan.isFetchingUrl}
+                onFetch={urlScan.fetchUrl}
+                urlFetchResult={urlScan.urlFetchResult}
+                showSourcePrompt={urlScan.showSourcePrompt}
+                onDismissPrompt={() => urlScan.setShowSourcePrompt(false)}
+                urlSourceCode={urlScan.urlSourceCode}
+                setUrlSourceCode={urlScan.setUrlSourceCode}
+                onAudit={runUrlAudit}
+                isAuditing={runner.isAuditing}
+              />
+            ) : tab === "device" ? (
+              <DevicePanel available={Boolean(auth.session)} />
+            ) : (
               <PayloadEditor
                 inputCode={editor.inputCode}
                 setInputCode={editor.setInputCode}
                 activePath={workspace.activePath}
                 maxPayload={config.maxPayload}
               />
-            </div>
-          ) : (
-            <CliPanel
-              cliCommand={cli.cliCommand}
-              setCliCommand={cli.setCliCommand}
-              isExecutingCli={cli.isExecutingCli}
-              cliOutput={cli.cliOutput}
-              onRun={cli.runCliCommand}
-              onSendToPayload={(stdout) => {
-                editor.setInputCode((p) =>
-                  p ? `${p}\n\nSTDOUT:\n${stdout}` : `STDOUT:\n${stdout}`,
-                );
-                setActiveTab("payload");
-              }}
-            />
-          )}
-        </div>
+            )}
+          </div>
+        </section>
 
-        {/* ---------------- right: output ---------------- */}
-        <div className="flex flex-col gap-4 h-full min-h-[400px] lg:overflow-hidden">
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <h2 className="text-xs font-mono uppercase tracking-widest text-ash flex items-center gap-2">
+        {/* FINDINGS - the ranked report, or the history */}
+        <section className="flex flex-col min-h-[45vh] lg:min-h-0 bg-surface">
+          <div className="h-[34px] shrink-0 px-3 flex items-center justify-between gap-2 bg-raised border-b border-line font-display text-[10.5px] font-bold uppercase tracking-[0.22em] text-ash">
+            <span className="flex items-center gap-2">
               {rightView === "history" ? (
                 <>
-                  <History className="w-4 h-4" />
-                  Audit History
+                  <History className="w-3.5 h-3.5" />
+                  History
                 </>
               ) : (
                 <>
-                  <ShieldAlert className="w-4 h-4" />
-                  Audit Report
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Findings
                 </>
               )}
-            </h2>
+            </span>
             <div className="flex items-center gap-2">
               {rightView === "history" && history.history.length > 0 && (
                 <HistoryActions
@@ -378,16 +405,15 @@ export default function App() {
               {rightView === "report" && editor.auditResult && (
                 <button
                   onClick={() => exportReport(editor.auditResult)}
-                  className="flex items-center gap-2 px-3 py-2 bg-raised hover:bg-raised text-ash font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors border border-line"
+                  className="flex items-center gap-1.5 px-2 py-1 bg-raised hover:bg-line-soft text-ash hover:text-bone font-mono text-[10px] uppercase tracking-wider font-semibold rounded-[2px] transition-colors border border-line"
                 >
-                  <Download className="w-4 h-4" />
-                  <span className="hidden sm:inline-block">Export Sheet</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline-block">Export</span>
                 </button>
               )}
             </div>
           </div>
-
-          <div className="flex-1 rounded-lg border border-line bg-surface overflow-y-auto p-4 flex flex-col gap-6">
+          <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-6">
             {rightView === "history" ? (
               <HistoryPanel
                 sessionGroups={history.sessionGroups}
@@ -401,8 +427,37 @@ export default function App() {
               />
             )}
           </div>
-        </div>
+        </section>
       </main>
+
+      <ConsoleStrip
+        engine={config.model}
+        isAuditing={runner.isAuditing}
+        findingCount={editor.auditResult?.findings?.length ?? 0}
+        pending={cost.pending.length}
+        spentUsd={cost.showCost ? runner.spentUsd : null}
+        target={
+          workspace.activePath ?? (tab === "url" ? "url" : tab === "device" ? "device" : "payload")
+        }
+      />
+
+      <TerminalOverlay
+        open={terminalOpen}
+        onClose={() => setTerminalOpen(false)}
+        available={cliAvailable}
+        cliCommand={cli.cliCommand}
+        setCliCommand={cli.setCliCommand}
+        isExecutingCli={cli.isExecutingCli}
+        cliOutput={cli.cliOutput}
+        onRun={cli.runCliCommand}
+        onSendToPayload={(stdout) => {
+          editor.setInputCode((p) =>
+            p ? `${p}\n\nSTDOUT:\n${stdout}` : `STDOUT:\n${stdout}`,
+          );
+          setActiveTab("payload");
+          setTerminalOpen(false);
+        }}
+      />
 
       {/*
         The challenge needs somewhere to draw, even though it usually draws
