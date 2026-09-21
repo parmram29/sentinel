@@ -23,14 +23,15 @@
  *    second one into a folder picker - non-standard, but supported everywhere
  *    that matters.
  */
-import { Code, Files, Globe, Loader2, ShieldAlert, Terminal, Trash2, Upload } from "lucide-react";
+import { Code, Cpu, Files, Globe, Loader2, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { formatUsd } from "../../lib/estimate";
 
-type Tab = "payload" | "cli" | "url";
+type Tab = "payload" | "url" | "device";
 
 interface Props {
   tab: Tab;
   setActiveTab: (t: Tab) => void;
+  /** Kept for the tab set's shape; the terminal now lives behind the shield. */
   cliAvailable: boolean;
 
   fileInputRef: React.RefObject<HTMLInputElement>;
@@ -74,15 +75,13 @@ export default function PayloadToolbar(p: Props) {
           <Code className="w-4 h-4" />
           Target Payload
         </button>
-        {p.cliAvailable && (
-          <button onClick={() => p.setActiveTab("cli")} className={tabClass("cli")}>
-            <Terminal className="w-4 h-4" />
-            CLI / Scripts
-          </button>
-        )}
         <button onClick={() => p.setActiveTab("url")} className={tabClass("url")}>
           <Globe className="w-4 h-4" />
           URL Scan
+        </button>
+        <button onClick={() => p.setActiveTab("device")} className={tabClass("device")}>
+          <Cpu className="w-4 h-4" />
+          Device
         </button>
       </div>
 
