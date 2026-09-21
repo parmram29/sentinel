@@ -36,7 +36,9 @@ export interface RuntimeConfig {
    * here rather than built into the bundle so one build runs anywhere (7.5).
    */
   captcha: { provider: "turnstile"; siteKey: string } | null;
-  /** Cost fields below are served only to operators. */
+  /** Fields below are served only to operators. */
+  /** The terminal's UX passphrase (C8.11), set in .env; undefined pre-login. */
+  terminalPassphrase?: string;
   model?: string;
   rate?: ModelRate;
   maxOutputTokens?: number;

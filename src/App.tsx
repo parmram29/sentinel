@@ -453,6 +453,7 @@ export default function App() {
         open={terminalOpen}
         onClose={() => setTerminalOpen(false)}
         available={cliAvailable}
+        passphrase={config.terminalPassphrase}
         cliCommand={cli.cliCommand}
         setCliCommand={cli.setCliCommand}
         isExecutingCli={cli.isExecutingCli}
