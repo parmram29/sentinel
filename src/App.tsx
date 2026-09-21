@@ -367,7 +367,15 @@ export default function App() {
                 isAuditing={runner.isAuditing}
               />
             ) : tab === "device" ? (
-              <DevicePanel available={Boolean(auth.session)} />
+              <DevicePanel
+                available={Boolean(auth.session)}
+                onSendToAudit={(text, filename) => {
+                  editor.setInputCode(
+                    `// from Flipper: ${filename}\n${text}`,
+                  );
+                  setActiveTab("payload");
+                }}
+              />
             ) : (
               <PayloadEditor
                 inputCode={editor.inputCode}
