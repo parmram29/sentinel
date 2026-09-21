@@ -23,7 +23,7 @@
  *    margins, so they are gated on operator status.
  */
 import type { Request, Response } from "express";
-import { CLI_EXECUTION_ENABLED } from "../01-config/env.js";
+import { CLI_EXECUTION_ENABLED, TERMINAL_PASSPHRASE } from "../01-config/env.js";
 import {
   MAX_PAYLOAD,
   MAX_TOKENS,
@@ -66,6 +66,9 @@ export async function runtimeRoute(req: Request, res: Response) {
   // the limit applied disagree.
   res.json({
     ...generic,
+    // The terminal's UX passphrase (C8.11). Operator-only, like the cost
+    // fields: a shoulder-surfer reading the public config learns nothing.
+    terminalPassphrase: TERMINAL_PASSPHRASE,
     model: selectModel(0),
     ladder: ladderTiers().map((t) => ({ ...t, rate: rateFor(t.model) })),
     rate: rateFor(selectModel(0)),
