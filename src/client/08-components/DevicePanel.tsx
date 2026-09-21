@@ -29,12 +29,14 @@
  *    - the BLE transport lands beside the USB one.
  */
 import { useEffect, useRef, useState } from "react";
-import { Cable, Radio, ShieldCheck, Usb, X } from "lucide-react";
+import { Cable, Cpu, Radio, ShieldCheck, Usb, X } from "lucide-react";
 import {
   FlipperUsb,
   webBluetoothAvailable,
   webSerialAvailable,
 } from "../../flipper/webserial";
+import { RpcSession } from "../../flipper/rpc";
+import { buildCodec } from "../../flipper/proto-loader";
 
 interface Props {
   /** False for a public demo visitor; the device path needs a session. */
@@ -76,7 +78,14 @@ export default function DevicePanel({ available }: Props) {
   const [stream, setStream] = useState<Uint8Array>(new Uint8Array(0));
   const [bytesSeen, setBytesSeen] = useState(0);
 
+  // The decoded tier, present only when a .proto set is served (F.4). Null keeps
+  // the panel in the honest raw-monitor state.
+  const [rpcReady, setRpcReady] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [deviceInfo, setDeviceInfo] = useState<Record<string, string> | null>(null);
+
   const usbRef = useRef<FlipperUsb | null>(null);
+  const rpcRef = useRef<RpcSession | null>(null);
   const t0Ref = useRef<number>(0);
 
   const addLog = (msg: string) => {
@@ -98,6 +107,9 @@ export default function DevicePanel({ available }: Props) {
     setLog([]);
     setStream(new Uint8Array(0));
     setBytesSeen(0);
+    setDeviceInfo(null);
+    setRpcReady(false);
+    rpcRef.current = null;
 
     const usb = new FlipperUsb({
       onLog: addLog,
@@ -110,6 +122,8 @@ export default function DevicePanel({ available }: Props) {
             ? joined.slice(joined.length - MONITOR_TAIL)
             : joined;
         });
+        // Feed the decoded tier too, when it is wired. It ignores CLI garbage.
+        rpcRef.current?.feed(bytes);
       },
       onClosed: () => {
         setConnected(false);
@@ -121,12 +135,35 @@ export default function DevicePanel({ available }: Props) {
     try {
       await usb.connect();
       setConnected(true);
-      addLog("connected - streaming raw bytes. Decoded system.info arrives with a .proto set.");
+      // Try to build the decoded tier. Absence is normal (no .proto set yet):
+      // log why and stay in the raw monitor rather than pretend we can decode.
+      try {
+        const codec = await buildCodec();
+        rpcRef.current = new RpcSession(codec, (frame) => usb.writeFrame(frame));
+        setRpcReady(true);
+        addLog("proto set loaded - system.info decoding is available");
+      } catch (e) {
+        addLog(`raw monitor only: ${e instanceof Error ? e.message : String(e)}`);
+      }
     } catch (e) {
       addLog(e instanceof Error ? e.message : String(e));
       usbRef.current = null;
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function readInfo() {
+    if (!rpcRef.current || reading) return;
+    setReading(true);
+    try {
+      const props = await rpcRef.current.systemInfo();
+      setDeviceInfo(props);
+      addLog(`system.info: ${Object.keys(props).length} properties`);
+    } catch (e) {
+      addLog(`system.info failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setReading(false);
     }
   }
 
@@ -136,6 +173,8 @@ export default function DevicePanel({ available }: Props) {
       await usbRef.current?.disconnect();
     } finally {
       usbRef.current = null;
+      rpcRef.current = null;
+      setRpcReady(false);
       setConnected(false);
       setBusy(false);
     }
@@ -183,14 +222,26 @@ export default function DevicePanel({ available }: Props) {
             {busy ? "Opening..." : "Connect over USB"}
           </button>
         ) : (
-          <button
-            onClick={disconnect}
-            disabled={busy}
-            className="flex items-center gap-2 h-9 px-4 border border-line text-ash hover:border-[var(--color-gravity-0)] hover:text-[var(--color-gravity-0)] uppercase tracking-[0.1em] text-[11px] transition-colors"
-          >
-            <X className="h-3.5 w-3.5" />
-            Disconnect
-          </button>
+          <>
+            {rpcReady && (
+              <button
+                onClick={readInfo}
+                disabled={reading}
+                className="flex items-center gap-2 h-9 px-4 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-bold uppercase tracking-[0.1em] text-[11px] transition-colors"
+              >
+                <Cpu className="h-3.5 w-3.5" />
+                {reading ? "Reading..." : "Read system.info"}
+              </button>
+            )}
+            <button
+              onClick={disconnect}
+              disabled={busy}
+              className="flex items-center gap-2 h-9 px-4 border border-line text-ash hover:border-[var(--color-gravity-0)] hover:text-[var(--color-gravity-0)] uppercase tracking-[0.1em] text-[11px] transition-colors"
+            >
+              <X className="h-3.5 w-3.5" />
+              Disconnect
+            </button>
+          </>
         )}
         {!hasSerial && (
           <span className="text-muted">
@@ -199,13 +250,44 @@ export default function DevicePanel({ available }: Props) {
         )}
       </div>
 
-      {/* the honest note about the decoded tier */}
+      {/* decoded device info, when a .proto set is present */}
+      {deviceInfo && (
+        <section>
+          <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
+            Device info
+          </div>
+          <div className="border border-line bg-ground">
+            {Object.entries(deviceInfo).map(([k, v]) => (
+              <div
+                key={k}
+                className="flex justify-between gap-4 border-b border-line px-3 py-1.5 last:border-b-0 text-[11px]"
+              >
+                <span className="text-muted">{k}</span>
+                <span className="text-bone tabular-nums">{v}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* the honest note: which tier is active */}
       <div className="border border-line bg-raised/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-        <span className="text-ash">Raw monitor.</span> This proves the link and
-        the RPC handshake. Decoded <span className="text-eyeshine-dim">system.info</span>{" "}
-        needs the Momentum .proto set for your firmware installed in{" "}
-        <span className="text-ash">data/flipper-proto/</span>; the tested framing
-        is already wired for it.
+        {rpcReady ? (
+          <>
+            <span className="text-ash">Decoding.</span> A .proto set is served, so{" "}
+            <span className="text-eyeshine-dim">system.info</span> reads as a table
+            above; the wire monitor still shows the raw stream underneath.
+          </>
+        ) : (
+          <>
+            <span className="text-ash">Raw monitor.</span> This proves the link and
+            the RPC handshake. Decoded{" "}
+            <span className="text-eyeshine-dim">system.info</span> needs the Momentum
+            .proto set for your firmware served under{" "}
+            <span className="text-ash">/flipper-proto/</span>; the tested framing is
+            already wired for it.
+          </>
+        )}
       </div>
 
       {/* raw byte monitor */}

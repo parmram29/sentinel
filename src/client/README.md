@@ -92,6 +92,7 @@ Presentational. They receive props and draw; they do not fetch or decide.
 | `UrlScanPanel.tsx` | URL input and the source prompt |
 | `CliPanel.tsx` | Presets, command box, terminal |
 | `TerminalOverlay.tsx` | Passphrase-gated overlay that holds `CliPanel` |
+| `DevicePanel.tsx` | The Flipper: connect, wire monitor, decoded system.info |
 | `Telemetry.tsx` | The stat strip under the command bar |
 | `ConsoleStrip.tsx` | The bottom status band |
 | `ReportPanel.tsx` | Findings, tips, management summary |
