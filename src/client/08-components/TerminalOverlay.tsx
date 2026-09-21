@@ -18,9 +18,11 @@
  *    treating it as real security would be the mistake the whole project
  *    refuses to make.
  *
- *    Because it is not a secret, the expected value is a plain constant an
- *    operator edits here. It is NOT read from a VITE_ env (that would inline it
- *    into the public bundle AND pretend it was a server secret, wrong twice).
+ *    Because it is not a secret, the expected value is set in plain .env
+ *    (TERMINAL_PASSPHRASE) and served to operators via /api/runtime (7.5) - not
+ *    read from a VITE_ env, which would inline it into the public bundle AND
+ *    pretend it was a server secret, wrong twice. The constant below is only the
+ *    fallback for an install that sets nothing.
  *
  *  ARMED FOR THE SESSION
  *    Once the passphrase is accepted it stays armed until the tab closes
@@ -36,8 +38,8 @@ import { LockKeyhole, ShieldCheck, TerminalSquare, X } from "lucide-react";
 import CliPanel from "./CliPanel";
 import type { CliExecutionResult } from "../../types";
 
-/** The operator's second password. Change this. See the header: UX, not security. */
-const TERMINAL_PASSPHRASE = "hunt-the-weakness";
+/** Fallback when the server sends no TERMINAL_PASSPHRASE. See the header. */
+const DEFAULT_PASSPHRASE = "hunt-the-weakness";
 const ARMED_KEY = "kanaima.terminal.armed";
 
 function readArmed(): boolean {
@@ -53,6 +55,8 @@ interface Props {
   onClose: () => void;
   /** False when the server has CLI disabled or nobody is signed in. */
   available: boolean;
+  /** From /api/runtime (operator-only); falls back to the default constant. */
+  passphrase?: string;
   cliCommand: string;
   setCliCommand: (v: string) => void;
   isExecutingCli: boolean;
@@ -81,7 +85,7 @@ export default function TerminalOverlay(p: Props) {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (entry === TERMINAL_PASSPHRASE) {
+    if (entry === (p.passphrase || DEFAULT_PASSPHRASE)) {
       try {
         sessionStorage.setItem(ARMED_KEY, "1");
       } catch {
