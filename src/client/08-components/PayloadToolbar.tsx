@@ -148,7 +148,15 @@ export default function PayloadToolbar(p: Props) {
           <button
             onClick={p.onRunAudit}
             disabled={p.isAuditing || p.isBatchRunning || !p.canRunSingle}
-            className="flex items-center gap-2 px-4 py-2 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors"
+            style={
+              p.isAuditing || p.isBatchRunning || !p.canRunSingle
+                ? undefined
+                : {
+                    clipPath:
+                      "polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px))",
+                  }
+            }
+            className="flex items-center gap-2 px-4 py-2 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-bold transition-colors"
           >
             {p.isAuditing ? (
               <>

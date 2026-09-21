@@ -62,7 +62,7 @@ export default function AppHeader({
 }: Props) {
   return (
     <header className="sticky top-0 z-10 shrink-0 border-b border-line bg-surface">
-      <div className="mx-auto flex h-[58px] max-w-7xl items-center gap-5 px-4">
+      <div className="flex h-[58px] w-full items-center gap-5 px-4">
         <KanaimaLockup />
 
         <div className="ml-auto flex items-center gap-2">
