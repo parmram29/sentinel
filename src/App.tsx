@@ -369,10 +369,9 @@ export default function App() {
             ) : tab === "device" ? (
               <DevicePanel
                 available={Boolean(auth.session)}
-                onSendToAudit={(text, filename) => {
-                  editor.setInputCode(
-                    `// from Flipper: ${filename}\n${text}`,
-                  );
+                onSendToAudit={(text) => {
+                  // text already carries the Flipper context/preamble (F.6).
+                  editor.setInputCode(text);
                   setActiveTab("payload");
                 }}
               />

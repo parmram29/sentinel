@@ -67,6 +67,8 @@ export class RpcSession {
   private readonly reader: SyncingFrameReader;
   private readonly inbox: PbMain[] = [];
   private readonly waiters: ((m: PbMain) => void)[] = [];
+  /** Handlers for UNSOLICITED streamed messages, keyed by content field. */
+  private readonly handlers = new Map<string, (m: PbMain) => void>();
   private nextId = 0;
 
   /**
@@ -94,13 +96,40 @@ export class RpcSession {
     return this.reader.isSynced;
   }
 
-  /** Hand the session whatever the transport read. Decoded messages are queued. */
+  /**
+   * Hand the session whatever the transport read. A message that carries a
+   * subscribed field (a screen frame, say) goes to that handler; everything else
+   * is queued for the request/response path.
+   */
   feed(chunk: Uint8Array): void {
     for (const frame of this.reader.push(chunk)) {
       // The reader already proved this decodes; decoding again here is the one
       // extra parse, and it keeps the reader's validator side-effect free.
-      this.deliver(this.codec.decode(frame));
+      const message = this.codec.decode(frame);
+      if (!this.dispatch(message)) this.deliver(message);
     }
+  }
+
+  /**
+   * Route a message to a streamed-field handler if one is registered. Returns
+   * true when it was consumed, so it is not also queued as a reply. Screen
+   * frames arrive unsolicited (command_id 0), so the correlation path never
+   * wants them.
+   */
+  private dispatch(message: PbMain): boolean {
+    for (const [field, handler] of this.handlers) {
+      if (message[field] !== undefined) {
+        handler(message);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Subscribe to an unsolicited streamed field. Returns an unsubscribe fn. */
+  on(field: string, handler: (m: PbMain) => void): () => void {
+    this.handlers.set(field, handler);
+    return () => this.handlers.delete(field);
   }
 
   private deliver(message: PbMain): void {
@@ -233,6 +262,31 @@ export class RpcSession {
       at += p.length;
     }
     return out;
+  }
+
+  /**
+   * Start mirroring the device screen. The Flipper answers with an Empty ack and
+   * then streams gui_screen_frame messages (command_id 0) until stopped; each
+   * carries the 1024-byte page-packed framebuffer. Fire-and-forget on the write:
+   * the ack lands in the inbox with our id and a later request skips it by id.
+   */
+  async startScreenStream(onFrame: (data: Uint8Array) => void): Promise<void> {
+    this.on("gui_screen_frame", (m) => {
+      const f = m.gui_screen_frame as { data?: Uint8Array } | undefined;
+      if (f?.data) onFrame(Uint8Array.from(f.data));
+    });
+    await this.sendCommand({ gui_start_screen_stream_request: {} });
+  }
+
+  /** Stop the screen mirror and drop the frame handler. */
+  async stopScreenStream(): Promise<void> {
+    this.handlers.delete("gui_screen_frame");
+    await this.sendCommand({ gui_stop_screen_stream_request: {} });
+  }
+
+  /** Frame and write one command with a fresh id, without awaiting a reply. */
+  private async sendCommand(payload: Record<string, unknown>): Promise<void> {
+    await this.write(frame(this.codec.encode({ command_id: ++this.nextId, ...payload })));
   }
 }
 
