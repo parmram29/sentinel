@@ -173,25 +173,72 @@ export class RpcSession {
   }
 
   /**
-   * List a storage path: a second round-trip that proves request/response beyond
-   * info. Returns the entry names under `path`.
+   * List a storage path. Returns each entry with enough to browse: whether it is
+   * a directory (so the UI can descend) and its size. Flipper's File.type is an
+   * enum where 1 is a directory; size arrives as a string under longs:String.
    */
   async storageList(
     path: string,
     timeoutMs = DEFAULT_TIMEOUT_MS,
-  ): Promise<string[]> {
-    const names: string[] = [];
+  ): Promise<StorageEntry[]> {
+    const entries: StorageEntry[] = [];
     await this.exchange(
       (commandId) => ({ command_id: commandId, storage_list_request: { path } }),
       (reply) => {
         const r = reply.storage_list_response as
-          | { file?: Array<{ name?: string }> }
+          | { file?: Array<{ name?: string; type?: number; size?: number | string }> }
           | undefined;
         if (r && Array.isArray(r.file))
-          for (const f of r.file) if (typeof f.name === "string") names.push(f.name);
+          for (const f of r.file) {
+            if (typeof f.name !== "string") continue;
+            entries.push({
+              name: f.name,
+              isDir: Number(f.type) === 1,
+              size: Number(f.size ?? 0),
+            });
+          }
       },
       timeoutMs,
     );
-    return names;
+    return entries;
   }
+
+  /**
+   * Read a file off the device. The response streams the bytes in chunks
+   * (has_next until the last), so this concatenates every chunk of ours into one
+   * buffer. A Flipper's .nfc/.sub/.ir/BadUSB files are plain text, which is why
+   * the panel can hand what this returns straight to the audit pipeline.
+   */
+  async storageRead(
+    path: string,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+  ): Promise<Uint8Array> {
+    const parts: Uint8Array[] = [];
+    await this.exchange(
+      (commandId) => ({ command_id: commandId, storage_read_request: { path } }),
+      (reply) => {
+        const r = reply.storage_read_response as
+          | { file?: { data?: Uint8Array } }
+          | undefined;
+        const data = r?.file?.data;
+        if (data && data.length) parts.push(Uint8Array.from(data));
+      },
+      timeoutMs,
+    );
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+}
+
+/** One entry from a storage listing: a file or a directory, with its size. */
+export interface StorageEntry {
+  name: string;
+  isDir: boolean;
+  size: number;
 }
