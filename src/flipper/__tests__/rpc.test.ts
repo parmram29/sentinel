@@ -155,6 +155,28 @@ describe("F.3 RpcSession.storageList", () => {
   });
 });
 
+describe("F.3 RpcSession streamed frames", () => {
+  it("routes a subscribed field to its handler, not the reply queue", async () => {
+    const session = new RpcSession(jsonCodec, async () => {});
+    const frames: number[][] = [];
+    session.on("gui_screen_frame", (m) => {
+      const f = m.gui_screen_frame as { data?: number[] };
+      if (f.data) frames.push(f.data);
+    });
+
+    // An unsolicited screen frame (command_id 0) is consumed by the handler.
+    session.feed(wire({ command_id: 0, gui_screen_frame: { data: [1, 2, 3] } } as unknown as PbMain));
+    expect(frames).toEqual([[1, 2, 3]]);
+
+    // A normal reply is unaffected: systemInfo still assembles it.
+    const call = session.systemInfo();
+    await vi.waitFor(() => expect(frames.length).toBe(1));
+    // The request's id: nothing else was written, so it is 1.
+    session.feed(wire({ command_id: 1, has_next: false, system_device_info_response: { key: "a", value: "1" } }));
+    expect(await call).toEqual({ a: "1" });
+  });
+});
+
 describe("F.3 RpcSession.storageRead", () => {
   it("concatenates the streamed file chunks into one buffer", async () => {
     const written: Uint8Array[] = [];

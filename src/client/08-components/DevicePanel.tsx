@@ -6,8 +6,10 @@
  *  WHAT IT DOES
  *    Brings the V0.5 spike (scripts/flipper-spike.html, KEEP) into the product:
  *    feature-detect the transports, open a Flipper over Web Serial, run the RPC
- *    handshake, and show the raw stream the device sends back. It is the first
- *    on-screen proof that the browser reaches the hardware.
+ *    handshake, and show the raw stream the device sends back. With a .proto set
+ *    it also reads system.info, browses and reads the SD card, mirrors the
+ *    device screen live (F.5), and hands a capture to the audit with the context
+ *    that says what it is (F.6).
  *
  *  WHY A RAW MONITOR, NOT system.info YET
  *    Decoding a PB.Main into system.info needs the Momentum .proto set, which is
@@ -35,6 +37,7 @@ import {
   Cpu,
   File as FileIcon,
   Folder,
+  Monitor,
   Radio,
   ShieldCheck,
   Usb,
@@ -47,6 +50,12 @@ import {
 } from "../../flipper/webserial";
 import { RpcSession, type StorageEntry } from "../../flipper/rpc";
 import { buildCodec } from "../../flipper/proto-loader";
+import { SCREEN_H, SCREEN_W, frameToRgba } from "../../flipper/screen";
+import { auditText, summarizeCapture } from "../../flipper/captures";
+
+/** Screen colours: jaguar gold pixels on near-black, echoing the app's palette. */
+const PIXEL_ON: [number, number, number] = [227, 165, 61];
+const PIXEL_OFF: [number, number, number] = [18, 19, 22];
 
 interface Props {
   /** False for a public demo visitor; the device path needs a session. */
@@ -118,9 +127,37 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
   const [browsing, setBrowsing] = useState(false);
   const [openFile, setOpenFile] = useState<{ path: string; text: string | null; size: number } | null>(null);
 
+  // Live screen mirror (gui screen-stream, F.5).
+  const [mirroring, setMirroring] = useState(false);
+
   const usbRef = useRef<FlipperUsb | null>(null);
   const rpcRef = useRef<RpcSession | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const t0Ref = useRef<number>(0);
+
+  const drawFrame = (data: Uint8Array) => {
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    const rgba = frameToRgba(data, PIXEL_ON, PIXEL_OFF);
+    ctx.putImageData(new ImageData(rgba, SCREEN_W, SCREEN_H), 0, 0);
+  };
+
+  async function toggleMirror() {
+    const rpc = rpcRef.current;
+    if (!rpc) return;
+    try {
+      if (mirroring) {
+        await rpc.stopScreenStream();
+        setMirroring(false);
+      } else {
+        await rpc.startScreenStream(drawFrame);
+        setMirroring(true);
+        addLog("screen mirror started");
+      }
+    } catch (e) {
+      addLog(`screen mirror failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   const addLog = (msg: string) => {
     const ms = t0Ref.current ? Math.round(performance.now() - t0Ref.current) : 0;
@@ -143,6 +180,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     setBytesSeen(0);
     setDeviceInfo(null);
     setRpcReady(false);
+    setMirroring(false);
     rpcRef.current = null;
 
     const usb = new FlipperUsb({
@@ -255,6 +293,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
       usbRef.current = null;
       rpcRef.current = null;
       setRpcReady(false);
+      setMirroring(false);
       setEntries(null);
       setOpenFile(null);
       setBrowsePath(ROOT_PATH);
@@ -324,6 +363,17 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
                   <Folder className="h-3.5 w-3.5" />
                   Browse files
                 </button>
+                <button
+                  onClick={toggleMirror}
+                  className={`flex items-center gap-2 h-9 px-4 border uppercase tracking-[0.1em] text-[11px] transition-colors ${
+                    mirroring
+                      ? "border-eyeshine-dim bg-raised text-eyeshine"
+                      : "border-line text-ash hover:border-eyeshine-dim hover:text-eyeshine"
+                  }`}
+                >
+                  <Monitor className="h-3.5 w-3.5" />
+                  {mirroring ? "Stop mirror" : "Mirror screen"}
+                </button>
               </>
             )}
             <button
@@ -342,6 +392,23 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
           </span>
         )}
       </div>
+
+      {/* live screen mirror */}
+      {mirroring && (
+        <section>
+          <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span>Screen</span>
+            <span className="text-live">live</span>
+          </div>
+          <canvas
+            ref={canvasRef}
+            width={SCREEN_W}
+            height={SCREEN_H}
+            className="w-full max-w-[384px] border border-line bg-ground"
+            style={{ imageRendering: "pixelated", aspectRatio: `${SCREEN_W} / ${SCREEN_H}` }}
+          />
+        </section>
+      )}
 
       {/* decoded device info, when a .proto set is present */}
       {deviceInfo && (
@@ -406,40 +473,62 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         </section>
       )}
 
-      {/* an opened file: preview, and hand it to the audit */}
-      {openFile && (
-        <section>
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.16em] text-muted">
-            <span className="normal-case tracking-normal text-ash truncate">{openFile.path}</span>
-            {openFile.text != null && onSendToAudit && (
-              <button
-                onClick={() =>
-                  onSendToAudit(openFile.text as string, openFile.path.split("/").pop() ?? "flipper-file")
-                }
-                className="flex items-center gap-1.5 h-7 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground font-bold uppercase tracking-[0.1em] text-[10px] transition-colors"
-              >
-                <Cpu className="h-3 w-3" />
-                Send to audit
-              </button>
+      {/* an opened file: what it is, a preview, and hand it to the audit */}
+      {openFile && (() => {
+        const name = openFile.path.split("/").pop() ?? "flipper-file";
+        const capture = openFile.text != null ? summarizeCapture(name, openFile.text) : null;
+        return (
+          <section>
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.16em] text-muted">
+              <span className="normal-case tracking-normal text-ash truncate">
+                {openFile.path}
+                {capture && <span className="ml-2 text-eyeshine-dim">{capture.kind}</span>}
+              </span>
+              {openFile.text != null && onSendToAudit && (
+                <button
+                  onClick={() => onSendToAudit(auditText(name, openFile.text as string), name)}
+                  className="flex items-center gap-1.5 h-7 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground font-bold uppercase tracking-[0.1em] text-[10px] transition-colors"
+                >
+                  <Cpu className="h-3 w-3" />
+                  Send to audit
+                </button>
+              )}
+            </div>
+
+            {/* recognised capture: the fields that matter, above the raw text */}
+            {capture && capture.fields.length > 0 && (
+              <div className="mb-2 border border-line bg-ground">
+                {capture.fields.map((f) => (
+                  <div
+                    key={f.label}
+                    className="flex justify-between gap-4 border-b border-line px-3 py-1 last:border-b-0 text-[11px]"
+                  >
+                    <span className="text-muted">{f.label}</span>
+                    <span className="text-bone truncate">{f.value}</span>
+                  </div>
+                ))}
+              </div>
             )}
-          </div>
-          <pre className="max-h-56 overflow-auto border border-line bg-ground p-3 text-[11px] leading-[1.5] text-ash whitespace-pre-wrap">
-            {openFile.text != null
-              ? openFile.text
-              : `(binary file, ${openFile.size} bytes - not shown as text)`}
-          </pre>
-        </section>
-      )}
+
+            <pre className="max-h-56 overflow-auto border border-line bg-ground p-3 text-[11px] leading-[1.5] text-ash whitespace-pre-wrap">
+              {openFile.text != null
+                ? openFile.text
+                : `(binary file, ${openFile.size} bytes - not shown as text)`}
+            </pre>
+          </section>
+        );
+      })()}
 
       {/* the honest note: which tier is active */}
       <div className="border border-line bg-raised/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
         {rpcReady ? (
           <>
             <span className="text-ash">Decoding.</span> A .proto set is served, so{" "}
-            <span className="text-eyeshine-dim">system.info</span> and the file
-            browser work; open a text file (.nfc, .sub, .ir, a BadUSB script) and{" "}
-            <span className="text-eyeshine-dim">Send to audit</span> to run it
-            through the analysis. The wire monitor still shows the raw stream.
+            <span className="text-eyeshine-dim">system.info</span>, the file
+            browser and the <span className="text-eyeshine-dim">screen mirror</span>{" "}
+            work. Open a capture (.nfc, .sub, .ir, a BadUSB script) to see its
+            fields, then <span className="text-eyeshine-dim">Send to audit</span>{" "}
+            to have the model assess it. The wire monitor still shows the raw stream.
           </>
         ) : (
           <>
