@@ -58,7 +58,7 @@ import UrlScanPanel from "./client/08-components/UrlScanPanel";
 import CliPanel from "./client/08-components/CliPanel";
 import ReportPanel from "./client/08-components/ReportPanel";
 import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPanel";
-import DevModePanel from "./client/08-components/DevModePanel";
+import TerminalOverlay from "./client/08-components/TerminalOverlay";
 
 export default function App() {
   // WHICH SCREEN, DECIDED BEFORE ANYTHING EXPENSIVE RUNS.
@@ -92,7 +92,7 @@ export default function App() {
   const [rightView, setRightView] = useState<"report" | "history">("report");
   const [activeTab, setActiveTab] = useState<"payload" | "cli" | "url">("payload");
   const [showFileList, setShowFileList] = useState(true);
-  const [isDevMode, setIsDevMode] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
 
   // maxPayload is 0 until the server answers; nothing renders until then.
   const workspace = useFileWorkspace(editor, config?.maxPayload ?? 0);
@@ -213,8 +213,8 @@ export default function App() {
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-ground text-bone font-sans selection:bg-eyeshine/30">
       <AppHeader
-        isDevMode={isDevMode}
-        onToggleDevMode={() => setIsDevMode((d) => !d)}
+        terminalOpen={terminalOpen}
+        onToggleTerminal={() => setTerminalOpen((o) => !o)}
         isDemoVisitor={isDemoVisitor}
         userEmail={auth.session?.email}
         onPrivacy={() => {
@@ -243,18 +243,7 @@ export default function App() {
       )}
 
       {/* command bar - full width, the cockpit's controls */}
-      <div className="shrink-0 bg-surface border-b border-line px-3 py-2 flex flex-col gap-2">
-        {isDevMode && (
-          <DevModePanel
-            onClose={() => setIsDevMode(false)}
-            onInjectPayload={() =>
-              editor.setInputCode(
-                (p) => p + "\n// [DEV-INJECT]: Bypass standard validation check\n",
-              )
-            }
-            auditResult={editor.auditResult}
-          />
-        )}
+      <div className="shrink-0 bg-surface border-b border-line px-3 py-2">
         <PayloadToolbar
           tab={tab}
           setActiveTab={setActiveTab}
@@ -462,6 +451,24 @@ export default function App() {
         target={
           workspace.activePath ?? (tab === "url" ? "url" : tab === "cli" ? "cli" : "payload")
         }
+      />
+
+      <TerminalOverlay
+        open={terminalOpen}
+        onClose={() => setTerminalOpen(false)}
+        available={cliAvailable}
+        cliCommand={cli.cliCommand}
+        setCliCommand={cli.setCliCommand}
+        isExecutingCli={cli.isExecutingCli}
+        cliOutput={cli.cliOutput}
+        onRun={cli.runCliCommand}
+        onSendToPayload={(stdout) => {
+          editor.setInputCode((p) =>
+            p ? `${p}\n\nSTDOUT:\n${stdout}` : `STDOUT:\n${stdout}`,
+          );
+          setActiveTab("payload");
+          setTerminalOpen(false);
+        }}
       />
 
       {/*
