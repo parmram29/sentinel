@@ -85,15 +85,18 @@ Presentational. They receive props and draw; they do not fetch or decide.
 
 | File | Draws |
 | --- | --- |
-| `AppHeader.tsx` | Top bar, history toggle, sign in / log out |
+| `AppHeader.tsx` | Top bar: the shield (terminal), and an overflow menu |
 | `PayloadToolbar.tsx` | Tabs, upload, Clear, Audit all, Run Audit |
 | `PayloadEditor.tsx` | The textarea and its character counter |
 | `FileExplorer.tsx` | File list, estimator strip, warnings |
 | `UrlScanPanel.tsx` | URL input and the source prompt |
 | `CliPanel.tsx` | Presets, command box, terminal |
+| `TerminalOverlay.tsx` | Passphrase-gated overlay that holds `CliPanel` |
+| `DevicePanel.tsx` | The Flipper: connect, wire monitor, decoded system.info |
+| `Telemetry.tsx` | The stat strip under the command bar |
+| `ConsoleStrip.tsx` | The bottom status band |
 | `ReportPanel.tsx` | Findings, tips, management summary |
 | `HistoryPanel.tsx` | Session groups, and the toolbar actions |
-| `DevModePanel.tsx` | The debug drawer. **Read its header before adding to it** |
 
 ---
 

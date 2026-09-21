@@ -11,11 +11,22 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 2 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 6 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
+
+### flipper-proto-version
+
+`src/flipper/webserial.ts:27`
+
+The decoded tier (system.info as a table, not raw bytes) needs the Momentum
+.proto set for the operator's firmware in data/flipper-proto/. That set is
+the firmware's, not ours, and it drifts between releases - so it is pinned
+from the device, not committed blind. Until it lands, DevicePanel (C8.12)
+proves the link with the raw wire monitor; the tested framing (F.1) is
+already wired to decode the moment the .proto set is present.
 
 ### scanner-evidence
 

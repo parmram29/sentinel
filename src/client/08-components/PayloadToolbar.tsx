@@ -23,14 +23,15 @@
  *    second one into a folder picker - non-standard, but supported everywhere
  *    that matters.
  */
-import { Code, Files, Globe, Loader2, ShieldAlert, Terminal, Trash2, Upload } from "lucide-react";
+import { Code, Cpu, Files, Globe, Loader2, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { formatUsd } from "../../lib/estimate";
 
-type Tab = "payload" | "cli" | "url";
+type Tab = "payload" | "url" | "device";
 
 interface Props {
   tab: Tab;
   setActiveTab: (t: Tab) => void;
+  /** Kept for the tab set's shape; the terminal now lives behind the shield. */
   cliAvailable: boolean;
 
   fileInputRef: React.RefObject<HTMLInputElement>;
@@ -74,15 +75,13 @@ export default function PayloadToolbar(p: Props) {
           <Code className="w-4 h-4" />
           Target Payload
         </button>
-        {p.cliAvailable && (
-          <button onClick={() => p.setActiveTab("cli")} className={tabClass("cli")}>
-            <Terminal className="w-4 h-4" />
-            CLI / Scripts
-          </button>
-        )}
         <button onClick={() => p.setActiveTab("url")} className={tabClass("url")}>
           <Globe className="w-4 h-4" />
           URL Scan
+        </button>
+        <button onClick={() => p.setActiveTab("device")} className={tabClass("device")}>
+          <Cpu className="w-4 h-4" />
+          Device
         </button>
       </div>
 
@@ -148,7 +147,15 @@ export default function PayloadToolbar(p: Props) {
           <button
             onClick={p.onRunAudit}
             disabled={p.isAuditing || p.isBatchRunning || !p.canRunSingle}
-            className="flex items-center gap-2 px-4 py-2 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors"
+            style={
+              p.isAuditing || p.isBatchRunning || !p.canRunSingle
+                ? undefined
+                : {
+                    clipPath:
+                      "polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px))",
+                  }
+            }
+            className="flex items-center gap-2 px-4 py-2 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-bold transition-colors"
           >
             {p.isAuditing ? (
               <>
