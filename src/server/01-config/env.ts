@@ -294,6 +294,18 @@ export const CLI_EXECUTION_ENABLED =
   process.env.ENABLE_CLI_EXECUTION === "true";
 
 /**
+ * The operator terminal's second password (client-side UX lock, C8.11). NOT a
+ * security boundary - /api/execute enforces an operator session regardless - so
+ * it lives in plain .env and is served only to operators via /api/runtime, not
+ * built into the public bundle and never prefixed VITE_. Default keeps the
+ * historical value so an install that sets nothing behaves as before.
+ */
+export const TERMINAL_PASSPHRASE = envStr(
+  "TERMINAL_PASSPHRASE",
+  "hunt-the-weakness",
+);
+
+/**
  * Network scanning (7.9, 3.14).
  *
  *  SEPARATE FROM CLI_EXECUTION_ENABLED ON PURPOSE. They are different
