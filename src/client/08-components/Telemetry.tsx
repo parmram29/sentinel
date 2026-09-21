@@ -64,13 +64,13 @@ export default function Telemetry(p: Props) {
       {stats.map((s) => (
         <div
           key={s.label}
-          className="flex flex-col justify-center gap-1 px-4 py-2 border-r border-line whitespace-nowrap"
+          className="flex flex-1 basis-0 min-w-[92px] flex-col items-center justify-center gap-1 px-3 py-2.5 border-r border-line last:border-r-0 whitespace-nowrap"
         >
-          <span className="font-sans text-[9px] font-semibold uppercase tracking-[0.18em] text-muted">
+          <span className="font-sans text-[9px] font-medium uppercase tracking-[0.14em] text-muted">
             {s.label}
           </span>
           <strong
-            className={`font-mono text-sm font-semibold tabular-nums ${
+            className={`font-mono text-[15px] font-medium tabular-nums ${
               s.live ? "text-live" : "text-bone"
             }`}
           >

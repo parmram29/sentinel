@@ -1,6 +1,6 @@
 /* Fonts first, before any other rule (Tailwind included), so the bundler keeps
    the @import in valid order. display=swap paints in the fallback immediately. */
-@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap");
 @import "tailwindcss";
 
 /**
@@ -44,43 +44,42 @@
  */
 
 @theme {
-  /* Ground and surfaces. Obsidian with a moss-green undertone - jungle night,
-     not blue-black. Four steps, no more. */
-  --color-ground: #060a07;
-  --color-surface: #0a110c;
-  --color-raised: #0c1410;
-  --color-line: #1c2a21;
-  --color-line-soft: #15211a;
+  /* Ground and surfaces. Graphite grey, evenly stepped - a calm neutral console
+     in the Linear/Vercel register rather than pure black. Four steps, no more. */
+  --color-ground: #16171a;
+  --color-surface: #1c1e22;
+  --color-raised: #24262b;
+  --color-line: #2f3238;
+  --color-line-soft: #26282d;
 
   /* Text. Three steps: what you read, what supports it, what labels it. */
-  --color-bone: #e6ede5;
-  --color-ash: #a3b4a8;
-  --color-muted: #6b7d71;
+  --color-bone: #ededee;
+  --color-ash: #a2a6ad;
+  --color-muted: #71767d;
 
-  /* The eyes. Jaguar gold: attention and primary action, and nothing else. */
+  /* The one accent. Gold: attention and primary action, and nothing else. */
   --color-eyeshine: #e3a53d;
-  --color-eyeshine-dim: #a87e2c;
+  --color-eyeshine-dim: #b8862f;
 
-  /* Phosphor green: live, running, secure. The only other warm-adjacent tone,
-     and it never means "act" - that is gold's job alone. */
-  --color-live: #5ccb6f;
+  /* Green: live, running, secure. Never means "act" - that is gold's job. */
+  --color-live: #4ec26a;
 
   /* Severity. Ordered, and the order is the point: these map to
      weakness.gravity_order 0..4, so the interface and the database agree
      about what is worse than what. Red is reserved for the top of the scale. */
-  --color-gravity-0: #e05555; /* CRITICAL - blood red */
-  --color-gravity-1: #e0713d; /* HIGH     - burnt orange */
-  --color-gravity-2: #d99b3e; /* MEDIUM   - amber */
+  --color-gravity-0: #e5484d; /* CRITICAL - red */
+  --color-gravity-1: #e6753d; /* HIGH     - orange */
+  --color-gravity-2: #e0b13c; /* MEDIUM   - amber */
   --color-gravity-3: #6fa8cf; /* LOW      - cold blue */
-  --color-gravity-4: #6b7d71; /* INFO     - dim moss */
+  --color-gravity-4: #7c8288; /* INFO     - dim grey */
 
   /* Tinted grounds for a selected row of each severity. */
-  --color-gravity-0-bg: #170d0c;
-  --color-gravity-1-bg: #14100b;
+  --color-gravity-0-bg: #241416;
+  --color-gravity-1-bg: #241a12;
 
-  --font-display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif;
-  --font-sans: "Schibsted Grotesk", "Segoe UI", Helvetica, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Geist", system-ui, -apple-system, sans-serif;
+  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* One radius, nearly hard - crisp and cheap to paint. */
   --radius-k: 2px;
@@ -103,26 +102,6 @@
     /* Better wrapping for headings: avoids a single word alone on the last
        line, which is the most common way a good headline looks broken. */
     text-wrap: pretty;
-  }
-
-  /**
-   * The jungle-night pattern. Three faint phosphor-green radial dots, painted
-   * once, fixed behind everything. It is what stops the obsidian ground reading
-   * as flat black - a texture you feel more than see. Cheap: no filter, no
-   * animation, one paint.
-   */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background-image:
-      radial-gradient(circle, rgba(92, 203, 111, 0.05) 1px, transparent 1.4px),
-      radial-gradient(circle, rgba(92, 203, 111, 0.06) 0 3px, transparent 4px),
-      radial-gradient(circle, rgba(92, 203, 111, 0.04) 0 5px, transparent 6px);
-    background-size: 96px 96px, 192px 192px, 384px 384px;
-    background-position: 0 0, 24px 40px, 96px 120px;
   }
 
   /**
