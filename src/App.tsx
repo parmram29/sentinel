@@ -55,7 +55,7 @@ import ConsoleStrip from "./client/08-components/ConsoleStrip";
 import PayloadEditor from "./client/08-components/PayloadEditor";
 import FileExplorer from "./client/08-components/FileExplorer";
 import UrlScanPanel from "./client/08-components/UrlScanPanel";
-import CliPanel from "./client/08-components/CliPanel";
+import DevicePanel from "./client/08-components/DevicePanel";
 import ReportPanel from "./client/08-components/ReportPanel";
 import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPanel";
 import TerminalOverlay from "./client/08-components/TerminalOverlay";
@@ -90,7 +90,7 @@ export default function App() {
   const history = useAuditHistory();
 
   const [rightView, setRightView] = useState<"report" | "history">("report");
-  const [activeTab, setActiveTab] = useState<"payload" | "cli" | "url">("payload");
+  const [activeTab, setActiveTab] = useState<"payload" | "url" | "device">("payload");
   const [showFileList, setShowFileList] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -182,10 +182,10 @@ export default function App() {
 
   const isDemoVisitor = !auth.session;
   const cliAvailable = config.cliEnabled && !!auth.session;
-  // The CLI tab can disappear underneath a selection (on logout, or when the
-  // server has execution disabled), so fall back rather than render a panel
-  // whose tab is gone.
-  const tab = activeTab === "cli" && !cliAvailable ? "payload" : activeTab;
+  // The Device panel gates itself on a session (its own message), so no tab
+  // needs to disappear underneath a selection any more; the CLI moved behind
+  // the shield overlay entirely.
+  const tab = activeTab;
 
   const clearAll = () => {
     editor.setInputCode("");
@@ -348,7 +348,7 @@ export default function App() {
           <div className="h-[34px] shrink-0 px-3 flex items-center gap-2 bg-raised border-b border-line">
             <span className="font-mono text-[11px] text-ash truncate">
               {workspace.activePath ??
-                (tab === "url" ? "url scan" : tab === "cli" ? "cli / scripts" : "payload")}
+                (tab === "url" ? "url scan" : tab === "device" ? "device / flipper" : "payload")}
             </span>
           </div>
           <div className="flex-1 overflow-auto p-3">
@@ -366,20 +366,8 @@ export default function App() {
                 onAudit={runUrlAudit}
                 isAuditing={runner.isAuditing}
               />
-            ) : tab === "cli" ? (
-              <CliPanel
-                cliCommand={cli.cliCommand}
-                setCliCommand={cli.setCliCommand}
-                isExecutingCli={cli.isExecutingCli}
-                cliOutput={cli.cliOutput}
-                onRun={cli.runCliCommand}
-                onSendToPayload={(stdout) => {
-                  editor.setInputCode((p) =>
-                    p ? `${p}\n\nSTDOUT:\n${stdout}` : `STDOUT:\n${stdout}`,
-                  );
-                  setActiveTab("payload");
-                }}
-              />
+            ) : tab === "device" ? (
+              <DevicePanel available={Boolean(auth.session)} />
             ) : (
               <PayloadEditor
                 inputCode={editor.inputCode}
@@ -449,7 +437,7 @@ export default function App() {
         pending={cost.pending.length}
         spentUsd={cost.showCost ? runner.spentUsd : null}
         target={
-          workspace.activePath ?? (tab === "url" ? "url" : tab === "cli" ? "cli" : "payload")
+          workspace.activePath ?? (tab === "url" ? "url" : tab === "device" ? "device" : "payload")
         }
       />
 
