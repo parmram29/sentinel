@@ -451,8 +451,11 @@ export default function App() {
       <TerminalOverlay
         open={terminalOpen}
         onClose={() => setTerminalOpen(false)}
-        available={cliAvailable}
+        // The interactive shell (8.5) is its own switch, so the overlay is
+        // available if EITHER the scanner runner or the shell is on.
+        available={cliAvailable || (Boolean(auth.session) && Boolean(config.operatorShell))}
         passphrase={config.terminalPassphrase}
+        operatorShell={Boolean(config.operatorShell)}
         cliCommand={cli.cliCommand}
         setCliCommand={cli.setCliCommand}
         isExecutingCli={cli.isExecutingCli}

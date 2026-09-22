@@ -28,11 +28,17 @@ import { createApp } from "./src/server/08-app/create-app.js";
 import { listen } from "./src/server/08-app/listen.js";
 import { installShutdown } from "./src/server/08-app/shutdown.js";
 import { startSyslogServer } from "./src/server/03-ingest/syslog-server.js";
+import { attachShellSocket } from "./src/server/08-app/shell-socket.js";
 
 async function main() {
   validateEnvironment();
   const app = await createApp();
   const server = listen(app, PORT);
+
+  // The interactive operator shell WebSocket (8.5). A no-op unless
+  // OPERATOR_SHELL_ENABLED, and it authenticates every upgrade as an operator,
+  // so an instance that never sets the flag exposes nothing.
+  attachShellSocket(server);
 
   // Start the syslog receiver if it was deliberately enabled. Like the audit
   // worker, a failure here must not stop the web server: the HTTP ingest
