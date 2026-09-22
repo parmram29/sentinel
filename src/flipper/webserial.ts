@@ -24,13 +24,11 @@
  *      documented handshake step (start_rpc_session); real commands are framed
  *      protobuf, assembled by the caller.
  *
- *  RESUME(flipper-proto-version) BLOCKED
- *    The decoded tier (system.info as a table, not raw bytes) needs the Momentum
- *    .proto set for the operator's firmware in data/flipper-proto/. That set is
- *    the firmware's, not ours, and it drifts between releases - so it is pinned
- *    from the device, not committed blind. Until it lands, DevicePanel (C8.12)
- *    proves the link with the raw wire monitor; the tested framing (F.1) is
- *    already wired to decode the moment the .proto set is present.
+ *  THE SCHEMA IS BUNDLED, NOT FETCHED
+ *    Decoding these frames into system.info uses a precompiled static codec
+ *    (F.4), bundled and eval-free so it runs under the CSP. The marker for
+ *    reconciling that schema against an exact firmware build lives there, not
+ *    here; this file only moves bytes.
  *
  *  EDIT THIS FILE WHEN
  *    - the BLE path lands (a sibling transport with the same onChunk contract),

@@ -19,14 +19,13 @@ decided about.
 
 ### flipper-proto-version
 
-`src/flipper/webserial.ts:27`
+`src/flipper/proto-loader.ts:27`
 
-The decoded tier (system.info as a table, not raw bytes) needs the Momentum
-.proto set for the operator's firmware in data/flipper-proto/. That set is
-the firmware's, not ours, and it drifts between releases - so it is pinned
-from the device, not committed blind. Until it lands, DevicePanel (C8.12)
-proves the link with the raw wire monitor; the tested framing (F.1) is
-already wired to decode the moment the .proto set is present.
+The vendored schema is the PUBLIC flipperdevices/flipperzero-protobuf set.
+The fields this app uses (system.info, storage, gui screen stream, app
+start) have been stable for a long time, so it decodes real devices today.
+If an operator's Momentum build adds or renumbers a field this app reads,
+drop that build's .proto into src/flipper/proto/ and re-run proto:gen.
 
 ### scanner-evidence
 
