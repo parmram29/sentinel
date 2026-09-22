@@ -157,6 +157,11 @@ export async function createApp() {
   const [execMax, execWindow] = RATE_LIMITS.execute;
   const [hookMax, hookWindow] = RATE_LIMITS.webhook;
 
+  // The audit-family limiter exempts operators: the request-count cap is an
+  // anonymous abuse guard, and an operator running a batch of their own files
+  // should not be throttled by it (their spend is bounded by the budget, 6.2).
+  const auditLimiter = rateLimit(auditMax, auditWindow, { skipOperators: true });
+
   // Resolve a service token (5.4) before any gate runs, so each gate below
   // knows whether it is looking at a program or a person. An absent token is
   // not an error here; an INVALID one is refused immediately, because a
@@ -175,14 +180,14 @@ export async function createApp() {
   // a widget at all.
   app.post(
     "/api/audit",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:run"),
     requireHumanIfPublic("audit"),
     auditRoute,
   );
   app.post(
     "/api/url-scan",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("scan:url"),
     requireHumanIfPublic("url-scan"),
     urlScanRoute,
@@ -191,7 +196,7 @@ export async function createApp() {
   // Batch: accepted and queued, never performed inline. See 7.10.
   app.post(
     "/api/audit/batch",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:run"),
     // A batch is many audits, so it is the most expensive thing an anonymous
     // visitor can ask for and the last one that should be unchallenged.
@@ -200,7 +205,7 @@ export async function createApp() {
   );
   app.get(
     "/api/audit/batch/status",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:read"),
     batchStatusRoute,
   );
@@ -209,7 +214,7 @@ export async function createApp() {
   // scoped rather than public.
   app.get(
     "/api/budget",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:read"),
     budgetRoute,
   );
@@ -236,7 +241,7 @@ export async function createApp() {
   // execute and scan which are human-only.
   app.post(
     "/api/events",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("events:ingest"),
     eventsIngestRoute,
   );
@@ -246,7 +251,7 @@ export async function createApp() {
   // who attacked whom, so it is operator/token, never anonymous.
   app.get(
     "/api/detections",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:read"),
     detectionsRoute,
   );
@@ -254,19 +259,19 @@ export async function createApp() {
   // History. Read-only and scoped: past findings are the product, not a demo.
   app.get(
     "/api/history",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:read"),
     historyRoute,
   );
   app.get(
     "/api/weaknesses/search",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:read"),
     searchRoute,
   );
   app.get(
     "/api/history/:ref",
-    rateLimit(auditMax, auditWindow),
+    auditLimiter,
     requireScopeOrSession("audit:read"),
     historyItemRoute,
   );
