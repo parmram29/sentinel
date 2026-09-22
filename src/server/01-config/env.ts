@@ -268,6 +268,12 @@ export function validateEnvironment(): void {
 // 1.1.4  Plain flags other modules read
 // ---------------------------------------------------------------------------
 export const IS_PRODUCTION = process.env.NODE_ENV === "production";
+/**
+ * Exactly `npm run dev` (which forces NODE_ENV=development). Deliberately NOT
+ * "anything but production": the test runner sets NODE_ENV=test, and tests must
+ * see production-like security behaviour, not the dev conveniences keyed here.
+ */
+export const IS_DEVELOPMENT = process.env.NODE_ENV === "development";
 export const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
 /**
