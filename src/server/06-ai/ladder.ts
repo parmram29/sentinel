@@ -12,9 +12,12 @@
  *
  *      tier = floor( log10( chars / LADDER_BASE_CHARS ) )      clamped
  *
- *    With the default 2,000-character base:
- *      under 20,000 chars  ->  tier 0  ->  qwen-flash
- *      over  20,000 chars  ->  tier 1  ->  qwen-plus
+ *    The default ladder is a SINGLE tier, qwen-plus, so every file gets the
+ *    same model worth shipping analysis on (see 6.1.1 for why not qwen-flash).
+ *    The formula matters once you configure more than one tier. With a two-tier
+ *    "qwen-plus,qwen-max" ladder and the default 2,000-character base:
+ *      under 20,000 chars  ->  tier 0  ->  qwen-plus
+ *      over  20,000 chars  ->  tier 1  ->  qwen-max
  *
  *  WHY LOGARITHMIC AND NOT LINEAR
  *    Difficulty does not grow the way size grows. A 2 KB file and a 20 KB file
@@ -48,9 +51,16 @@ import { OPERATOR_MODEL, withRegion } from "../01-config/models.js";
 // ---------------------------------------------------------------------------
 // 6.1.1  Build the ladder from configuration
 // ---------------------------------------------------------------------------
-// Qwen-only by default. A Claude tier is one call away in cost terms, so it is
-// opt-in through MODEL_LADDER rather than a default anyone pays for by accident.
-export const MODEL_LADDER = envList("MODEL_LADDER", "qwen-flash,qwen-plus")
+// qwen-plus by default, NOT qwen-flash. The old default led with qwen-flash on
+// small files, and that is the weakest tier: on the 100-case corpus it measured
+// ~54% precision (1.3) - a coin flip that produced shallow, sometimes
+// malformed-JSON reads on exactly the small source files most repos are made
+// of. qwen-plus is the floor worth shipping analysis on; a single strong tier
+// beats a ladder that starts dumb. It stays qwen-only - a Claude tier is one
+// call away in cost terms, so it is opt-in through MODEL_LADDER rather than a
+// default anyone pays for by accident. Widen it back to a size-graded ladder
+// (e.g. "qwen-plus,qwen-max") in .env when a workload wants one.
+export const MODEL_LADDER = envList("MODEL_LADDER", "qwen-plus")
   // Apply the region suffix - see the bug described in 1.3.
   .map(withRegion)
   // A tier whose provider has no key would fail every request that reached it.

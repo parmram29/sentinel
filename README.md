@@ -87,16 +87,16 @@ Operator audits pick the cheapest model that suits the payload. Capability requi
 tier = floor(log10(chars / LADDER_BASE_CHARS))
 ```
 
-With the defaults (`MODEL_LADDER=qwen-flash,qwen-plus`, `LADDER_BASE_CHARS=2000`):
+The default ladder is a **single tier, `qwen-plus`** (`LADDER_BASE_CHARS=2000`), so every file gets the same model. `qwen-flash`, the old tier 0, measured only ~54% precision on the 100-case corpus - a coin flip that read shallow on the small files most repos are made of - so `qwen-plus` is the floor worth shipping analysis on. Give the ladder more than one tier to grade by size again, e.g. `MODEL_LADDER=qwen-plus,qwen-max`:
 
 | Payload | Model |
 | --- | --- |
-| under 20,000 chars | `qwen-flash` |
-| over 20,000 chars | `qwen-plus` |
+| under 20,000 chars | `qwen-plus` |
+| over 20,000 chars | `qwen-max` |
 
 **The ladder is Qwen-only by default.** Claude Opus is roughly 100x `qwen-flash`'s input rate and 60x its output rate, so a single large file on Opus costs more than auditing an entire repo on Qwen. Append `claude-opus-4-6` to `MODEL_LADDER` (and set `ANTHROPIC_API_KEY`) only if a payload genuinely warrants it.
 
-The cheap tier deliberately handles the *smallest* files, which is counterintuitive but correct: every audit emits a full report, so output tokens are near-fixed per call regardless of input size. Total cost is therefore driven by **number of calls**, and small files are the majority of them. Putting the expensive model on small files would put it on most of your bill.
+When you *do* run a multi-tier ladder, the cheaper tier deliberately handles the *smallest* files, which is counterintuitive but correct: every audit emits a full report, so output tokens are near-fixed per call regardless of input size. Total cost is therefore driven by **number of calls**, and small files are the majority of them. Putting the expensive model on small files would put it on most of your bill.
 
 A tier whose provider has no API key is dropped automatically.
 
