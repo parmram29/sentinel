@@ -210,7 +210,17 @@ export class SyncingFrameReader {
 
   /** Synced path: trust the prefix, but re-validate so a desync is caught. */
   private takeTrusted(): Uint8Array | null {
-    const header = readVarint(this.buffer);
+    let header: Varint | null;
+    try {
+      header = readVarint(this.buffer);
+    } catch {
+      // A trusted length that is not even a valid varint (six-plus continuation
+      // bytes) means the stream desynced - the framebuffer of a screen frame is
+      // arbitrary binary and hits this. readVarint throwing must not kill the
+      // read loop; drop back to hunting and re-lock.
+      this.synced = false;
+      return this.hunt();
+    }
     if (!header) return null;
 
     if (header.value > MAX_FRAME_BYTES) {
@@ -242,7 +252,15 @@ export class SyncingFrameReader {
   private hunt(): Uint8Array | null {
     const buf = this.buffer;
     for (let start = 0; start < buf.length; start++) {
-      const header = readVarint(buf.subarray(start));
+      let header: Varint | null;
+      try {
+        header = readVarint(buf.subarray(start));
+      } catch {
+        // A too-long varint at this offset is not a frame start - the binary of
+        // a screen frame is full of high-bit bytes. Skip it and try the next,
+        // rather than letting the throw escape and end the read loop.
+        continue;
+      }
       if (!header) break; // incomplete varint from here on: wait for more bytes
       if (header.value === 0 || header.value > MAX_FRAME_BYTES) continue;
 
