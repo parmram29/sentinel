@@ -34,7 +34,6 @@
  *    - the BLE path lands (a sibling transport with the same onChunk contract),
  *    - or the handshake string changes for a newer firmware.
  */
-import { frame } from "./framing";
 
 /**
  * Minimal Web Serial typings. The DOM lib does not ship these yet, and pulling
@@ -135,10 +134,18 @@ export class FlipperUsb {
     }
   }
 
-  /** Write a length-prefixed protobuf message (F.1 framing). */
-  async writeFrame(message: Uint8Array): Promise<void> {
+  /**
+   * Write raw bytes to the device, exactly as given.
+   *
+   *  THIS DOES NOT FRAME, ON PURPOSE. The RPC session (F.3) already length-
+   *  prefixes every command with F.1 framing before handing the bytes here.
+   *  When this method also framed, each command went out double-prefixed and the
+   *  Flipper answered ERROR_DECODE (command_status 2) with command_id 0, so every
+   *  request timed out. One framing layer, and it is the caller's.
+   */
+  async write(bytes: Uint8Array): Promise<void> {
     if (!this.writer) throw new Error("Not connected.");
-    await this.writer.write(frame(message));
+    await this.writer.write(bytes);
   }
 
   private async readLoop(): Promise<void> {
