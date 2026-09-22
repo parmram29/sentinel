@@ -58,6 +58,15 @@ export interface PbMain {
 export interface PbCodec {
   encode(message: Record<string, unknown>): Uint8Array;
   decode(bytes: Uint8Array): PbMain;
+  /**
+   * Optional STRICT check for the frame reader's sync (F.1). decode() is lenient
+   * - protobuf is not self-delimiting, so a slice of the CLI banner can decode
+   * without throwing and falsely lock the framing. A codec supplies validate to
+   * reject a frame that decoded to nothing real (no field actually on the wire),
+   * which keeps the reader from syncing on ASCII garbage. When absent, the
+   * reader falls back to "decode did not throw".
+   */
+  validate?(bytes: Uint8Array): boolean;
 }
 
 /** How long to wait for a reply before giving up on a request. */
@@ -79,10 +88,13 @@ export class RpcSession {
     private readonly codec: PbCodec,
     private readonly write: (frame: Uint8Array) => Promise<void>,
   ) {
-    // A candidate frame is real iff it decodes; the reader discards the CLI
-    // banner before the first one. validate must never throw, so wrap decode.
+    // A candidate frame is real iff it validates; the reader discards the CLI
+    // banner before the first one. Prefer the codec's STRICT validate (rejects a
+    // frame that decoded to nothing real), which stops the reader locking onto
+    // ASCII garbage; fall back to "decode did not throw". validate must not throw.
     this.reader = new SyncingFrameReader((frame) => {
       try {
+        if (this.codec.validate) return this.codec.validate(frame);
         this.codec.decode(frame);
         return true;
       } catch {
