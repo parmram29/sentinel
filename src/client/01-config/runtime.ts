@@ -39,6 +39,8 @@ export interface RuntimeConfig {
   /** Fields below are served only to operators. */
   /** The terminal's UX passphrase (C8.11), set in .env; undefined pre-login. */
   terminalPassphrase?: string;
+  /** True when the interactive operator shell (8.5) is enabled server-side. */
+  operatorShell?: boolean;
   model?: string;
   rate?: ModelRate;
   maxOutputTokens?: number;

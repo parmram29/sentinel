@@ -36,6 +36,7 @@
 import { useEffect, useState } from "react";
 import { LockKeyhole, ShieldCheck, TerminalSquare, X } from "lucide-react";
 import CliPanel from "./CliPanel";
+import OperatorTerminal from "./OperatorTerminal";
 import type { CliExecutionResult } from "../../types";
 
 /** Fallback when the server sends no TERMINAL_PASSPHRASE. See the header. */
@@ -57,6 +58,11 @@ interface Props {
   available: boolean;
   /** From /api/runtime (operator-only); falls back to the default constant. */
   passphrase?: string;
+  /**
+   * The server has the interactive shell (8.5) on: once unlocked, show a real
+   * PTY terminal instead of the allowlisted scanner runner.
+   */
+  operatorShell?: boolean;
   cliCommand: string;
   setCliCommand: (v: string) => void;
   isExecutingCli: boolean;
@@ -159,6 +165,12 @@ export default function TerminalOverlay(p: Props) {
               Unlock
             </button>
           </form>
+        ) : p.operatorShell ? (
+          // A real PTY (8.5). The container needs a definite height for xterm
+          // to measure rows against, hence the explicit calc.
+          <div className="h-[calc(100vh-7rem)] border border-line bg-[#121316] p-2">
+            <OperatorTerminal />
+          </div>
         ) : (
           <CliPanel
             cliCommand={p.cliCommand}

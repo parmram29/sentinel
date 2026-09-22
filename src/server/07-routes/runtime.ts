@@ -23,7 +23,11 @@
  *    margins, so they are gated on operator status.
  */
 import type { Request, Response } from "express";
-import { CLI_EXECUTION_ENABLED, TERMINAL_PASSPHRASE } from "../01-config/env.js";
+import {
+  CLI_EXECUTION_ENABLED,
+  OPERATOR_SHELL_ENABLED,
+  TERMINAL_PASSPHRASE,
+} from "../01-config/env.js";
 import {
   MAX_PAYLOAD,
   MAX_TOKENS,
@@ -69,6 +73,9 @@ export async function runtimeRoute(req: Request, res: Response) {
     // The terminal's UX passphrase (C8.11). Operator-only, like the cost
     // fields: a shoulder-surfer reading the public config learns nothing.
     terminalPassphrase: TERMINAL_PASSPHRASE,
+    // Whether the interactive shell (8.5) is available, so the terminal knows
+    // to offer a real PTY rather than the allowlisted scanner runner.
+    operatorShell: OPERATOR_SHELL_ENABLED,
     model: selectModel(0),
     ladder: ladderTiers().map((t) => ({ ...t, rate: rateFor(t.model) })),
     rate: rateFor(selectModel(0)),
