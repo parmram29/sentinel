@@ -41,10 +41,15 @@ function isSecureRequest(req: Request): boolean {
 const CSP_DIRECTIVES = (secure: boolean) => [
   "default-src 'self'",
   IS_PRODUCTION ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
+  // The type system loads Geist from Google Fonts (src/index.css). The
+  // stylesheet comes from fonts.googleapis.com and the font files it references
+  // from fonts.gstatic.com, so both are named here - without them the browser
+  // blocks the stylesheet and the UI silently falls back to a system font. This
+  // is a stylesheet host, not a script host: it cannot run code.
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data:",
   "connect-src 'self' https://*.supabase.co",
-  "font-src 'self'",
+  "font-src 'self' https://fonts.gstatic.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
