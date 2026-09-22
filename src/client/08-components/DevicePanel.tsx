@@ -6,20 +6,16 @@
  *  WHAT IT DOES
  *    Brings the V0.5 spike (scripts/flipper-spike.html, KEEP) into the product:
  *    feature-detect the transports, open a Flipper over Web Serial, run the RPC
- *    handshake, and show the raw stream the device sends back. With a .proto set
- *    it also reads system.info, browses and reads the SD card, mirrors the
- *    device screen live (F.5), and hands a capture to the audit with the context
- *    that says what it is (F.6).
+ *    handshake, and show the raw stream the device sends back. Once the bundled
+ *    decoder loads (F.4) it also reads system.info, browses and reads the SD
+ *    card, mirrors the device screen live (F.5), emulates a capture, and hands a
+ *    file to the audit with the context that says what it is (F.6).
  *
- *  WHY A RAW MONITOR, NOT system.info YET
- *    Decoding a PB.Main into system.info needs the Momentum .proto set, which is
- *    the operator's FIRMWARE version, not something the repo can pin for them
- *    (RESUME(flipper-proto-version)). The tested framing/sync (F.1) is wired and
- *    ready, but until a .proto set is installed the honest thing to show is the
- *    bytes on the wire - a hex/ascii monitor - not a decoded table we cannot
- *    actually produce. A check that did not run must not look like one that did.
- *    So this panel proves the LINK now; the decoded tier lights up when the
- *    .proto set lands, and this file is where that goes.
+ *  THE RAW MONITOR IS ALWAYS THERE
+ *    The hex/ascii monitor proves the LINK without decoding anything, so it shows
+ *    from the first byte and stays useful if the decoder ever fails to load. The
+ *    decoded tier is a bundled, eval-free static codec (F.4), so under a strict
+ *    CSP it just works - no CDN, no runtime .proto parsing, no 'unsafe-eval'.
  *
  *  WHY OPERATOR ONLY
  *    Talking to a local device is in the same family as command execution: not
@@ -27,7 +23,7 @@
  *    the transport itself also refuses outside a secure Chromium context.
  *
  *  EDIT THIS FILE WHEN
- *    - the .proto set is pinned and the decoded system.info tier is built, or
+ *    - a new decoded command is surfaced in the UI, or
  *    - the BLE transport lands beside the USB one.
  */
 import { useEffect, useRef, useState } from "react";
@@ -207,13 +203,14 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     try {
       await usb.connect();
       setConnected(true);
-      // Try to build the decoded tier. Absence is normal (no .proto set yet):
-      // log why and stay in the raw monitor rather than pretend we can decode.
+      // Build the decoded tier from the bundled static schema (F.4). It does no
+      // IO and no eval, so it works under the CSP; a failure here is unexpected,
+      // and we stay on the raw monitor rather than pretend we can decode.
       try {
         const codec = await buildCodec();
         rpcRef.current = new RpcSession(codec, (frame) => usb.writeFrame(frame));
         setRpcReady(true);
-        addLog("proto set loaded - system.info decoding is available");
+        addLog("decoder ready - system.info, files, screen and emulate available");
       } catch (e) {
         addLog(`raw monitor only: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -545,7 +542,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
       <div className="border border-line bg-raised/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
         {rpcReady ? (
           <>
-            <span className="text-ash">Decoding.</span> A .proto set is served, so{" "}
+            <span className="text-ash">Decoding.</span>{" "}
             <span className="text-eyeshine-dim">system.info</span>, the file
             browser and the <span className="text-eyeshine-dim">screen mirror</span>{" "}
             work. Open a capture (.nfc, .sub, .ir, a BadUSB script) to see its
@@ -556,11 +553,8 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         ) : (
           <>
             <span className="text-ash">Raw monitor.</span> This proves the link and
-            the RPC handshake. Decoded{" "}
-            <span className="text-eyeshine-dim">system.info</span> needs the Momentum
-            .proto set for your firmware served under{" "}
-            <span className="text-ash">/flipper-proto/</span>; the tested framing is
-            already wired for it.
+            the RPC handshake. The bundled decoder did not initialise on this
+            connect - reconnect, or check the event log above.
           </>
         )}
       </div>
