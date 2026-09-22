@@ -223,7 +223,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
       // and we stay on the raw monitor rather than pretend we can decode.
       try {
         const codec = await buildCodec();
-        rpcRef.current = new RpcSession(codec, (frame) => usb.writeFrame(frame));
+        rpcRef.current = new RpcSession(codec, (bytes) => usb.write(bytes));
         setRpcReady(true);
         addLog("decoder ready - system.info, files, screen and emulate available");
       } catch (e) {
