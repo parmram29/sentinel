@@ -43,6 +43,7 @@
  */
 import { siem } from "../02-observability/siem.js";
 import { hasDatabase, query } from "../02-data/pool.js";
+import { IS_DEVELOPMENT } from "../01-config/env.js";
 
 const blockedIPs = new Map<string, { reason: string; at: number }>();
 const strikeMap = new Map<string, number>();
@@ -50,8 +51,33 @@ const strikeMap = new Map<string, number>();
 export const STRIKE_LIMIT = 3;
 export const BLOCK_TTL = 60 * 60 * 1_000; // one hour
 
+/**
+ * The machine talking to itself, in every form the socket reports it.
+ *
+ *  WHY LOOPBACK IS EXEMPT IN DEVELOPMENT, AND ONLY THERE
+ *    Under `npm run dev` the only client is the operator at their own
+ *    keyboard. A burst of "Audit all" tripped the rate limiter three times and
+ *    auto-blocked 127.0.0.1 for an hour - persisted to the database, so a
+ *    restart did not clear it - locking the owner out of their own tool with a
+ *    symptom ("the model stopped working") that pointed nowhere near the cause.
+ *
+ *    It is NOT exempt in production. Behind a reverse proxy with trust-proxy
+ *    misconfigured, EVERY request can arrive as 127.0.0.1, and a blanket
+ *    loopback pass there would switch the defence off for the whole internet.
+ *    Keyed to IS_DEVELOPMENT (exactly NODE_ENV=development), so tests - which
+ *    run as NODE_ENV=test - keep the production behaviour.
+ */
+function isDevLoopback(ip: string): boolean {
+  if (!IS_DEVELOPMENT) return false;
+  return ip === "::1" || ip === "::ffff:127.0.0.1" || ip.startsWith("127.");
+}
+
 /** Block an address outright. Used for signals that need no second opinion. */
 export function blockIP(ip: string, reason: string, rid: string) {
+  if (isDevLoopback(ip)) {
+    siem("INFO", "BLOCK_SKIPPED_DEV_LOOPBACK", ip, rid, { reason });
+    return;
+  }
   siem("CRITICAL", "IP_BLOCKED", ip, rid, { reason });
 
   // The in-memory copy is written EVEN WHEN a database is configured. It is
@@ -99,6 +125,11 @@ export function blockIP(ip: string, reason: string, rid: string) {
  *   STRIKE COUNTER would be an unfortunate way to learn this.
  */
 export function strike(ip: string, reason: string, rid: string) {
+  // The operator's own machine in dev: log it, never count it (see isDevLoopback).
+  if (isDevLoopback(ip)) {
+    siem("INFO", "STRIKE_SKIPPED_DEV_LOOPBACK", ip, rid, { reason });
+    return;
+  }
   if (!hasDatabase()) {
     const n = (strikeMap.get(ip) ?? 0) + 1;
     strikeMap.set(ip, n);
@@ -162,6 +193,11 @@ export function strike(ip: string, reason: string, rid: string) {
  *   and it is a decision rather than an oversight.
  */
 export async function isBlocked(ip: string): Promise<boolean> {
+  // Dev loopback is never barred - including by a block persisted BEFORE this
+  // exemption existed, so pulling the fix and restarting frees a locked-out
+  // operator without hand-editing the database.
+  if (isDevLoopback(ip)) return false;
+
   // Fast path, and the fallback that makes failing open safe.
   const local = blockedIPs.get(ip);
   if (local) {
