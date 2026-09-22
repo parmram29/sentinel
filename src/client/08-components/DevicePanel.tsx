@@ -51,7 +51,7 @@ import {
 import { RpcSession, type StorageEntry } from "../../flipper/rpc";
 import { buildCodec } from "../../flipper/proto-loader";
 import { SCREEN_H, SCREEN_W, frameToRgba } from "../../flipper/screen";
-import { auditText, summarizeCapture } from "../../flipper/captures";
+import { appForFile, auditText, summarizeCapture } from "../../flipper/captures";
 
 /** Screen colours: jaguar gold pixels on near-black, echoing the app's palette. */
 const PIXEL_ON: [number, number, number] = [227, 165, 61];
@@ -279,6 +279,16 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     }
   }
 
+  async function emulate(path: string, app: string) {
+    if (!rpcRef.current) return;
+    try {
+      await rpcRef.current.startApp(app, path);
+      addLog(`opened ${app} on ${path} - trigger the emit on the device`);
+    } catch (e) {
+      addLog(`emulate failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   function goUp() {
     if (browsePath === ROOT_PATH) return;
     const parent = browsePath.slice(0, browsePath.lastIndexOf("/")) || ROOT_PATH;
@@ -484,15 +494,27 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
                 {openFile.path}
                 {capture && <span className="ml-2 text-eyeshine-dim">{capture.kind}</span>}
               </span>
-              {openFile.text != null && onSendToAudit && (
-                <button
-                  onClick={() => onSendToAudit(auditText(name, openFile.text as string), name)}
-                  className="flex items-center gap-1.5 h-7 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground font-bold uppercase tracking-[0.1em] text-[10px] transition-colors"
-                >
-                  <Cpu className="h-3 w-3" />
-                  Send to audit
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {appForFile(name) && (
+                  <button
+                    onClick={() => emulate(openFile.path, appForFile(name) as string)}
+                    title={`Open ${appForFile(name)} on the device with this file`}
+                    className="flex items-center gap-1.5 h-7 px-2.5 border border-eyeshine-dim text-eyeshine hover:bg-raised uppercase tracking-[0.1em] text-[10px] transition-colors"
+                  >
+                    <Radio className="h-3 w-3" />
+                    Emulate
+                  </button>
+                )}
+                {openFile.text != null && onSendToAudit && (
+                  <button
+                    onClick={() => onSendToAudit(auditText(name, openFile.text as string), name)}
+                    className="flex items-center gap-1.5 h-7 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground font-bold uppercase tracking-[0.1em] text-[10px] transition-colors"
+                  >
+                    <Cpu className="h-3 w-3" />
+                    Send to audit
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* recognised capture: the fields that matter, above the raw text */}
@@ -527,7 +549,8 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
             <span className="text-eyeshine-dim">system.info</span>, the file
             browser and the <span className="text-eyeshine-dim">screen mirror</span>{" "}
             work. Open a capture (.nfc, .sub, .ir, a BadUSB script) to see its
-            fields, then <span className="text-eyeshine-dim">Send to audit</span>{" "}
+            fields, then <span className="text-eyeshine-dim">Emulate</span> to open
+            it on the device or <span className="text-eyeshine-dim">Send to audit</span>{" "}
             to have the model assess it. The wire monitor still shows the raw stream.
           </>
         ) : (

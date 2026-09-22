@@ -177,6 +177,36 @@ describe("F.3 RpcSession streamed frames", () => {
   });
 });
 
+describe("F.3 RpcSession.startApp", () => {
+  it("sends name and path and resolves on an OK status", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    const call = session.startApp("NFC", "/ext/nfc/card.nfc");
+    await vi.waitFor(() => expect(written.length).toBe(1));
+    const req = readRequest(written[0]);
+    expect(req.app_start_request).toEqual({ name: "NFC", args: "/ext/nfc/card.nfc" });
+
+    session.feed(wire({ command_id: req.command_id, command_status: 0 } as unknown as PbMain));
+    await expect(call).resolves.toBeUndefined();
+  });
+
+  it("rejects when the device returns a non-zero status", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    const call = session.startApp("NFC", "/ext/nfc/card.nfc");
+    await vi.waitFor(() => expect(written.length).toBe(1));
+    const id = readRequest(written[0]).command_id;
+    session.feed(wire({ command_id: id, command_status: 5 } as unknown as PbMain));
+    await expect(call).rejects.toThrow(/refused/);
+  });
+});
+
 describe("F.3 RpcSession.storageRead", () => {
   it("concatenates the streamed file chunks into one buffer", async () => {
     const written: Uint8Array[] = [];
