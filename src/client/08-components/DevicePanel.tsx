@@ -130,8 +130,14 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
   const rpcRef = useRef<RpcSession | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const t0Ref = useRef<number>(0);
+  // Diagnostics so a blank screen or empty read is legible in the log, not a
+  // silent nothing: whether the RPC stream has synced, and how many frames drew.
+  const syncedRef = useRef(false);
+  const framesRef = useRef(0);
 
   const drawFrame = (data: Uint8Array) => {
+    framesRef.current += 1;
+    if (framesRef.current === 1) addLog(`first screen frame (${data.length} bytes)`);
     const ctx = canvasRef.current?.getContext("2d");
     if (!ctx) return;
     const rgba = frameToRgba(data, PIXEL_ON, PIXEL_OFF);
@@ -146,9 +152,10 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         await rpc.stopScreenStream();
         setMirroring(false);
       } else {
+        framesRef.current = 0;
         await rpc.startScreenStream(drawFrame);
         setMirroring(true);
-        addLog("screen mirror started");
+        addLog(rpc.isSynced ? "screen mirror started" : "screen mirror started (waiting for RPC to sync)");
       }
     } catch (e) {
       addLog(`screen mirror failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -177,6 +184,8 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     setDeviceInfo(null);
     setRpcReady(false);
     setMirroring(false);
+    syncedRef.current = false;
+    framesRef.current = 0;
     rpcRef.current = null;
 
     const usb = new FlipperUsb({
@@ -192,6 +201,12 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         });
         // Feed the decoded tier too, when it is wired. It ignores CLI garbage.
         rpcRef.current?.feed(bytes);
+        // Log the moment the framing locks on, so a stream that never syncs is
+        // visible rather than a silent blank.
+        if (rpcRef.current?.isSynced && !syncedRef.current) {
+          syncedRef.current = true;
+          addLog("RPC stream synced - framing locked on");
+        }
       },
       onClosed: () => {
         setConnected(false);

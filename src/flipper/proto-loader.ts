@@ -56,5 +56,18 @@ export async function buildCodec(): Promise<PbCodec> {
       const decoded = Main.decode(bytes);
       return Main.toObject(decoded, { longs: String, defaults: true }) as PbMain;
     },
+    validate(bytes: Uint8Array): boolean {
+      // Decode WITHOUT defaults, so only fields actually present on the wire
+      // appear. A real Flipper frame sets at least one (command_id on an ack, a
+      // response or gui_screen_frame on the rest); a slice of the ASCII CLI
+      // banner that happens to decode sets none, so an empty object means "not a
+      // real frame - keep hunting" rather than a false sync.
+      try {
+        const obj = Main.toObject(Main.decode(bytes));
+        return Object.keys(obj).length > 0;
+      } catch {
+        return false;
+      }
+    },
   };
 }

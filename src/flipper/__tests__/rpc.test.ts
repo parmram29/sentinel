@@ -155,6 +155,37 @@ describe("F.3 RpcSession.storageList", () => {
   });
 });
 
+describe("F.3 RpcSession strict validate", () => {
+  it("uses the codec's validate for sync, rejecting a frame that decodes but is empty", async () => {
+    // A codec whose validate rejects the empty-object message, the way the real
+    // codec rejects a CLI-banner slice that decoded to no real fields.
+    const strict: PbCodec = {
+      ...jsonCodec,
+      validate: (bytes) => {
+        try {
+          const o = jsonCodec.decode(bytes);
+          // Treat "only command_id, nothing else" as not-a-real-frame here.
+          return Object.keys(o).some((k) => k !== "command_id");
+        } catch {
+          return false;
+        }
+      },
+    };
+    const session = new RpcSession(strict, async () => {});
+    const call = session.systemInfo(1000);
+    await vi.waitFor(() => expect(session.isSynced).toBe(false));
+
+    // An "empty" frame (only command_id) must NOT sync the reader...
+    session.feed(wire({ command_id: 1 } as unknown as PbMain));
+    expect(session.isSynced).toBe(false);
+
+    // ...but a real content frame does, and completes the request.
+    session.feed(wire({ command_id: 1, has_next: false, system_device_info_response: { key: "a", value: "1" } }));
+    expect(session.isSynced).toBe(true);
+    expect(await call).toEqual({ a: "1" });
+  });
+});
+
 describe("F.3 RpcSession streamed frames", () => {
   it("routes a subscribed field to its handler, not the reply queue", async () => {
     const session = new RpcSession(jsonCodec, async () => {});
