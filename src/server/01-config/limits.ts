@@ -41,7 +41,30 @@ export const PUBLIC_DAILY_BUDGET_USD = envNum("PUBLIC_DAILY_BUDGET_USD", 1.0);
 // 1.2.2  Payload ceilings (characters of input accepted)
 // ---------------------------------------------------------------------------
 export const PUBLIC_MAX_PAYLOAD = envNum("PUBLIC_MAX_PAYLOAD", 50_000);
-export const MAX_PAYLOAD = 500_000;
+
+// The operator ceiling. Multi-megabyte source files are a real input for a
+// production audit (a minified bundle or a vendored dependency is easily past
+// half a megabyte), so this is tunable and defaults high. It is a guard rail,
+// not the spend limit: what an operator's audit actually costs is bounded by
+// the budget governor (6.2), and a larger file simply costs more tokens. Public
+// traffic stays on the much smaller PUBLIC_MAX_PAYLOAD above.
+export const MAX_PAYLOAD = envNum("MAX_PAYLOAD", 5_000_000);
+
+// The raw HTTP body ceiling for JSON requests, in BYTES - the wall express.json
+// enforces before any route runs. It has to sit ABOVE the character cap, not at
+// it: one character can be up to four UTF-8 bytes and JSON string escaping
+// inflates further, so a body carrying MAX_PAYLOAD characters can weigh well
+// more than MAX_PAYLOAD bytes. If the parser wall were at the char cap, a
+// legitimate max-size file would be refused with a generic "request entity too
+// large" before the audit route could return its friendlier, specific
+// "exceeds the N character limit" message. The default gives that headroom and
+// scales with MAX_PAYLOAD; a hardened public demo can pin it lower via env to
+// shrink the pre-auth parse surface. The batch route (7.x) posts several files
+// in one body, so a server built for large batches raises this further.
+export const JSON_BODY_LIMIT_BYTES = envNum(
+  "JSON_BODY_LIMIT_BYTES",
+  MAX_PAYLOAD * 2 + 1_000_000,
+);
 
 // ---------------------------------------------------------------------------
 // 1.2.3  Output ceilings (tokens of report generated)
