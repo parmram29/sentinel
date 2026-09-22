@@ -46,7 +46,7 @@ import path from "path";
 import crypto from "crypto";
 
 import { IS_PRODUCTION, TRUST_PROXY_HOPS } from "../01-config/env.js";
-import { RATE_LIMITS } from "../01-config/limits.js";
+import { JSON_BODY_LIMIT_BYTES, RATE_LIMITS } from "../01-config/limits.js";
 import { siem } from "../02-observability/siem.js";
 import { blockIP } from "../03-security/reputation.js";
 import { HONEYPOT_PATHS } from "../03-security/honeypot.js";
@@ -143,7 +143,11 @@ export async function createApp() {
   app.use(ipGuard);
   app.use(uaGuard);
 
-  const jsonParser = express.json({ limit: "5mb" });
+  // The byte ceiling sits above the character cap on purpose (see
+  // JSON_BODY_LIMIT_BYTES in 1.2): a max-size audit must reach the route so it
+  // can answer with the specific character-limit message, rather than being
+  // cut off here with a generic "entity too large".
+  const jsonParser = express.json({ limit: JSON_BODY_LIMIT_BYTES });
   app.use((req: Request, res: Response, next: NextFunction) =>
     req.path === "/api/webhook" ? next() : jsonParser(req, res, next),
   );
