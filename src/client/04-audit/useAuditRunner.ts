@@ -43,12 +43,24 @@
  */
 import { useState } from "react";
 import type { AuditResult, LoadedFile } from "../../types";
-import { performAudit } from "../../services/auditService";
+import { AuditHttpError, performAudit } from "../../services/auditService";
 import { estimateCost, formatUsd, type ModelRate } from "../../lib/estimate";
 import type { Editor } from "./useEditor";
 
-/** Errors that will recur identically on every remaining file. */
-const FATAL_FOR_BATCH = /limit|budget|denied|authoriz|Authentication/i;
+/**
+ * Errors that will recur identically on every remaining file, so the batch
+ * should stop rather than fail the rest one by one. A 429 rate limit is NOT
+ * here - that one is retryable and handled separately (below), so a big batch
+ * paces itself to completion instead of stopping at the first limit.
+ */
+const FATAL_FOR_BATCH = /budget|exhausted|daily limit|denied|authoriz|Authentication/i;
+
+/** How many times to wait out a 429 on the same file before skipping it. */
+const MAX_RATE_RETRIES = 8;
+/** Fallback pause when a 429 arrives without a Retry-After header. */
+const DEFAULT_RATE_WAIT_MS = 15_000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Options {
   editor: Editor;
@@ -136,7 +148,7 @@ export function useAuditRunner(opts: Options) {
     let spent = spentUsd;
     let completed = 0;
 
-    for (const file of queue) {
+    batch: for (const file of queue) {
       // Project ahead only when we have pricing. For a non-operator the
       // server's own budget is the stop, and it says so clearly when it trips.
       if (opts.pricing) {
@@ -154,30 +166,56 @@ export function useAuditRunner(opts: Options) {
       setBatchCurrent(file.path);
       patchFile(file.path, { status: "auditing" });
 
-      try {
-        // One token per file, not one per batch: each is a separate request
-        // the server challenges separately, and a token is single use.
-        const { result, usage } = await performAudit(
-          file.content,
-          await opts.getCaptchaToken?.(),
-        );
-        spent += usage.costUsd;
-        setSpentUsd(spent);
-        completed++;
-        patchFile(file.path, { status: "done", result, error: undefined });
-        opts.saveToHistory(result, file.content, file.path);
-
-        // Show progress as it happens rather than only at the end.
-        setActivePath(file.path);
-        editor.setInputCode(file.content);
-        editor.setAuditResult(result);
-      } catch (err: any) {
-        const message = err.message || "Audit failed.";
-        patchFile(file.path, { status: "error", error: message });
-        if (FATAL_FOR_BATCH.test(message)) {
-          setBatchStop(
-            `Stopped after ${completed} file${completed === 1 ? "" : "s"}: ${message}`,
+      // Wait out a rate limit rather than abandoning the batch. On a 429 the
+      // server sends Retry-After, so a big batch paces itself to completion
+      // instead of stopping at the first limit. Only a genuinely fatal error
+      // (budget, auth) stops the whole run.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          // One token per file, not one per batch: each is a separate request
+          // the server challenges separately, and a token is single use.
+          const { result, usage } = await performAudit(
+            file.content,
+            await opts.getCaptchaToken?.(),
           );
+          spent += usage.costUsd;
+          setSpentUsd(spent);
+          completed++;
+          patchFile(file.path, { status: "done", result, error: undefined });
+          opts.saveToHistory(result, file.content, file.path);
+
+          // Show progress as it happens rather than only at the end.
+          setActivePath(file.path);
+          editor.setInputCode(file.content);
+          editor.setAuditResult(result);
+          break;
+        } catch (err: any) {
+          // Retryable rate limit: pause the exact time the server asked for,
+          // then try the SAME file again, up to a bound.
+          if (
+            err instanceof AuditHttpError &&
+            err.status === 429 &&
+            attempt < MAX_RATE_RETRIES
+          ) {
+            const waitMs = err.retryAfterMs ?? DEFAULT_RATE_WAIT_MS;
+            patchFile(file.path, { status: "auditing" });
+            setBatchCurrent(
+              `${file.path} - rate limited, waiting ${Math.ceil(waitMs / 1000)}s`,
+            );
+            await sleep(waitMs);
+            continue;
+          }
+
+          const message = err?.message || "Audit failed.";
+          patchFile(file.path, { status: "error", error: message });
+          if (FATAL_FOR_BATCH.test(message)) {
+            setBatchStop(
+              `Stopped after ${completed} file${completed === 1 ? "" : "s"}: ${message}`,
+            );
+            break batch;
+          }
+          // Non-fatal (a single oversized or malformed file, or retries spent):
+          // mark it and move on to the next file rather than ending the run.
           break;
         }
       }

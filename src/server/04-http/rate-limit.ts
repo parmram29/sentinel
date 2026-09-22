@@ -49,8 +49,20 @@ import type { Request, Response, NextFunction } from "express";
 import { strike } from "../03-security/reputation.js";
 import { getIP, getRid } from "./request.js";
 import { hasDatabase, query } from "../02-data/pool.js";
+import { operatorStatus } from "../05-auth/access.js";
 
 const store = new Map<string, { count: number; resetAt: number }>();
+
+/**
+ * Options for a limiter. `skipOperators` lets an authenticated operator past
+ * the count entirely - used on the audit routes, where the request-count limit
+ * is an ANONYMOUS abuse guard and an operator's real ceiling is the dollar
+ * budget (6.2). Without it, an operator auditing a folder of their own files
+ * hit "Stopped after 10 files" on their own tool.
+ */
+interface RateLimitOptions {
+  skipOperators?: boolean;
+}
 
 /** Refuse the request, having already decided it is over the limit. */
 function refuse(
@@ -65,10 +77,19 @@ function refuse(
     .json({ error: "Rate limit exceeded. Please wait before retrying." });
 }
 
-export function rateLimit(maxRequests: number, windowMs: number) {
+export function rateLimit(
+  maxRequests: number,
+  windowMs: number,
+  options: RateLimitOptions = {},
+) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ip = getIP(req);
     const now = Date.now();
+
+    // An authenticated operator is not the abuse case this limit defends
+    // against, and their spend is already bounded by the budget governor. Let
+    // them past the count so a batch of their own files is not throttled.
+    if (options.skipOperators && (await operatorStatus(req))) return next();
 
     if (!hasDatabase()) {
       const record = store.get(ip);

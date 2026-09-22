@@ -16,6 +16,23 @@ import { AuditResult, CliExecutionResult } from "../types";
  */
 const CREDENTIALS: RequestCredentials = "same-origin";
 
+/**
+ * An error that carries the HTTP status and, for a 429, how long the server
+ * asked us to wait. The batch runner uses this to tell a retryable rate limit
+ * (pause and continue) from a fatal refusal (a budget stop), instead of pattern
+ * matching on the message text.
+ */
+export class AuditHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterMs: number | null,
+  ) {
+    super(message);
+    this.name = "AuditHttpError";
+  }
+}
+
 /** What a completed audit actually cost, from the provider's token counts. */
 export interface AuditUsage {
   costUsd: number;
@@ -49,7 +66,11 @@ export async function performAudit(
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || "Failed to perform audit.");
+    const message = errorData.error || "Failed to perform audit.";
+    // Retry-After is in seconds; keep it so a batch can wait exactly that long.
+    const retryAfter = response.headers.get("Retry-After");
+    const retryAfterMs = retryAfter ? Number(retryAfter) * 1000 : null;
+    throw new AuditHttpError(message, response.status, Number.isFinite(retryAfterMs) ? retryAfterMs : null);
   }
 
   // Real spend comes back in headers so a batch can track what it has used
