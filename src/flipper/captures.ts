@@ -56,6 +56,26 @@ function extensionOf(filename: string): string {
   return dot >= 0 ? filename.slice(dot + 1).toLowerCase() : "";
 }
 
+/**
+ * The device app that opens a capture for emulation/replay, keyed by extension.
+ * These are the firmware's registered app ids; they can drift between firmware
+ * builds, so a start that the device refuses is reported, not hidden. null means
+ * there is no app to open this kind of file with.
+ */
+const APP_BY_EXT: Record<string, string> = {
+  nfc: "NFC",
+  sub: "Sub-GHz",
+  ir: "Infrared",
+  rfid: "125 kHz RFID",
+  ibtn: "iButton",
+  txt: "Bad USB",
+};
+
+/** Which device app emulates this file, or null when none applies. */
+export function appForFile(filename: string): string | null {
+  return APP_BY_EXT[extensionOf(filename)] ?? null;
+}
+
 /** First occurrence of each "Key: value" line, trimmed. Later dupes are ignored. */
 function parseKeyValues(text: string): Map<string, string> {
   const kv = new Map<string, string>();

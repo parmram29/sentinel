@@ -8,7 +8,7 @@
  *   right context.
  */
 import { describe, expect, it } from "vitest";
-import { auditText, summarizeCapture } from "../captures.js";
+import { appForFile, auditText, summarizeCapture } from "../captures.js";
 
 const NFC = `Filetype: Flipper NFC device
 Version: 4
@@ -63,5 +63,17 @@ describe("F.6 auditText", () => {
   it("still frames an unknown file as a Flipper file", () => {
     const out = auditText("mystery.bin", "raw");
     expect(out).toContain("taken from a Flipper Zero device");
+  });
+});
+
+describe("F.6 appForFile", () => {
+  it("maps a capture extension to the device app that emulates it", () => {
+    expect(appForFile("card.nfc")).toBe("NFC");
+    expect(appForFile("gate.sub")).toBe("Sub-GHz");
+    expect(appForFile("tv.ir")).toBe("Infrared");
+  });
+
+  it("returns null when no app opens the file", () => {
+    expect(appForFile("notes.md")).toBeNull();
   });
 });

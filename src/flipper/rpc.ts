@@ -284,6 +284,40 @@ export class RpcSession {
     await this.sendCommand({ gui_stop_screen_stream_request: {} });
   }
 
+  /**
+   * Launch an app on the device, opening `path` in it - the emulate/replay path.
+   * `name` is the firmware's app id (e.g. "NFC", "Sub-GHz"); `path` is the saved
+   * capture. The device answers with a status; a non-zero one (app already open,
+   * unknown app) is surfaced rather than swallowed. The actual RF/NFC emission
+   * is then the operator's to trigger on the device, as it must be.
+   */
+  async startApp(
+    name: string,
+    path?: string,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+  ): Promise<void> {
+    const reply = await this.command(
+      { app_start_request: { name, args: path ?? "" } },
+      timeoutMs,
+    );
+    const status = Number(reply.command_status ?? 0);
+    if (status !== 0)
+      throw new Error(`device refused to start "${name}" (status ${status})`);
+  }
+
+  /** Send one command with a fresh id and await its correlated reply. */
+  private async command(
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<PbMain> {
+    const commandId = ++this.nextId;
+    await this.write(frame(this.codec.encode({ command_id: commandId, ...payload })));
+    for (;;) {
+      const message = await this.nextMessage(timeoutMs);
+      if (message.command_id === commandId) return message;
+    }
+  }
+
   /** Frame and write one command with a fresh id, without awaiting a reply. */
   private async sendCommand(payload: Record<string, unknown>): Promise<void> {
     await this.write(frame(this.codec.encode({ command_id: ++this.nextId, ...payload })));
