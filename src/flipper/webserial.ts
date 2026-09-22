@@ -155,7 +155,16 @@ export class FlipperUsb {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value && value.length) this.handlers.onChunk?.(value);
+        if (value && value.length) {
+          // A consumer that throws on one chunk (a decode hiccup) must not tear
+          // down the transport - log it and keep reading. Only a real transport
+          // error (the outer catch) ends the loop.
+          try {
+            this.handlers.onChunk?.(value);
+          } catch (e) {
+            this.log(`chunk handler error (continuing): ${errText(e)}`);
+          }
+        }
       }
     } catch (e) {
       this.log(`read loop ended: ${errText(e)}`);

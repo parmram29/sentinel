@@ -178,6 +178,24 @@ describe("F.1 SyncingFrameReader skips the CLI banner", () => {
     expect(Array.from(got[0])).toEqual([0x08, 0x07, 0x08, 0x09]);
   });
 
+  it("does not throw on a too-long varint and recovers to the next real frame", () => {
+    // A screen frame's body is arbitrary binary; a run of six high-bit bytes is
+    // a varint longer than five bytes, which readVarint throws on. That throw
+    // used to escape push() and end the read loop, freezing the mirror.
+    const runOfContinuations = Uint8Array.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80]);
+    const reader = new SyncingFrameReader(looksLikePbMain);
+    reader.push(concatAll(new TextEncoder().encode("banner"), pbFrame(0x01)));
+    expect(reader.isSynced).toBe(true);
+
+    let out: Uint8Array[] = [];
+    expect(() => {
+      out = reader.push(concatAll(runOfContinuations, pbFrame(0x05, 0x06)));
+    }).not.toThrow();
+    // It desynced on the bad bytes, then hunted forward to the real frame.
+    expect(out.at(-1)?.[1]).toBe(0x05);
+    expect(reader.isSynced).toBe(true);
+  });
+
   it("emits nothing on pure garbage and keeps its buffer bounded", () => {
     const reader = new SyncingFrameReader(looksLikePbMain);
     // More than the resync window of bytes that never form a valid frame.
