@@ -300,6 +300,19 @@ export const CLI_EXECUTION_ENABLED =
   process.env.ENABLE_CLI_EXECUTION === "true";
 
 /**
+ * The interactive operator shell (a real PTY over a WebSocket, 8.5). This is a
+ * DELIBERATE hole in the no-arbitrary-commands posture (3.6), so it is its own
+ * switch, separate from CLI_EXECUTION_ENABLED, and OFF by default. It is for a
+ * trusted, non-public host the operator owns (e.g. a box reached only over a
+ * private tailnet). It never widens for a public visitor - the socket still
+ * demands an allowlisted operator session - but where the allowlisted scanner
+ * runner refuses anything but a fixed command, this runs whatever is typed. Turn
+ * it on only where "an operator can run any command" is a thing you intend.
+ */
+export const OPERATOR_SHELL_ENABLED =
+  process.env.ENABLE_OPERATOR_SHELL === "true";
+
+/**
  * The operator terminal's second password (client-side UX lock, C8.11). NOT a
  * security boundary - /api/execute enforces an operator session regardless - so
  * it lives in plain .env and is served only to operators via /api/runtime, not
