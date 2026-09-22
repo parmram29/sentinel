@@ -141,7 +141,7 @@ Public traffic spends real money on every request, so it is bounded by a daily d
 | `PUBLIC_MAX_TOKENS` | `4000` | Cap on response length |
 | `PUBLIC_MODEL` | `qwen-flash` | Model for public traffic - the cheapest tier |
 
-At the defaults a single audit costs roughly $0.01-$0.03, so $1.00 covers somewhere around 30-100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full 500,000-character limit and the model ladder.
+At the defaults a single audit costs roughly $0.01-$0.03, so $1.00 covers somewhere around 30-100 audits per day. Raise the caps for a richer demo, lower them to stretch the budget further. Signed-in operators are unaffected: they get the full operator payload limit (`MAX_PAYLOAD`, 5,000,000 characters by default, enough for multi-megabyte files) and the model ladder.
 
 When the budget runs out, visitors get a clear "try again tomorrow" message rather than an error, and the exhaustion is recorded in the SIEM feed.
 
