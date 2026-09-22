@@ -70,7 +70,13 @@ export const MONTHLY_BUDGET_USD = envNum("MONTHLY_BUDGET_USD", 10);
 // 1.2.5  Rate limits - [requests, window in ms]
 // ---------------------------------------------------------------------------
 export const RATE_LIMITS = {
-  audit: [10, 60_000] as const,
+  // The audit limit is the ANONYMOUS ceiling: it stops a stranger hammering the
+  // API, and a signed-in operator is exempt from it (they are not the abuse
+  // case, and their real cost is bounded by the budget governor 6.2, not by a
+  // request count). The default of 10/min was too low for an operator running a
+  // batch - "Stopped after 10 files" - which is exactly why the exemption
+  // exists. Tune the anonymous number for a production demo via env.
+  audit: [envNum("AUDIT_RATE_MAX", 10), envNum("AUDIT_RATE_WINDOW_MS", 60_000)] as const,
   execute: [20, 60_000] as const,
   webhook: [30, 60_000] as const,
 };
