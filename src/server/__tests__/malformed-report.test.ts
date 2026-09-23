@@ -294,11 +294,17 @@ describe("6.5 a model that refuses forced tool calls while reasoning", () => {
     expect(needsThinkingDisabled("qwen-plus")).toBe(false);
     expect(needsThinkingDisabled("claude-opus-4-6")).toBe(false);
 
-    // The give-up list is empty now, and the escape hatch is kept rather than
-    // deleted: a model may yet reject tool_choice for a reason that thinking
-    // off does not fix. Every model gets a forced attempt today.
+    // The escape hatch earns its keep: some models reject or mishandle a forced
+    // tool_choice for a reason that thinking-off does not fix, so they skip the
+    // wasted first call and go straight to JSON mode. qwen2.5-coder:* (Ollama,
+    // answers in prose) and qwen-max (DashScope gateway returns valid JSON plus
+    // trailing content, unparseable on every audit) are the two that do.
+    expect(supportsForcedToolCall("qwen-max")).toBe(false);
+    expect(supportsForcedToolCall("qwen2.5-coder:7b")).toBe(false);
+    // These honour the forced call and keep the one-call tool path.
     expect(supportsForcedToolCall("deepseek-v4-pro")).toBe(true);
     expect(supportsForcedToolCall("qwen-plus")).toBe(true);
+    expect(supportsForcedToolCall("qwen-flash")).toBe(true);
   });
 });
 
