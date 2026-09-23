@@ -162,11 +162,21 @@ export function needsThinkingDisabled(model: string): boolean {
  *  measured this directly - all three tool-call shapes came back "accepted, but
  *  answered in prose", and only JSON mode passed - so forcing a tool call only
  *  wastes the first request before the fallback runs. The pattern matches the
- *  Ollama tag family (qwen2.5-coder:1.5b, :3b, :7b, :14b) and deliberately NOT
- *  the cloud qwen-* models (qwen-flash, qwen-plus, qwen-max), which DO honour a
- *  forced call - the colon in the tag is what separates the two namespaces.
+ *  Ollama tag family (qwen2.5-coder:1.5b, :3b, :7b, :14b) - the colon in the
+ *  tag is what separates it from the cloud qwen-* namespace.
+ *
+ *  qwen-max is here for a DIFFERENT failure, on the cloud side. The DashScope
+ *  International (Singapore) compatible-mode gateway ACCEPTS the forced call for
+ *  qwen-max but returns a tool-call argument string that is valid JSON followed
+ *  by trailing content (a second object, or commentary), so the parser trips on
+ *  EVERY audit with "Unexpected non-whitespace character after JSON" and falls
+ *  back to JSON mode anyway. `npm run doctor` and a full `npm run evaluate
+ *  --model` on qwen-max both showed the forced call never producing a usable
+ *  report, so skipping it removes a wasted paid request and the warning spam it
+ *  printed on every file. qwen-flash and qwen-plus are NOT listed - they have
+ *  not shown the same; add them here (confirm with `npm run probe`) if they do.
  */
-const NO_FORCED_TOOL_CALL: RegExp[] = [/^qwen2\.5-coder/];
+const NO_FORCED_TOOL_CALL: RegExp[] = [/^qwen2\.5-coder/, /^qwen-max/];
 
 export function supportsForcedToolCall(model: string): boolean {
   return !NO_FORCED_TOOL_CALL.some((p) => p.test(model));
