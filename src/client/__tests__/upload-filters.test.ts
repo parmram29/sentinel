@@ -85,8 +85,12 @@ describe("C3.1 bulk noise", () => {
     },
   );
 
-  it("skips anything too large to be hand-written source", () => {
-    expect(skip("big.js", 200_000)).toBe(true);
+  it("skips only files past the 5 MB audit-matched ceiling", () => {
+    // The cap tracks MAX_PAYLOAD (~5 MB), so a large-but-real source file that
+    // the auditor would accept is no longer dropped at upload. Only a genuinely
+    // enormous file - past the audit ceiling - is skipped for size.
+    expect(skip("huge.js", 6_000_000)).toBe(true);
+    expect(skip("big-bundle.js", 200_000)).toBe(false);
     expect(skip("normal.js", 99_999)).toBe(false);
   });
 });
