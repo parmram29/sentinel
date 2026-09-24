@@ -116,10 +116,17 @@ export const AI_PROVIDER = envStr("AI_PROVIDER", "qwen").toLowerCase() as AiProv
  * had no reason to own. Add a prefix here when pointing at another
  * OpenAI-compatible vendor whose names do not start with one of these.
  */
-const OPENAI_COMPATIBLE_PREFIXES = ["qwen", "deepseek"];
+// kimi/moonshot join qwen and deepseek: Alibaba Model Studio resells Moonshot's
+// Kimi models on the SAME OpenAI-compatible endpoint and the SAME key, so a
+// switch to a Kimi model is a pure AUDIT_MODEL change - but only if its name
+// routes here rather than falling through to Anthropic. The match is
+// case-insensitive because vendors spell these inconsistently (e.g. a
+// "Moonshot-Kimi-..." name would miss a case-sensitive "moonshot" prefix).
+const OPENAI_COMPATIBLE_PREFIXES = ["qwen", "deepseek", "kimi", "moonshot"];
 
 export function providerFor(model: string): AiProvider {
-  return OPENAI_COMPATIBLE_PREFIXES.some((p) => model.startsWith(p))
+  const lower = model.toLowerCase();
+  return OPENAI_COMPATIBLE_PREFIXES.some((p) => lower.startsWith(p))
     ? "qwen"
     : "anthropic";
 }
