@@ -68,8 +68,17 @@ export const SECRET_EXTS = new Set([
   ".pem", ".key", ".p12", ".pfx", ".keystore", ".jks",
 ]);
 
-/** Anything larger than this is almost certainly not hand-written source. */
-export const MAX_UPLOAD_BYTES = 100_000;
+/**
+ * The per-file ceiling at UPLOAD, in bytes. It is matched to the operator audit
+ * cap (MAX_PAYLOAD, 5,000,000 chars ~ 5 MB) on purpose: a file the auditor could
+ * accept must not be dropped here before it ever gets there. The old 100 KB
+ * value predated multi-megabyte payloads and silently skipped large but
+ * legitimate source (minified bundles, generated clients, vendored single
+ * files) that the audit path now handles fine. Binaries and dependency dirs are
+ * still excluded by the layers above - this bound is only about size, and a
+ * genuinely enormous file is still cheaper to skip than to tokenize.
+ */
+export const MAX_UPLOAD_BYTES = 5_000_000;
 
 /**
  * Does this content read as binary?
