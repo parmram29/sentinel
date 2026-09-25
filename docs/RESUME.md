@@ -29,7 +29,7 @@ drop that build's .proto into src/flipper/proto/ and re-run proto:gen.
 
 ### scanner-evidence
 
-`src/lib/risk.ts:211`
+`src/lib/risk.ts:36`
 
 Needs a corpus of hosts with known open ports - a handful of
 containers with fixed services would do it, and would make this
@@ -110,7 +110,7 @@ framing itself, which is the part that has no device dependency.
 
 ### host-evidence
 
-`src/lib/risk.ts:236`
+`src/lib/risk.ts:61`
 
 The corpus is synthetic (CIS-anchored HostFacts, not live machines) and
 small, so the lower bound is conservative. Grow it, or add real
@@ -120,7 +120,7 @@ to the corpus.
 
 ### model-evidence
 
-`src/lib/risk.ts:245`
+`src/lib/risk.ts:70`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with
@@ -132,7 +132,7 @@ crossover note in the file header and the test that pins it.
 
 ### corroboration-corpus
 
-`src/lib/risk.ts:552`
+`src/lib/risk.ts:323`
 
 The only thing that could justify the multiplier is a purpose-built
 multi-detector corpus - a host with ports a scan also sees, a dependency

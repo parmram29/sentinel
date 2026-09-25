@@ -1,31 +1,4 @@
-/**
- * ===========================================================================
- *  npm run kev - refresh the CISA Known Exploited Vulnerabilities snapshot
- * ===========================================================================
- *
- *  WHY REFRESHING IS A COMMAND AND NOT A CRON JOB
- *    Updating the catalogue changes what the product reports, so it should
- *    produce a diff somebody can look at, land in a commit, and be named in
- *    an evaluation. A background refresh would make the same corpus score
- *    differently on Tuesday than Monday with nothing in the history saying
- *    why.
- *
- *    That is the same argument rules/corpus.json makes for being a file.
- *
- *  WHAT IT WRITES
- *    data/kev.json, CISA's document as published. Deliberately not reshaped
- *    into this project's own format: keeping the upstream shape means the
- *    file can be diffed against a fresh download, and a field this code does
- *    not read yet is still there when it does. 03-detect/kev.ts does the
- *    interpreting.
- *
- *  USAGE
- *    npm run kev
- *    npm run kev -- --check      report staleness without downloading
- *
- *  EDIT THIS FILE WHEN
- *    - CISA moves the feed (KEV_URL below)
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import { kevPath, kevCatalogue, resetKev } from "../src/server/03-detect/kev.js";
@@ -33,7 +6,7 @@ import { kevPath, kevCatalogue, resetKev } from "../src/server/03-detect/kev.js"
 const KEV_URL =
   "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
-/** Old enough that the signal is worth doubting. CISA adds entries weekly. */
+
 const STALE_DAYS = 30;
 
 function daysSince(iso: string): number | null {
@@ -92,9 +65,9 @@ async function main() {
 
   const body = await res.text();
 
-  // VALIDATE BEFORE OVERWRITING. A captive-portal login page or an error
-  // document returns 200 with HTML in it, and writing that over a good
-  // snapshot would turn a working signal off while looking like a success.
+  
+  
+  
   let parsed: any;
   try {
     parsed = JSON.parse(body);
@@ -127,8 +100,8 @@ async function main() {
 
   console.log(`  Wrote ${target}`);
 
-  // What CHANGED is the interesting part, and it is what makes this worth
-  // being a commit: newly exploited vulnerabilities are the reason to look.
+  
+  
   if (before && after) {
     const added = [...after.entries.keys()].filter((cve) => !before.entries.has(cve));
     if (added.length > 0) {

@@ -1,39 +1,8 @@
-/**
- * ===========================================================================
- *  C7.2  PRIVACY - what leaves this machine, stated once, in public
- * ===========================================================================
- *
- *  WHY THIS PAGE EXISTS, AND WHY IT IS NOT BOILERPLATE
- *    Sentinel asks people to paste their source code into it. That source is
- *    then sent to a third-party model provider. The dependency checker sends
- *    a list of installed packages to a public advisory database. The security
- *    log records IP addresses.
- *
- *    Every one of those is defensible, and the reasoning for each is already
- *    written down carefully - in a code comment, where no user will ever read
- *    it. 3.11 argues at length that "a security tool that quietly exfiltrates
- *    its users' dependency graph to a third party would be a poor
- *    advertisement for itself". That argument was being made to nobody.
- *
- *    So this is that argument, moved to where the person affected by it can
- *    see it. For a tool whose entire pitch is that it tells you the truth
- *    about your own exposure, being vague about its own would be the single
- *    most damaging thing on the site.
- *
- *  IT DESCRIBES THE SOFTWARE, NOT A COMPANY
- *    Sentinel is run by whoever deployed it. This page says what the code
- *    does; it cannot say how long that operator keeps their database, and it
- *    does not pretend to. Where a setting changes the answer, the setting is
- *    named so a reader can ask the operator about it.
- *
- *  EDIT THIS FILE WHEN
- *    - a new outbound request is added anywhere in the server
- *    - a new column stores something about a person
- */
+
 import { ArrowLeft } from "lucide-react";
 import KanaimaMark from "../09-brand/KanaimaMark";
 
-/** One row of the "what leaves this machine" table. */
+
 function Outbound({
   to,
   what,
@@ -89,7 +58,7 @@ export default function Privacy({ onBack }: { onBack: () => void }) {
           operator&apos;s decisions.
         </p>
 
-        {/* ------------------------------------------------------------- */}
+        {}
         <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted mb-4">
           Outbound requests
         </h2>
@@ -147,7 +116,7 @@ export default function Privacy({ onBack }: { onBack: () => void }) {
           is being actively exploited sends nothing anywhere.
         </p>
 
-        {/* ------------------------------------------------------------- */}
+        {}
         <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted mb-4">
           What is stored here
         </h2>
@@ -181,7 +150,7 @@ export default function Privacy({ onBack }: { onBack: () => void }) {
           ))}
         </ul>
 
-        {/* ------------------------------------------------------------- */}
+        {}
         <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted mb-4">
           What is not here
         </h2>
@@ -198,7 +167,7 @@ export default function Privacy({ onBack }: { onBack: () => void }) {
           ))}
         </ul>
 
-        {/* ------------------------------------------------------------- */}
+        {}
         <div className="border border-line bg-surface rounded p-5 mb-10">
           <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-eyeshine mb-2">
             The honest summary

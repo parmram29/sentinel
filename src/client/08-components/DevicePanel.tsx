@@ -1,31 +1,4 @@
-/**
- * ===========================================================================
- *  C8.12  DEVICE PANEL - the Flipper, in the app
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    Brings the V0.5 spike (scripts/flipper-spike.html, KEEP) into the product:
- *    feature-detect the transports, open a Flipper over Web Serial, run the RPC
- *    handshake, and show the raw stream the device sends back. Once the bundled
- *    decoder loads (F.4) it also reads system.info, browses and reads the SD
- *    card, mirrors the device screen live (F.5), emulates a capture, and hands a
- *    file to the audit with the context that says what it is (F.6).
- *
- *  THE RAW MONITOR IS ALWAYS THERE
- *    The hex/ascii monitor proves the LINK without decoding anything, so it shows
- *    from the first byte and stays useful if the decoder ever fails to load. The
- *    decoded tier is a bundled, eval-free static codec (F.4), so under a strict
- *    CSP it just works - no CDN, no runtime .proto parsing, no 'unsafe-eval'.
- *
- *  WHY OPERATOR ONLY
- *    Talking to a local device is in the same family as command execution: not
- *    for an anonymous demo visitor. The Connect control is gated on a session;
- *    the transport itself also refuses outside a secure Chromium context.
- *
- *  EDIT THIS FILE WHEN
- *    - a new decoded command is surfaced in the UI, or
- *    - the BLE transport lands beside the USB one.
- */
+
 import { useEffect, useRef, useState } from "react";
 import {
   Cable,
@@ -49,24 +22,24 @@ import { buildCodec } from "../../flipper/proto-loader";
 import { SCREEN_H, SCREEN_W, frameToRgba } from "../../flipper/screen";
 import { appForFile, auditText, summarizeCapture } from "../../flipper/captures";
 
-/** Screen colours: jaguar gold pixels on near-black, echoing the app's palette. */
+
 const PIXEL_ON: [number, number, number] = [227, 165, 61];
 const PIXEL_OFF: [number, number, number] = [18, 19, 22];
 
 interface Props {
-  /** False for a public demo visitor; the device path needs a session. */
+  
   available: boolean;
-  /** Hand a file read off the device to the audit pipeline. */
+  
   onSendToAudit?: (text: string, filename: string) => void;
 }
 
-/** Where a Flipper keeps user files; the SD card mounts here. */
+
 const ROOT_PATH = "/ext";
 
-/** Decode bytes as UTF-8 text, or null when they are clearly binary. */
+
 function asText(bytes: Uint8Array): string | null {
-  // A NUL byte in the first kilobyte means binary; Flipper .nfc/.sub/.ir and
-  // BadUSB scripts are plain text and have none.
+  
+  
   const probe = bytes.subarray(0, 1024);
   if (probe.includes(0)) return null;
   try {
@@ -76,7 +49,7 @@ function asText(bytes: Uint8Array): string | null {
   }
 }
 
-/** How many trailing bytes of the stream to keep for the monitor. */
+
 const MONITOR_TAIL = 512;
 
 function hexdump(bytes: Uint8Array): string {
@@ -111,27 +84,27 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
   const [stream, setStream] = useState<Uint8Array>(new Uint8Array(0));
   const [bytesSeen, setBytesSeen] = useState(0);
 
-  // The decoded tier, present only when a .proto set is served (F.4). Null keeps
-  // the panel in the honest raw-monitor state.
+  
+  
   const [rpcReady, setRpcReady] = useState(false);
   const [reading, setReading] = useState(false);
   const [deviceInfo, setDeviceInfo] = useState<Record<string, string> | null>(null);
 
-  // The file browser over the Flipper's SD card. Only meaningful once rpcReady.
+  
   const [browsePath, setBrowsePath] = useState(ROOT_PATH);
   const [entries, setEntries] = useState<StorageEntry[] | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [openFile, setOpenFile] = useState<{ path: string; text: string | null; size: number } | null>(null);
 
-  // Live screen mirror (gui screen-stream, F.5).
+  
   const [mirroring, setMirroring] = useState(false);
 
   const usbRef = useRef<FlipperUsb | null>(null);
   const rpcRef = useRef<RpcSession | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const t0Ref = useRef<number>(0);
-  // Diagnostics so a blank screen or empty read is legible in the log, not a
-  // silent nothing: whether the RPC stream has synced, and how many frames drew.
+  
+  
   const syncedRef = useRef(false);
   const framesRef = useRef(0);
 
@@ -167,7 +140,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     setLog((prev) => [...prev.slice(-200), `[+${ms}ms] ${msg}`]);
   };
 
-  // Close the port if the panel unmounts mid-session, or a stale port leaks.
+  
   useEffect(() => {
     return () => {
       void usbRef.current?.disconnect();
@@ -192,17 +165,17 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
       onLog: addLog,
       onChunk: (bytes) => {
         setBytesSeen((n) => n + bytes.length);
-        // Keep only the tail so a chatty device cannot grow memory without bound.
+        
         setStream((prev) => {
           const joined = concat(prev, bytes);
           return joined.length > MONITOR_TAIL
             ? joined.slice(joined.length - MONITOR_TAIL)
             : joined;
         });
-        // Feed the decoded tier too, when it is wired. It ignores CLI garbage.
+        
         rpcRef.current?.feed(bytes);
-        // Log the moment the framing locks on, so a stream that never syncs is
-        // visible rather than a silent blank.
+        
+        
         if (rpcRef.current?.isSynced && !syncedRef.current) {
           syncedRef.current = true;
           addLog("RPC stream synced - framing locked on");
@@ -218,9 +191,9 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     try {
       await usb.connect();
       setConnected(true);
-      // Build the decoded tier from the bundled static schema (F.4). It does no
-      // IO and no eval, so it works under the CSP; a failure here is unexpected,
-      // and we stay on the raw monitor rather than pretend we can decode.
+      
+      
+      
       try {
         const codec = await buildCodec();
         rpcRef.current = new RpcSession(codec, (bytes) => usb.write(bytes));
@@ -257,8 +230,8 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     setOpenFile(null);
     try {
       const list = await rpcRef.current.storageList(path);
-      // Directories first, then files, each alphabetical - the order a person
-      // expects, not the order the device happened to return.
+      
+      
       list.sort(
         (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name),
       );
@@ -339,7 +312,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
 
   return (
     <div className="flex flex-col gap-4 font-mono text-[12px]">
-      {/* capability pills - the honest feature-detect from the spike */}
+      {}
       <div className="flex flex-wrap gap-2">
         <Pill ok={hasSerial} icon={<Usb className="h-3 w-3" />}>
           Web Serial {hasSerial ? "ready" : "unavailable"}
@@ -354,7 +327,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         )}
       </div>
 
-      {/* actions */}
+      {}
       <div className="flex flex-wrap items-center gap-2">
         {!connected ? (
           <button
@@ -415,7 +388,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         )}
       </div>
 
-      {/* live screen mirror */}
+      {}
       {mirroring && (
         <section>
           <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-muted">
@@ -432,7 +405,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         </section>
       )}
 
-      {/* decoded device info, when a .proto set is present */}
+      {}
       {deviceInfo && (
         <section>
           <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
@@ -452,7 +425,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         </section>
       )}
 
-      {/* the file browser over the Flipper's SD card */}
+      {}
       {entries && (
         <section>
           <div className="mb-1.5 flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted">
@@ -495,7 +468,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         </section>
       )}
 
-      {/* an opened file: what it is, a preview, and hand it to the audit */}
+      {}
       {openFile && (() => {
         const name = openFile.path.split("/").pop() ?? "flipper-file";
         const capture = openFile.text != null ? summarizeCapture(name, openFile.text) : null;
@@ -529,7 +502,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
               </div>
             </div>
 
-            {/* recognised capture: the fields that matter, above the raw text */}
+            {}
             {capture && capture.fields.length > 0 && (
               <div className="mb-2 border border-line bg-ground">
                 {capture.fields.map((f) => (
@@ -553,7 +526,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         );
       })()}
 
-      {/* the honest note: which tier is active */}
+      {}
       <div className="border border-line bg-raised/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
         {rpcReady ? (
           <>
@@ -574,7 +547,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         )}
       </div>
 
-      {/* raw byte monitor */}
+      {}
       <section>
         <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-muted">
           <span>Wire monitor (last {MONITOR_TAIL} bytes)</span>
@@ -585,7 +558,7 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         </pre>
       </section>
 
-      {/* event log */}
+      {}
       <section>
         <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
           Event log

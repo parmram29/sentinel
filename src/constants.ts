@@ -1,53 +1,4 @@
-/**
- * ===========================================================================
- *  THE AUDIT INSTRUCTION - what Kanaima is asked to do
- * ===========================================================================
- *
- *  This file is the detection engine. Everything else in the repository
- *  transports, governs, stores and displays what these words produce, so a
- *  sentence added here is a change to the product, not to a string.
- *
- *  WHAT CHANGED IN PHASE 5, AND WHY EACH ONE WAS A DEFECT
- *
- *  1. ASKING FOR THINGS THE INPUT CANNOT CONTAIN
- *       The old category 3 asked for "impossible travel", "off-hours
- *       access", "CPU/memory spikes" and "zombie resources" - from a source
- *       file. None of those are knowable from static text; they are
- *       questions about telemetry that is not in the payload.
- *
- *       A model asked to find something that is not there does not answer
- *       "not applicable". It produces the most plausible thing it can, which
- *       is an invented finding. Every impossible category is a standing
- *       false-positive generator, so they are gone. What survived from that
- *       category is the part that IS visible in code: cleartext protocols.
- *
- *  2. FORBIDDING THE STANDARD TAXONOMY
- *       The old instruction said: do not mention OWASP, CWE-adjacent
- *       frameworks, NIST or CIS, and use opaque labels like "Cryptography
- *       2.3". Those section numbers refer to nothing. They cannot be looked
- *       up, cannot be compared against another scanner, and cannot be
- *       measured against a labelled corpus - which makes the evaluation in
- *       Phase 5e impossible by construction.
- *
- *       It also contradicted the schema: migration 100 documents at length
- *       that "weakness" was chosen because CWE is the standard catalogue
- *       this kind of finding is classified against. The database named the
- *       taxonomy and the prompt banned it.
- *
- *       CWE is a public catalogue maintained by MITRE, not a certification
- *       and not a vendor. Citing CWE-89 for SQL injection is how findings
- *       become checkable by somebody other than their author.
- *
- *  3. NO INSTRUCTION TO ABSTAIN
- *       Nothing told the model it was allowed to find nothing. Combined with
- *       a long category list, that is pressure to produce output, and the
- *       output of a model under pressure to find something is a finding.
- *       The precision rules below are the counterweight.
- *
- *  4. NO LINE NUMBERS
- *       Findings could not be placed in the file, so they cannot be rendered
- *       as annotations on a diff. Requested now.
- */
+
 export const SYSTEM_INSTRUCTION = `You are Kanaima, the security auditing engine inside Sentinel. You do not converse. You audit code and report what is wrong with it.
 
 EVIDENCE RULES - THESE OVERRIDE EVERY CATEGORY BELOW
@@ -145,14 +96,14 @@ export const AUDIT_RESPONSE_SCHEMA = {
           affectedCode: { type: "string" },
           detailedSteps: { type: "array", items: { type: "string" } },
 
-          // Added in Phase 5. Deliberately NOT in `required` below, even
-          // though the instruction asks for all three.
-          //
-          //   A required property that the model omits fails schema
-          //   validation, and the whole audit is lost - every good finding
-          //   in it discarded because one lacked a line number. The
-          //   instruction asks; the schema tolerates. A finding that arrives
-          //   without a CWE is still a finding worth showing.
+          
+          
+          
+          
+          
+          
+          
+          
           cwe: { type: "string" },
           lineStart: { type: "integer" },
           lineEnd: { type: "integer" },

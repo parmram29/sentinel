@@ -1,27 +1,4 @@
-/**
- * ===========================================================================
- *  npm run token - mint, list and revoke service tokens
- * ===========================================================================
- *
- *  USAGE
- *    npm run token -- --list
- *    npm run token -- --mint --label "claude desktop" --scopes audit:run,audit:read
- *    npm run token -- --mint --label "ci" --scopes audit:run --days 90
- *    npm run token -- --revoke 3
- *
- *  WHY MINTING IS A CLI COMMAND AND NOT AN API ENDPOINT
- *    An endpoint that issues credentials is a credential-issuing endpoint,
- *    and it has to be protected by something. Whatever that something is
- *    becomes the real key to the system, so the endpoint has not removed the
- *    problem, only moved it somewhere less visible.
- *
- *    Requiring shell access on the host means the person minting a token
- *    already has the machine. There is nothing left to escalate to.
- *
- *  THE TOKEN IS PRINTED ONCE
- *    Only its digest is stored, so this is genuinely the only time it can be
- *    read. Lose it and mint another - there is no recovery path, by design.
- */
+
 import "dotenv/config";
 import {
   listTokens,
@@ -54,7 +31,7 @@ const USAGE = `
   behind a human login, and no token can reach it.
 `;
 
-/** The operator this token belongs to, from ALLOWED_OPERATORS. */
+
 async function resolveAnalyst(): Promise<number> {
   const email = (process.env.ALLOWED_OPERATORS ?? "").split(",")[0]?.trim();
   if (!email) {

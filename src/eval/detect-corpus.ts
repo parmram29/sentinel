@@ -49,20 +49,20 @@ import { lowerBound } from "../lib/statistics.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DETECT_CORPUS_PATH = path.resolve(HERE, "../../eval/detect-corpus.json");
 
-/** A fixed base time; burst offsets are added to it so cases are reproducible. */
+
 const BASE_MS = 1_700_000_000_000;
 
-/** One expected detection, anchored to the technique the rule claims. */
+
 export interface DetectLabel {
   rule: string;
-  /** The grouped value the detection must carry (an IP, or the actor). */
+  
   entity: string;
-  /** The MITRE ATT&CK technique this answer is grounded in, e.g. "T1110". */
+  
   attack: string;
   note?: string;
 }
 
-/** A run of like events for one source, expanded by the loader into EventRows. */
+
 export interface Burst {
   srcIp: string | null;
   class: string;
@@ -76,7 +76,7 @@ export interface Burst {
   everySec: number;
 }
 
-/** A case as written in eval/detect-corpus.json - raw material, not events. */
+
 export interface DetectCaseSpec {
   name: string;
   title: string;
@@ -89,11 +89,11 @@ export interface DetectCase {
   title: string;
   events: EventRow[];
   expected: DetectLabel[];
-  /** True when the case must produce nothing: any detection is a false positive. */
+  
   clean: boolean;
 }
 
-/** Expand one case's bursts into the EventRows runDetections consumes. */
+
 export function eventsFromSpec(spec: DetectCaseSpec): EventRow[] {
   const events: EventRow[] = [];
   let seq = 0;
@@ -142,12 +142,7 @@ export interface DetectJudgement {
   spurious: Detection[];
 }
 
-/**
- * Score one case. A label is matched by an unclaimed detection of the same rule
- * carrying the same entity. One label, one match - a rule that fires twice for
- * one expected detection is one true positive and one false positive, the same
- * rule metrics.ts uses for the source corpus.
- */
+
 export function judgeDetections(detections: Detection[], expected: DetectLabel[]): DetectJudgement {
   const claimed = new Set<number>();
   const missed: DetectLabel[] = [];
@@ -178,13 +173,13 @@ export interface DetectCorpusResult {
   falseNegatives: number;
   precision: number;
   recall: number;
-  /** Wilson lower bound of precision - the honest floor for the rule set. */
+  
   reliabilityLowerBound: number;
   evidence: { correct: number; reported: number };
   judgements: DetectJudgement[];
 }
 
-/** Run the whole detection corpus through the real rules and score it. */
+
 export async function runDetectCorpus(): Promise<DetectCorpusResult> {
   const corpus = await loadDetectCorpus();
   const judgements = corpus.map((c) => ({

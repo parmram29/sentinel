@@ -1,44 +1,4 @@
-/**
- * ===========================================================================
- *  npm run probe - find out WHICH request shape a model will accept
- * ===========================================================================
- *
- *  WHY THIS EXISTS
- *    deepseek-v4 refuses a forced tool call with this, and the wording is
- *    the whole clue:
- *
- *      <400> InternalError.Algo.InvalidParameter: The tool_choice parameter
- *      does not support being set to required or object IN THINKING MODE
- *
- *    That is not "this model has no tools". It is "these two features are
- *    mutually exclusive on this gateway". The model has tools; it has
- *    thinking mode on; and the gateway will not let a forced tool_choice sit
- *    beside it. Reading the sentence carefully turns a dead end into a
- *    question with three candidate answers.
- *
- *    NO_FORCED_TOOL_CALL in 06-ai/audit.ts currently answers it by giving
- *    up: deepseek skips the tool path and goes straight to JSON mode. That
- *    is correct and cheap - it stopped paying for a call guaranteed to fail
- *    - but it is a workaround, and it costs the provider-enforced schema.
- *    The measured price of losing that schema was 5 of 100 files returning
- *    output that would not parse.
- *
- *    So: is the schema recoverable? This asks the provider rather than
- *    guessing, in four requests costing a fraction of a cent.
- *
- *  WHY IT IS A SCRIPT AND NOT A UNIT TEST
- *    The answer lives on the vendor's side and changes when they change it.
- *    A test would either mock the gateway - proving nothing about the real
- *    one - or need a paid key in CI. This is a thing you run when a model
- *    changes, like `npm run models`, and it prints what to do next.
- *
- *  USAGE
- *    npm run probe                      the configured AUDIT_MODEL
- *    npm run probe -- --model qwen-plus
- *
- *  EDIT THIS FILE WHEN
- *    - a provider adds another way to switch reasoning off (add a shape)
- */
+
 import OpenAI from "openai";
 import { AUDIT_RESPONSE_SCHEMA } from "../src/constants.js";
 import {
@@ -53,7 +13,7 @@ function argStr(flag: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-/** Small on purpose. This measures whether a request is ACCEPTED, not quality. */
+
 const SAMPLE = 'const password = "hunter2";';
 const MAX_TOKENS = 512;
 
@@ -68,10 +28,10 @@ const TOOL = {
 
 interface Shape {
   name: string;
-  /** What it would mean if this one worked. */
+  
   meaning: string;
   body: Record<string, unknown>;
-  /** Overrides the default system prompt, where the shape needs a specific one. */
+  
   system?: string;
 }
 
@@ -93,9 +53,9 @@ const SHAPES: Shape[] = [
     body: {
       tools: [TOOL],
       tool_choice: { type: "function", function: { name: TOOL_NAME } },
-      // A DashScope extension to the OpenAI-compatible body, not part of the
-      // OpenAI API, which is why it is cast past the SDK's types rather than
-      // added to them.
+      
+      
+      
       enable_thinking: false,
     },
   },
@@ -115,21 +75,21 @@ const SHAPES: Shape[] = [
       "     fallback is not a workaround, it is the answer, and the parse-failure\n" +
       "     rate is the honest cost of this model.",
     body: { response_format: { type: "json_object" } },
-    // THE FIRST VERSION OF THIS SHAPE FAILED, AND THE PROBE WAS WRONG, NOT
-    // THE SERVER.
-    //
-    //   <400> 'messages' must contain the word 'json' in some form, to use
-    //   'response_format' of type 'json_object'
-    //
-    //   That looked like a live bug in the audit path until the actual
-    //   request was checked: jsonMode() appends JSON_MODE_INSTRUCTION, which
-    //   says "Return ONLY a single JSON object", so production has always
-    //   satisfied the rule. The probe used a shorter system prompt and
-    //   tripped a requirement production never meets.
-    //
-    //   A control that does not send what production sends is not a control.
-    //   It nearly produced a confident report of a bug that did not exist,
-    //   which would have been worse than finding nothing.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     system:
       "You are a security auditor. Return ONLY a single JSON object " +
       "describing what you find. No prose, no markdown fences.",
@@ -170,9 +130,9 @@ async function main() {
         ...shape.body,
       } as any);
 
-      // ACCEPTED IS NOT THE SAME AS OBEYED, and conflating them is how a
-      // gateway that quietly ignores tool_choice gets mistaken for one that
-      // honours it. A shape only counts if the reply came back in it.
+      
+      
+      
       const call = resp.choices?.[0]?.message?.tool_calls?.[0];
       const content = resp.choices?.[0]?.message?.content;
       const wantsTool = Boolean((shape.body as any).tools);
@@ -193,8 +153,8 @@ async function main() {
       );
       passed.push(shape);
     } catch (err: any) {
-      // The provider's own sentence, not a paraphrase. The wording is what
-      // told us thinking mode was the conflict in the first place.
+      
+      
       const detail = err?.error?.message ?? err?.message ?? String(err);
       console.log(`${err?.status ?? "failed"} ${detail.slice(0, 120)}`);
     }

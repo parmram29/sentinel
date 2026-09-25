@@ -1,23 +1,4 @@
-/**
- * ===========================================================================
- *  C8.5  CLI PANEL - presets, a command box, and a terminal
- * ===========================================================================
- *
- *  THIS PANEL IS HIDDEN FROM VISITORS, NOT DISABLED
- *    It renders only when the server says CLI execution is enabled AND the
- *    user is signed in. Showing a disabled button would advertise a capability
- *    and invite people to probe it; showing nothing is both cleaner and
- *    quieter.
- *
- *    The hiding is cosmetic either way. /api/execute requires an allowlisted
- *    operator in every mode (server 5.2), so a visitor calling it directly
- *    gets a 401 regardless of what the UI drew.
- *
- *  "Send to Payload" IS THE USEFUL BIT
- *    Scanner output is exactly the kind of text worth auditing - a dependency
- *    report full of CVEs is a good payload. This wires one tool's output into
- *    the other's input in a single click.
- */
+
 import { ChevronRight, Loader2, Play } from "lucide-react";
 import type { CliExecutionResult } from "../../types";
 import { PRESET_COMMANDS } from "../06-tools/useCliRunner";
@@ -34,7 +15,7 @@ interface Props {
 export default function CliPanel(p: Props) {
   return (
     <div className="flex-1 flex flex-col gap-3">
-      {/* ---- presets: convenience only, never enforcement ---- */}
+      {}
       <div className="flex flex-wrap gap-1.5">
         {PRESET_COMMANDS.map(({ label, cmd }) => (
           <button
@@ -74,7 +55,7 @@ export default function CliPanel(p: Props) {
         </button>
       </div>
 
-      {/* ---- terminal ---- */}
+      {}
       <div className="flex-1 rounded-lg border border-line bg-black overflow-hidden flex flex-col">
         <div className="px-4 py-2 border-b border-line bg-surface flex items-center justify-between">
           <span className="text-[10px] font-mono uppercase tracking-widest text-muted">

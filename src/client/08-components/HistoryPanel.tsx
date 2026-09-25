@@ -1,18 +1,4 @@
-/**
- * ===========================================================================
- *  C8.7  HISTORY PANEL - past audits, grouped into sessions
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    Renders the session groups from C5.1, newest first, with the current
- *    session marked.
- *
- *  WHY GROUPING IS WORTH THE COMPLEXITY
- *    A codebase is usually uploaded in several parts. Ungrouped, that reads as
- *    a dozen unrelated rows and you cannot tell which belong to the run you
- *    are doing right now. Grouped, the same data reads as one continuing
- *    report - which is what a user actually means by "the audit".
- */
+
 import { Clock, FileText, History, RotateCcw, X } from "lucide-react";
 import type { HistoryEntry } from "../../types";
 import type { SessionGroup } from "../05-history/useAuditHistory";
@@ -95,7 +81,7 @@ export default function HistoryPanel({ sessionGroups, onLoad }: Props) {
   );
 }
 
-/** The two buttons in the panel's toolbar. Kept here so they travel with it. */
+
 export function HistoryActions({
   onNewSession,
   onClear,

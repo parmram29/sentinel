@@ -1,28 +1,4 @@
-/**
- * ===========================================================================
- *  AUTH GATE - the sign-in screen
- * ===========================================================================
- *
- *  WHAT CHANGED, AND WHY THE SIGN-UP TAB IS GONE
- *    This used to offer "Don't have access? Sign up", backed by
- *    supabase.auth.signUp, which was open to the internet by default.
- *    Combined with the code treating any valid session as full operator
- *    access, that was a complete remote code execution path reachable by a
- *    stranger clicking a link on this very screen.
- *
- *    Removing the tab is not cosmetic. Accounts are created by an operator
- *    with shell access to the host:
- *
- *        npm run analyst -- --create you@example.com --duty operator
- *
- *    Whoever runs that already has the machine, so there is nothing left to
- *    escalate to.
- *
- *  NO TOKEN IS HANDLED HERE
- *    signIn() returns an identity, not a credential. The session arrives as
- *    an HttpOnly cookie the browser stores and this code cannot read. See
- *    src/lib/auth-client.ts.
- */
+
 import React, { useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import KanaimaMark from "../client/09-brand/KanaimaMark";
@@ -32,7 +8,7 @@ import { useCaptcha } from "../client/02-session/useCaptcha";
 
 interface AuthGateProps {
   onAuth: () => void;
-  /** Provided only when the app is usable without signing in. */
+  
   onCancel?: () => void;
 }
 
@@ -42,10 +18,10 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // This screen renders before anybody is signed in, so it asks the server
-  // for its own configuration rather than being handed one. /api/runtime
-  // serves the site key to anonymous callers by design (7.5), and returns
-  // captcha: null on the installs - most of them - that have none.
+  
+  
+  
+  
   const runtime = useRuntimeConfig(null);
   const captcha = useCaptcha(runtime?.captcha?.siteKey);
 
@@ -55,15 +31,15 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
     setError(null);
 
     try {
-      // A fresh token per attempt. They are single use, so reusing one across
-      // a mistyped password and the retry would fail the second attempt for
-      // the wrong reason entirely.
+      
+      
+      
       const token = await captcha.execute();
       await signIn(email, password, token);
       onAuth();
     } catch (err) {
-      // The server returns ONE message for a wrong password and a missing
-      // account, so this cannot accidentally reveal which it was.
+      
+      
       setError(err instanceof Error ? err.message : "Sign in failed.");
     } finally {
       setIsLoading(false);
@@ -125,12 +101,7 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
               </div>
             )}
 
-            {/*
-              The challenge draws itself here, and on most attempts draws
-              nothing: it is configured interaction-only, so a visitor
-              Cloudflare is already confident about sees no puzzle at all. The
-              container is rendered only when the server asked for one.
-            */}
+            {}
             {captcha.required && <div ref={captcha.containerRef} className="flex justify-center" />}
 
             <button

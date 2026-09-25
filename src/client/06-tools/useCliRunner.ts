@@ -1,25 +1,4 @@
-/**
- * ===========================================================================
- *  C6.2  CLI RUNNER - run an allowlisted scanner on the host
- * ===========================================================================
- *
- *  THE PRESETS ARE A UI CONVENIENCE, NOT A SECURITY CONTROL
- *    They exist so the common commands are one click away. They are NOT what
- *    keeps this safe - a user can type anything into the box, and the browser
- *    is not where that gets decided.
- *
- *    The real controls are all server-side (server sections 3.6 and 7.3): an
- *    operator-only gate, a feature switch that is off by default, shell
- *    metacharacter rejection, an exact allowlist, and execFile with no shell.
- *
- *    Keep the presets in sync with the server's ALLOWED_COMMANDS, but never
- *    mistake them for enforcement.
- *
- *  WHY ERRORS BECOME OUTPUT RATHER THAN AN ERROR STATE
- *    A scanner exiting non-zero is a normal RESULT - `npm audit` exits 1 when
- *    it finds vulnerabilities, which is precisely what the user wants to read.
- *    So a failure is rendered in the terminal pane, not as an app error.
- */
+
 import { useState } from "react";
 import type { CliExecutionResult } from "../../types";
 import { executeCliCommand } from "../../services/auditService";
@@ -49,7 +28,7 @@ export function useCliRunner() {
     try {
       setCliOutput(await executeCliCommand(cliCommand));
     } catch (err: any) {
-      // Rendered in the terminal pane - see the header.
+      
       setCliOutput({
         stdout: "",
         stderr: "",

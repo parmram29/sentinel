@@ -1,44 +1,4 @@
-/**
- * ===========================================================================
- *  npm run evaluate - measure what Sentinel actually catches
- * ===========================================================================
- *
- *  USAGE
- *    npm run evaluate              score the deterministic detectors only
- *    npm run evaluate -- --model   also run the language model (costs money)
- *    npm run evaluate -- --verbose list every miss and every false positive
- *    npm run evaluate -- --model --no-rules   the same, with the rule pack off
- *    npm run evaluate -- --model --yes        skip the cost confirmation
- *    npm run evaluate -- --model --concurrency 8   more audits in flight
- *    npm run evaluate -- --model --dump data.jsonl  keep the labelled rows
- *
- *  WHY THE DEFAULT EXCLUDES THE MODEL
- *    Three reasons, and they are all about what a number is worth.
- *
- *      DETERMINISTIC   the scanner returns the same answer every run, so its
- *                      score is a fact about the code rather than a sample.
- *                      The model's score moves between runs, so a single
- *                      figure from it is an estimate that should say so.
- *      FREE            no key, no budget hold, no provider outage. It runs
- *                      in CI on every pull request, which is the only way a
- *                      score stays honest - a benchmark run once at the end
- *                      measures the day it was run and nothing after.
- *      ATTRIBUTABLE    when the number moves, the cause is a change in this
- *                      repository. With the model in the mix, a drop could
- *                      equally be the vendor changing something.
- *
- *    --model is there because the model's contribution matters and should be
- *    measured too. It just should not be measured by accident, or reported
- *    without saying it was one sample.
- *
- *  WHAT AN HONEST NUMBER LOOKS LIKE
- *    Precision and recall on a 25-file corpus are indicative, not
- *    authoritative. The corpus was written by the same person who wrote the
- *    detectors, which is the standard weakness of a self-made benchmark and
- *    is worth saying out loud rather than hoping nobody asks. What it is
- *    genuinely good for is REGRESSION: whatever today's number is, tomorrow's
- *    should not be worse, and CI enforces that.
- */
+
 import { loadCorpus, type Case } from "../src/eval/corpus.js";
 import { runHostCorpus } from "../src/eval/host-corpus.js";
 import { measureCorroborationLift, type JudgedCase } from "../src/eval/corroboration-lift.js";
@@ -53,38 +13,21 @@ import type { Finding } from "../src/types.js";
 const WITH_MODEL = process.argv.includes("--model");
 const VERBOSE = process.argv.includes("--verbose");
 
-// THE A AND B SWITCH FOR THE RULE PACK (6.9).
-//   The pack is meant to raise precision by telling the model when something
-//   is NOT a finding. That is a claim, and a claim about accuracy that is
-//   never measured is a claim nobody can defend. Run the corpus twice:
-//
-//     npm run evaluate -- --model               with the pack
-//     npm run evaluate -- --model --no-rules    without it
-//
-//   and compare. If precision does not move, the pack is costing tokens for
-//   nothing and should be cut rather than kept out of sentiment.
+
+
+
+
+
+
+
+
+
+
 if (process.argv.includes("--no-rules")) process.env.RULEPACK = "false";
 
 const ASSUME_YES = process.argv.includes("--yes");
 
-/**
- * How many audits are in flight at once.
- *
- * WHY THIS IS NOT 1, AND WHY IT IS NOT 20.
- *   The loop used to be strictly sequential: ask, wait, ask. A 100-file run
- *   against a real provider is then 100 round-trips end to end, which took
- *   the better part of a quarter of an hour while the machine sat idle. The
- *   time was not compute, it was latency.
- *
- *   Billing is per TOKEN, not per second, so running several at once costs
- *   exactly the same and finishes several times sooner.
- *
- *   The ceiling is rate limits. Providers meter requests per minute, and a
- *   429 storm mid-run is a worse outcome than waiting - it turns a slow run
- *   into a failed one. Four is deliberately modest: a clear improvement that
- *   is unlikely to trip anybody's limit. Raise it with --concurrency if your
- *   account allows, and drop it to 1 to get the old behaviour back.
- */
+
 function argNumber(flag: string, fallback: number): number {
   const i = process.argv.indexOf(flag);
   const raw = i >= 0 ? process.argv[i + 1] : undefined;
@@ -93,47 +36,14 @@ function argNumber(flag: string, fallback: number): number {
 }
 const CONCURRENCY = WITH_MODEL ? argNumber("--concurrency", 4) : 1;
 
-/**
- * Where to write the labelled findings, if anywhere.
- *
- * WHY THIS IS WORTH A FLAG.
- *   A --model run already decides, for every single finding, whether it was
- *   real. That judgement is the expensive part - it is what the money buys -
- *   and until now it was reduced to four counters and thrown away.
- *
- *   So the run reported "53 true, 68 false" and discarded the 121 rows that
- *   statement was made of, which are exactly the labelled examples a
- *   per-finding model needs (L.7). Writing them out costs nothing and makes
- *   the next run's dataset a by-product of a run you were doing anyway.
- *
- *   Off by default: a script that silently writes files is a script that
- *   surprises somebody.
- */
+
 function argString(flag: string): string | undefined {
   const i = process.argv.indexOf(flag);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const DUMP_TO = argString("--dump");
 
-/**
- * WHY THIS RUN IS NOT COVERED BY THE MONTHLY CEILING.
- *
- *   The evaluation calls runAudit directly, and runAudit does not take a
- *   budget hold - that is the caller's job. The audit route and the queue
- *   worker do it; this script does not, and deliberately so: an evaluation
- *   refused halfway through because the ceiling ran out would produce a
- *   PARTIAL score, and a partial score reported as a whole one is worse than
- *   no score. Precision measured over the first nine files it happened to
- *   reach is not precision.
- *
- *   The same reasoning does NOT apply to the webhook, which used to skip the
- *   budget too and where it was a genuine defect: nobody chooses to trigger a
- *   webhook, whereas somebody types this command.
- *
- *   So instead of a hold, this shows the estimated cost and asks. The
- *   protection is informed consent rather than a cap, because the failure
- *   mode being guarded against here is a surprise bill, not an unbounded one.
- */
+
 async function confirmSpend(cases: Case[]): Promise<boolean> {
   const { estimateCost } = await import("../src/lib/estimate.js");
   const { MAX_TOKENS } = await import("../src/server/01-config/limits.js");
@@ -156,15 +66,15 @@ async function confirmSpend(cases: Case[]): Promise<boolean> {
 
   if (ASSUME_YES) return true;
 
-  // A ceiling that would be embarrassing to hit by accident. Below it the
-  // question is noise; above it, a typo in AUDIT_MODEL could be expensive.
+  
+  
   if (worstCase < 0.25) return true;
 
-  // NO TTY MEANS NOBODY IS THERE TO ANSWER.
-  //   Prompting anyway waits for input that will never arrive, so the script
-  //   hangs rather than failing - which in CI is worse than refusing,
-  //   because a hung job holds a runner until somebody notices. Caught by
-  //   running it with stdin closed.
+  
+  
+  
+  
+  
   if (!process.stdin.isTTY) {
     console.log(
       `  Refusing: this would spend money and there is no terminal to confirm at.\n` +
@@ -185,7 +95,7 @@ async function confirmSpend(cases: Case[]): Promise<boolean> {
   return answer === "y" || answer === "yes";
 }
 
-/** Detect everything that needs no provider. */
+
 function deterministic(kase: Case): Finding[] {
   return scanForSecrets(kase.source, { sourceLabel: kase.name });
 }
@@ -195,9 +105,9 @@ async function withModel(kase: Case): Promise<Finding[]> {
   const { MAX_TOKENS } = await import("../src/server/01-config/limits.js");
   const { OPERATOR_MODEL } = await import("../src/server/01-config/models.js");
 
-  // The source label is passed so the rule pack selects by language, exactly
-  // as it would in a real audit. Evaluating a configuration the product never
-  // runs would measure the wrong thing.
+  
+  
+  
   const outcome = await runAudit(kase.source, OPERATOR_MODEL, MAX_TOKENS, kase.name);
   const report = outcome.report as { findings?: Finding[] };
   return report.findings ?? [];
@@ -211,10 +121,10 @@ function bar(value: number, width = 24): string {
 async function main() {
   const cases = await loadCorpus();
 
-  // Only score a case against detectors that are actually running. Judging
-  // the secret scanner against a SQL injection label would count a miss it
-  // was never asked to make, and report a recall number that says more about
-  // which detectors ran than about how good any of them is.
+  
+  
+  
+  
   const active = new Set<string>(["secret"]);
   if (WITH_MODEL) active.add("model");
 
@@ -239,14 +149,14 @@ async function main() {
     return;
   }
 
-  // Resolved once, and only used to give classifyAuditError enough context
-  // for its provider-specific hints.
+  
+  
   const { OPERATOR_MODEL } = await import("../src/server/01-config/models.js");
 
   const judgements: Judgement[] = [];
-  // Per-case findings plus which were real, for the corroboration-lift measure
-  // (Phase 11 Step 2). Collected here because the worker is the only place that
-  // still holds both the findings and the judgement that labels them.
+  
+  
+  
   const judgedCases: JudgedCase[] = [];
   const failed: Array<{ name: string; reason: string }> = [];
   const dataset: Array<{
@@ -258,32 +168,7 @@ async function main() {
     features: number[];
   }> = [];
 
-  /**
-   * ONE BAD RESPONSE MUST NOT DESTROY THE RUN.
-   *
-   *   It used to. A run against qwen-plus died on the sixth file of
-   *   twenty-five with "Model returned a malformed report": no score, no
-   *   partial result, and the five already audited had been paid for and
-   *   thrown away. That is the worst possible shape of failure in a script
-   *   whose whole job is spending money to produce a number.
-   *
-   *   So a failing case is RECORDED AND SKIPPED, and the summary says how
-   *   many were lost.
-   *
-   * AND FIFTY-ONE FAILURES IN A ROW MUST NOT BE PATIENTLY RETRIED.
-   *
-   *   A later run exhausted its free quota halfway through and made 51 more
-   *   doomed calls, each a network round-trip, before reporting a score that
-   *   was unusable anyway. Skipping a bad file is right; continuing to
-   *   hammer a provider that has said "no" fifty times is not.
-   *
-   *   FATAL kinds are the ones asking again cannot fix: a rejected key, an
-   *   exhausted quota, a model that does not exist. After ABORT_AFTER of
-   *   them with no success in between, the run stops and says why.
-   *
-   *   The streak resets on ANY success, so a provider that is merely flaky
-   *   never trips it - only one that is consistently refusing.
-   */
+  
   const FATAL: AuditErrorKind[] = ["auth", "quota", "model"];
   const ABORT_AFTER = 3;
   let fatalStreak = 0;
@@ -316,15 +201,15 @@ async function main() {
     return { line: `${mark}${kase.name.padEnd(26)} ${detail}`, extra };
   }
 
-  // PRINTED IN CORPUS ORDER EVEN THOUGH THEY FINISH OUT OF ORDER.
-  //   With several audits in flight, completions arrive in whatever order
-  //   the provider answers. Printing them as they land would make two runs
-  //   of the same corpus produce differently ordered output, which is
-  //   miserable to diff and makes a scrolling log hard to follow.
-  //
-  //   So results are held by index and the contiguous prefix is flushed
-  //   whenever it grows. Output stays deterministic and still appears while
-  //   the run is going.
+  
+  
+  
+  
+  
+  
+  
+  
+  
   let flushed = 0;
   function flush() {
     while (flushed < rows.length && rows[flushed]) {
@@ -355,11 +240,11 @@ async function main() {
         rows[i] = renderJudgement(kase, j);
         fatalStreak = 0;
 
-        // FEATURES ARE EXTRACTED HERE, NOT IN THE TRAINING SCRIPT.
-        //   Training happens in Python and scoring happens in TypeScript, so
-        //   computing the features twice would invite training/serving skew -
-        //   a mismatch that produces no error and quietly wrong predictions.
-        //   One definition, exported.
+        
+        
+        
+        
+        
         if (DUMP_TO) {
           const context = { sourceLabel: kase.name, findingsInSameFile: findings.length };
           for (const [label, group] of [
@@ -403,8 +288,8 @@ async function main() {
   flush();
 
   if (abortReason) {
-    // Everything never attempted is recorded too, so the denominator below
-    // cannot quietly include files nobody measured.
+    
+    
     for (let i = 0; i < scored.length; i++) {
       if (!rows[i]) failed.push({ name: scored[i].name, reason: "not attempted, run aborted" });
     }
@@ -415,9 +300,9 @@ async function main() {
   if (DUMP_TO && dataset.length > 0) {
     const { writeFile } = await import("node:fs/promises");
 
-    // JSONL with a header line naming the feature order. The Python side
-    // must never assume the order; if a feature is added here and the header
-    // is ignored, the model learns from columns that shifted under it.
+    
+    
+    
     const lines = [
       JSON.stringify({ featureNames: FEATURE_NAMES, rows: dataset.length }),
       ...dataset.map((r) => JSON.stringify(r)),
@@ -431,19 +316,19 @@ async function main() {
     );
   }
 
-  // Summarise over what actually ran, not over what was asked for, or every
-  // rate is silently divided by a denominator that includes files nobody
-  // measured.
+  
+  
+  
   const completed = scored.filter((c) => !failed.some((f) => f.name === c.name));
   const m = summarise(judgements, completed);
 
   console.log(`\n  ${"-".repeat(52)}`);
 
-  // A SCORE OVER 24 OF 25 FILES IS NOT A SCORE OVER 25.
-  //   Said before the numbers rather than after them, because a reader who
-  //   sees "precision 96%" and only afterwards learns a file was dropped has
-  //   already formed the wrong impression. The whole argument of this script
-  //   is that a partial result presented as a whole one is worse than none.
+  
+  
+  
+  
+  
   if (failed.length > 0) {
     console.log(
       `  INCOMPLETE: ${failed.length} of ${scored.length} file(s) failed and are not in these numbers.`,
@@ -463,15 +348,15 @@ async function main() {
   console.log(`  recall     ${bar(m.recall)}  ${pct(m.recall)}`);
   console.log(`  F1         ${bar(m.f1)}  ${pct(m.f1)}`);
 
-  // THE POINT ESTIMATES ABOVE ARE ONE SAMPLE, AND A SMALL ONE.
-  //   Reporting "100%" from seven observations as though it were a property
-  //   of the detector is the same overclaim this project criticises a model
-  //   for: a confident number without evidence proportional to the
-  //   confidence. The interval is what the evidence actually supports.
-  //
-  //   Precision is measured over everything reported (tp + fp); recall over
-  //   everything that was really there (tp + fn). See L.4 for why the Wilson
-  //   interval and not the textbook one.
+  
+  
+  
+  
+  
+  
+  
+  
+  
   const precisionCI = wilson(m.truePositives, m.truePositives + m.falsePositives);
   const recallCI = wilson(m.truePositives, m.truePositives + m.falseNegatives);
 
@@ -501,15 +386,7 @@ async function main() {
   reportCorroborationLift(judgedCases);
 }
 
-/**
- * Phase 11 Step 2. Does corroboration between detectors actually predict truth?
- * Buckets every finding by whether an independent detector agreed with it, and
- * prints how often each bucket is real. The ship rule (docs/CORROBORATION.md
- * sec 6) is stated in the instrument: a tier's multiplier is earned only when
- * its corroborated findings are measurably more real than the uncorroborated
- * baseline. Without a model run there is usually nothing to corroborate, and it
- * says so rather than inventing a lift.
- */
+
 function reportCorroborationLift(cases: JudgedCase[]) {
   const lift = measureCorroborationLift(cases);
 
@@ -536,12 +413,7 @@ function reportCorroborationLift(cases: JudgedCase[]) {
   console.log(`  ${"-".repeat(52)}\n`);
 }
 
-/**
- * The host detector (3.17) has its own corpus, because its input is a machine's
- * configuration rather than a source file. Deterministic and free, like the
- * secret scanner, so it always runs. Prints the measured precision, the Wilson
- * interval, and whether DETECTOR_EVIDENCE.host is still in step with it.
- */
+
 async function reportHostPosture() {
   const r = await runHostCorpus();
   const ci = wilson(r.truePositives, r.truePositives + r.falsePositives);

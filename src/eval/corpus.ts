@@ -1,29 +1,4 @@
-/**
- * ===========================================================================
- *  EVAL 1  THE CORPUS - loading the ground truth
- * ===========================================================================
- *
- *  WHY THE CREDENTIALS ARE NOT IN THE FILES
- *    The corpus needs files that contain real-shaped credentials, because a
- *    detector that only works on made-up shapes is not a detector. But a
- *    repository must not contain anything shaped like a credential:
- *
- *      - GitHub push protection rejects the commit, correctly. It already
- *        did once, on the Slack and Stripe fixtures in secret.test.ts.
- *      - The override link GitHub offers is one click whether the string is
- *        fake or real, and taking it is the habit that eventually lets a
- *        real key through.
- *      - Anyone else's scanner pointed at this repository would light up on
- *        it, which is an unkind thing to do to a security tool's users.
- *
- *    So the corpus files hold PLACEHOLDERS, and this module substitutes the
- *    real shapes at load time. What reaches the detector is byte-identical
- *    to a file with a committed key in it. What is stored in git contains no
- *    credential at all.
- *
- *    Substitution preserves line numbers exactly - a placeholder is replaced
- *    in place, on its own line - so the labels stay correct.
- */
+
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,46 +7,40 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CORPUS_DIR = path.resolve(HERE, "../../eval/corpus");
 export const LABELS_PATH = path.resolve(HERE, "../../eval/labels.json");
 
-/**
- * Structurally valid, never issued to anyone.
- *
- * Assembled from parts for the same reason as the fixtures in
- * secret.test.ts: no literal credential exists in any source file, including
- * this one.
- */
+
 const PLACEHOLDERS: Record<string, string> = {
   __AWS_KEY__: ["AKIA", "IOSFODNN7EXAMPLE"].join(""),
   __GITHUB_PAT__: ["ghp", "_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join(""),
   __STRIPE_LIVE__: ["sk", "_live_", "51H8xQ2eZvKYlo2CabcdefghijK"].join(""),
-  // NOT a run of X's. The first version of this fixture used
-  // .../XXXXXXXXXXXXXXXXXXXXXXXX, and the evaluation scored it a MISS -
-  // correctly, because the scanner's placeholder rule suppresses runs of X
-  // and a real webhook token is random. An unrealistic fixture measures the
-  // fixture rather than the detector.
+  
+  
+  
+  
+  
   __SLACK_WEBHOOK__: [
     "https://hooks.slack.com/services/",
     "T7K2M9QP1/B4XN8VC2R/8fJ3nQ7pW2xL5vB9tK4mZ6cR",
   ].join(""),
   __GOOGLE_KEY__: ["AIza", "SyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY"].join(""),
 
-  // ---------------------------------------------------------------------
-  // Added in phase 9, when the corpus grew from 25 cases to 100.
-  //
-  // ONE ISSUER PER PLACEHOLDER, DELIBERATELY.
-  //   The scanner has a rule per issuer, and a corpus that exercised only
-  //   AWS and Stripe would report a precision earned by two rules and
-  //   claimed by twenty. Every issuer with a rule now has at least one case,
-  //   so the number covers what it says it covers.
-  // ---------------------------------------------------------------------
+  
+  
+  
+  
+  
+  
+  
+  
+  
   __AWS_TEMP__: ["ASIA", "Y7K2QM9PXR4TVN8L"].join(""),
 
-  // GITHUB PUSH PROTECTION REJECTED THIS ONE AS A LITERAL, AND WAS RIGHT TO.
-  //   A Twilio Account SID is not itself a secret - it is the AUTH_TOKEN
-  //   beside it that this case measures - but it is structurally
-  //   recognisable, and a repository that trips anybody else's scanner is an
-  //   unkind thing to hand a security tool's users. The override link
-  //   GitHub offers looks the same whether the string is real or invented,
-  //   so it stays unclicked and the fixture gets assembled instead.
+  
+  
+  
+  
+  
+  
+  
   __TWILIO_SID__: ["AC", "7f3c89122b4d4e6f9a1c3d5e7f9b2c4a"].join(""),
   __GITHUB_OAUTH__: ["gho", "_R4t7YkP2mQ9wX3nB6vL8jH1sD5fG0aZ7cE4K"].join(""),
   __GITHUB_SERVER__: ["ghs", "_M2nP8kR5tW9xB3vQ7jL4hG6sD1fA0zY8cU5T"].join(""),
@@ -94,10 +63,10 @@ const PLACEHOLDERS: Record<string, string> = {
     "a7f3c891-2b4d-4e6f-9a1c-3d5e7f9b2c4a@8e2d1f4a-6b9c-4d7e-8f1a-2c5b7d9e3f6a/IncomingWebhook/",
   ].join(""),
 
-  // PRIVATE KEY HEADERS.
-  //   Only the armour line matters to the detector, and only the armour line
-  //   is here. A corpus file holding a complete key body, even a discarded
-  //   one, is a corpus file somebody will eventually try to use.
+  
+  
+  
+  
   __RSA_PRIVATE_HEADER__: ["-----BEGIN RSA ", "PRIVATE KEY-----"].join(""),
   __EC_PRIVATE_HEADER__: ["-----BEGIN EC ", "PRIVATE KEY-----"].join(""),
   __OPENSSH_PRIVATE_HEADER__: ["-----BEGIN OPENSSH ", "PRIVATE KEY-----"].join(""),
@@ -115,7 +84,7 @@ export interface Case {
   name: string;
   source: string;
   labels: Label[];
-  /** True when the file is expected to produce nothing at all. */
+  
   clean: boolean;
 }
 
@@ -133,9 +102,9 @@ export async function loadCorpus(): Promise<Case[]> {
 
   const files = (await readdir(CORPUS_DIR)).sort();
 
-  // A corpus file with no entry in labels.json would be scored as clean by
-  // accident, which silently inflates the false-positive count on a file
-  // nobody meant to be clean. Refuse instead.
+  
+  
+  
   const unlabelled = files.filter((f) => !(f in labelled));
   if (unlabelled.length > 0) {
     throw new Error(
@@ -144,8 +113,8 @@ export async function loadCorpus(): Promise<Case[]> {
     );
   }
 
-  // And the reverse: a label naming a file that does not exist means a case
-  // silently stopped being measured.
+  
+  
   const missing = Object.keys(labelled).filter((n) => !files.includes(n));
   if (missing.length > 0) {
     throw new Error(
