@@ -103,29 +103,7 @@ import { envNum, envStr } from "../01-config/env.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORPUS_PATH = path.resolve(HERE, "../../../rules/corpus.json");
 
-/**
- * Where a rule's `fix` text comes from.
- *
- *  WHY THIS FIELD EXISTS
- *    It did not, and the absence was invisible because the report already
- *    LOOKED sourced: every finding carried a CWE, rendered as a link to
- *    cwe.mitre.org. That link is decoration. Nothing reads from it, and CWE
- *    classifies weaknesses rather than prescribing fixes.
- *
- *    So twenty rules told people how to change their code on no authority
- *    but the author's, under a hyperlink that implied otherwise. The
- *    remediation may well have been right; it was simply not checkable, and
- *    "trust me" is not a thing a security tool gets to say.
- *
- *  WHAT COUNTS AS A REFERENCE
- *    Normative, stable, publicly readable guidance: the OWASP Cheat Sheet
- *    Series, NIST special publications, CERT secure coding standards, CWE
- *    itself. The test beside this file pins the allowlist of hosts.
- *
- *    Deliberately excluded: training platforms, conference talks, blog
- *    posts. Often better teaching, and not standards a reviewer can be held
- *    to in a pull request.
- */
+
 export interface RuleReference {
   title: string;
   url: string;
@@ -135,23 +113,17 @@ export interface Rule {
   id: string;
   cwe: string;
   title: string;
-  /** File languages this applies to. ["*"] means every language. */
+  
   languages: string[];
   suspect: string;
   confirm: string;
   notFinding: string;
   fix: string;
-  /** At least one. See RuleReference, and `npm run refs` to check them. */
+  
   references: RuleReference[];
 }
 
-/**
- * Read once, on first use.
- *
- * Not at import time: a module that reads a file when it is loaded cannot be
- * imported by a test without that file existing, and this codebase has been
- * bitten three times by work happening at import.
- */
+
 let cached: Rule[] | null = null;
 
 export function allRules(): Rule[] {
@@ -160,9 +132,9 @@ export function allRules(): Rule[] {
     const raw = JSON.parse(readFileSync(CORPUS_PATH, "utf8"));
     cached = (raw.rules ?? []) as Rule[];
   } catch (err) {
-    // A missing or malformed corpus degrades to no rules rather than
-    // stopping an audit. The rules improve precision; they are not required
-    // for the audit to be worth running.
+    
+    
+    
     console.warn(
       `[Sentinel] rule corpus unavailable, auditing without it: ${err instanceof Error ? err.message : err}`,
     );
@@ -171,18 +143,12 @@ export function allRules(): Rule[] {
   return cached;
 }
 
-/** Reset the cache. Tests only. */
+
 export function resetRules(): void {
   cached = null;
 }
 
-/**
- * File extension to the language tag the corpus uses.
- *
- * An unknown extension yields null, which selects only the universal rules.
- * That is the right default: a rule that claims to apply to a language it
- * was never written for is worse than a rule that stays quiet.
- */
+
 export function languageOf(sourceLabel: string | null | undefined): string | null {
   if (!sourceLabel) return null;
 
@@ -200,11 +166,11 @@ export function languageOf(sourceLabel: string | null | undefined): string | nul
 
 export interface SelectOptions {
   sourceLabel?: string | null;
-  /** Ceiling on the rendered pack, so it cannot crowd out the code. */
+  
   maxTokens?: number;
 }
 
-/** Roughly four characters per token. Close enough for a budget check. */
+
 const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
 export function selectRules(options: SelectOptions = {}): Rule[] {
@@ -219,11 +185,11 @@ export function selectRules(options: SelectOptions = {}): Rule[] {
       (language !== null && r.languages.includes(language)),
   );
 
-  // ORDERING MATTERS ONLY WHEN THE BUDGET BITES.
-  //   Universal rules last, because they are the broadest and the most
-  //   likely to be already understood. If something has to be dropped, drop
-  //   the general advice before the language-specific rule that the model is
-  //   least likely to know.
+  
+  
+  
+  
+  
   const ordered = [
     ...relevant.filter((r) => !r.languages.includes("*")),
     ...relevant.filter((r) => r.languages.includes("*")),
@@ -266,12 +232,7 @@ function renderRule(rule: Rule): string {
   ].join("\n");
 }
 
-/**
- * The block appended to the system instruction.
- *
- * Returns an empty string when there is nothing to add, so the caller can
- * concatenate unconditionally without producing a dangling heading.
- */
+
 export function renderRulePack(rules: Rule[]): string {
   if (rules.length === 0) return "";
 
@@ -287,18 +248,12 @@ export function renderRulePack(rules: Rule[]): string {
   ].join("\n");
 }
 
-/** Whether the pack is switched on. Off means audits behave exactly as before. */
+
 export function rulePackEnabled(): boolean {
   return envStr("RULEPACK", "true") !== "false";
 }
 
-/**
- * The rules for one payload, rendered and ready to append.
- *
- * The switch exists so the evaluation harness can run the same corpus with
- * and without the pack. A change that is asserted to improve precision but
- * never measured is a change nobody can defend.
- */
+
 export function rulePackFor(sourceLabel: string | null | undefined): string {
   if (!rulePackEnabled()) return "";
   return renderRulePack(selectRules({ sourceLabel }));

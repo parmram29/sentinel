@@ -1,22 +1,4 @@
-/**
- * ===========================================================================
- *  4.2  GUARDS - the two cheapest refusals, run before anything else
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    ipGuard  - is this address already blocked, locally or by CrowdSec?
- *    uaGuard  - does the caller announce itself as a vulnerability scanner?
- *
- *  WHY THESE RUN FIRST
- *    A Map lookup costs microseconds. An AI call costs five seconds and real
- *    money. Order your middleware cheapest-refusal-first and the expensive
- *    work only ever runs for requests that deserve it.
- *
- *  HONEST LIMITS OF uaGuard
- *    A User-Agent is chosen by the client, so anyone can simply not say
- *    "sqlmap". This stops unsophisticated automated scanning and nothing more.
- *    It is worth having because it is nearly free, not because it is strong.
- */
+
 import type { Request, Response, NextFunction } from "express";
 import { siem } from "../02-observability/siem.js";
 import { blockIP, isBlocked } from "../03-security/reputation.js";

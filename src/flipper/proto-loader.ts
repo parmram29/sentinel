@@ -37,11 +37,7 @@
  */
 import type { PbCodec, PbMain } from "./rpc";
 
-/**
- * Build the codec from the bundled static schema. Async and dynamic-imported so
- * the schema is a lazy chunk, not weight on first paint; it does no IO and never
- * evaluates a string, so under a strict CSP it simply works.
- */
+
 export async function buildCodec(): Promise<PbCodec> {
   const { PB } = await import("./flipper-proto.js");
   const Main = PB.Main;
@@ -57,11 +53,11 @@ export async function buildCodec(): Promise<PbCodec> {
       return Main.toObject(decoded, { longs: String, defaults: true }) as PbMain;
     },
     validate(bytes: Uint8Array): boolean {
-      // Decode WITHOUT defaults, so only fields actually present on the wire
-      // appear. A real Flipper frame sets at least one (command_id on an ack, a
-      // response or gui_screen_frame on the rest); a slice of the ASCII CLI
-      // banner that happens to decode sets none, so an empty object means "not a
-      // real frame - keep hunting" rather than a false sync.
+      
+      
+      
+      
+      
       try {
         const obj = Main.toObject(Main.decode(bytes));
         return Object.keys(obj).length > 0;

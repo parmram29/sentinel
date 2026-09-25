@@ -1,28 +1,4 @@
-/**
- * ===========================================================================
- *  npm run reach - can this machine actually talk to the other one?
- * ===========================================================================
- *
- *  WHY THIS EXISTS
- *    Connecting a second machine fails in four places, and from the client
- *    they all look identical: a request that does not come back.
- *
- *      1. nothing is listening        the server is not running
- *      2. bound to loopback only      running, and only to itself (HOST)
- *      3. a firewall                  reachable by the host, not by you
- *      4. the token                   reachable, authenticated, refused
- *
- *    Each has a different fix and guessing between them wastes an evening.
- *    This walks them in order and stops at the first that fails, so the
- *    output names one thing to do rather than a list of possibilities.
- *
- *  USAGE
- *    npm run reach                          uses SENTINEL_API_URL from .env
- *    npm run reach -- --url http://kali.local:3000
- *
- *  EDIT THIS FILE WHEN
- *    - a new failure mode turns out to be common enough to name
- */
+
 import "dotenv/config";
 import net from "node:net";
 import { envStr } from "../src/server/01-config/env.js";
@@ -36,7 +12,7 @@ function argStr(flag: string): string | undefined {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-/** A TCP connect, which distinguishes "nothing listening" from "no answer". */
+
 function canConnect(host: string, port: number, ms = 4000): Promise<string | null> {
   return new Promise((resolve) => {
     const socket = new net.Socket();
@@ -46,9 +22,9 @@ function canConnect(host: string, port: number, ms = 4000): Promise<string | nul
     };
     socket.setTimeout(ms);
     socket.once("connect", () => done(null));
-    // ECONNREFUSED means something answered "no" - the host is up and nothing
-    // is on that port. A TIMEOUT usually means a firewall dropped it silently,
-    // which is a different fix, so the two are reported differently.
+    
+    
+    
     socket.once("timeout", () => done("timeout"));
     socket.once("error", (err: NodeJS.ErrnoException) => done(err.code ?? "error"));
     socket.connect(port, host);
@@ -68,7 +44,7 @@ async function main() {
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   console.log(`\n  Checking ${url.origin}\n`);
 
-  // --- 1 and 2: is anything listening, and is it listening to US ----------
+  
   const connectError = await canConnect(url.hostname, port);
   if (connectError) {
     bad(`cannot open a TCP connection to ${url.hostname}:${port} (${connectError})`);
@@ -111,7 +87,7 @@ async function main() {
         `      an SSH tunnel costs nothing. See docs/TWO-MACHINES.md.`,
     );
 
-  // --- 3: is it Sentinel, and is it healthy -------------------------------
+  
   try {
     const res = await fetch(`${url.origin}/health`);
     const body: any = await res.json().catch(() => ({}));
@@ -129,7 +105,7 @@ async function main() {
     process.exit(1);
   }
 
-  // --- 4: the token -------------------------------------------------------
+  
   const token = process.env.SENTINEL_TOKEN?.trim();
   if (!token) {
     console.log(

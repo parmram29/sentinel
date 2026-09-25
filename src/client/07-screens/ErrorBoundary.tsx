@@ -1,33 +1,4 @@
-/**
- * ===========================================================================
- *  C7.2  ERROR BOUNDARY - never show a blank page again
- * ===========================================================================
- *
- *  WHY THIS EXISTS
- *    When a React component throws during render, React does not show a
- *    partial page. It unmounts the ENTIRE tree, leaving a blank white page and
- *    an error visible only in a console nobody has open.
- *
- *    This app has now produced that failure twice, from two unrelated causes:
- *
- *      1. Missing VITE_ variables made a module throw at import time.
- *      2. `crypto.randomUUID()` threw in Safari - which does not reliably
- *         treat http://localhost as a secure context - while working fine in
- *         Chrome. Same code, same server, same bundle, blank in one browser.
- *
- *    Both were fixed at the source. This is the net underneath: whatever
- *    throws next, the user gets a page that says something instead of nothing.
- *
- *  WHY IT IS A CLASS COMPONENT
- *    Not nostalgia - React has no hook equivalent. componentDidCatch and
- *    getDerivedStateFromError only exist on classes, so an error boundary is
- *    the one thing that still has to be written this way.
- *
- *  WHAT IT DELIBERATELY DOES NOT DO
- *    Catch errors in event handlers, timeouts, or async code. React boundaries
- *    only cover rendering, lifecycle, and constructors. A failed audit is
- *    handled where it happens (C4.2), not here.
- */
+
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 
@@ -47,7 +18,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // Still log it - the console remains the best place for a stack trace.
+    
     console.error("[Sentinel] Render error:", error, info.componentStack);
   }
 

@@ -1,17 +1,4 @@
-/**
- * ===========================================================================
- *  8.2  STARTUP BANNER - what this process actually decided
- * ===========================================================================
- *
- *  WHY THIS EARNS ITS PLACE
- *    Almost every setting here has a default, so what is RUNNING and what is
- *    in your .env can differ - and when they do, nothing else tells you.
- *
- *    This has caught real bugs in this project: a banner reading
- *    "AI provider : anthropic" when .env said qwen is what revealed that
- *    dotenv was never imported, and later that a stale process was still
- *    holding the port. Print the resolved configuration, not the intended one.
- */
+
 import { networkInterfaces } from "node:os";
 import { captchaMisconfigured, captchaStatus } from "../03-security/captcha.js";
 import {
@@ -57,23 +44,7 @@ function ladderSummary(): string {
     .join("  ->  ");
 }
 
-/**
- * The addresses this process is actually reachable on.
- *
- *  WHY THE BANNER ENUMERATES INTERFACES
- *    Two reasons, and they pull in opposite directions, which is why both are
- *    worth printing.
- *
- *    The useful one: connecting from a second machine needs an address, and
- *    "what is my Kali box's IP" is a question people go and look up. The
- *    server already knows.
- *
- *    The uncomfortable one: on 0.0.0.0 these are exactly the addresses OTHER
- *    people on that network can reach, over plain HTTP, including the login
- *    form. Printing them makes the exposure concrete rather than theoretical
- *    - "reachable on 10.5.12.88" is a different sentence from "binds to all
- *    interfaces", and it is the same sentence.
- */
+
 function reachableAddresses(): string[] {
   const out: string[] = [];
   for (const addrs of Object.values(networkInterfaces())) {
@@ -94,9 +65,9 @@ export function printBanner(port: number) {
 
   if (lan.length > 0) {
     row("Reachable at", lan.map((a) => `http://${a}:${port}`).join("  "));
-    // Not a warning when it is deliberate, and always a warning when it is
-    // not obvious. Session cookies and bearer tokens cross this network in
-    // the clear, so anybody on the same wifi can read them.
+    
+    
+    
     console.warn(
       `[Sentinel] ! Anybody on this network can reach the addresses above, over ` +
         `plain HTTP - the login form and the session cookie included. On a network ` +
@@ -107,20 +78,20 @@ export function printBanner(port: number) {
   row("AI provider", AI_PROVIDER);
   row("Model ladder", ladderSummary());
   row("Demo model", PUBLIC_MODEL);
-  // Not "Supabase JWT" any more. Phase 2 replaced it with argon2id and a
-  // sessions table this project owns, and a banner that names a dependency
-  // the server no longer has is worse than no banner: the first thing an
-  // operator does with a login problem is read this line.
-  // THE DATABASE BELONGS ON THE AUTH ROW, NOT SOMEWHERE FURTHER DOWN.
-  //
-  //   Accounts and sessions are Postgres tables (phase 2). With no
-  //   DATABASE_URL there is no analyst table to look an email up in, so every
-  //   login returns 503 and nothing else in this banner hints at why.
-  //
-  //   The old line read "argon2id sessions + 1 allowlisted operator(s)" on a
-  //   server where logging in was impossible, which is the precise failure
-  //   the note above warns about: the first thing anybody does with a login
-  //   problem is read this line, and it was reassuring them.
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   row(
     "Auth",
     hasDatabase()
@@ -128,8 +99,8 @@ export function printBanner(port: number) {
       : `UNAVAILABLE - no DATABASE_URL, every login will return 503`,
   );
 
-  // A challenge that is off looks exactly like a challenge that nobody has
-  // tripped, which is why it is stated rather than left to be inferred (3.16).
+  
+  
   row("Challenge", captchaStatus());
 
   if (captchaMisconfigured())
@@ -152,24 +123,24 @@ export function printBanner(port: number) {
       `[Sentinel] ! ALLOWED_OPERATORS is empty - every account will be denied. Set it in .env.`,
     );
 
-  // AUDIT_MODEL AND THE LADDER CAN DISAGREE, AND NOTHING ELSE WOULD SAY SO.
-  //
-  //   They are read by different callers. scripts/evaluate.ts measures
-  //   OPERATOR_MODEL directly, while the audit route and the queue pick from
-  //   MODEL_LADDER (6.1) - and MODEL_LADDER has its own default, so leaving
-  //   it blank does not make it follow AUDIT_MODEL.
-  //
-  //   Set AUDIT_MODEL=deepseek-v4-pro and forget the ladder, and the
-  //   evaluation measures DeepSeek while every real audit is served by Qwen.
-  //   Both halves work. The published precision figure simply describes a
-  //   model the application does not run, and nothing anywhere reports a
-  //   problem - which makes it the most expensive kind of quiet.
-  //   AN EMPTY LADDER IS NOT A MISMATCH, and warning about it would be
-  //   crying wolf. selectModel() returns OPERATOR_MODEL when the ladder is
-  //   empty (6.1), so leaving MODEL_LADDER blank is the configuration where
-  //   the two CANNOT disagree. Only a populated ladder that omits the audit
-  //   model is the trap. Caught by testing the warning rather than trusting
-  //   it - the first version fired on the safe case.
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   if (
     OPERATOR_MODEL &&
     MODEL_LADDER.length > 0 &&
@@ -183,18 +154,18 @@ export function printBanner(port: number) {
         `nobody runs.`,
     );
 
-  // AN UNTABULATED MODEL IS PRICED AT THE MOST EXPENSIVE RATE IN THE TABLE.
-  //
-  //   That is the safe direction to be wrong in - a model nobody priced must
-  //   never UNDER-charge a budget - but it is still wrong, and it is wrong
-  //   silently. Swapping AUDIT_MODEL to a model that is not in PRICING makes
-  //   the budget drain several times faster than the real cost, and audits
-  //   then start being refused for a ceiling that was never actually
-  //   reached. The symptom looks like a bug in the governor.
-  //
-  //   Nothing said so until somebody switched to DeepSeek and had to be told
-  //   in a chat window. Now the banner says it, at the moment it becomes
-  //   true, beside the model it is true about.
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   for (const [role, model] of [
     ["AUDIT_MODEL", OPERATOR_MODEL],
     ["PUBLIC_MODEL", PUBLIC_MODEL],
@@ -223,13 +194,13 @@ export function printBanner(port: number) {
     SCANNING_ENABLED ? "ENABLED (operators only)" : "disabled",
   );
 
-  // THE BANNER SAYS WHAT THIS MACHINE MAY POINT A SCANNER AT.
-  //
-  //   Scanning a host you do not own can be a criminal offence, and the
-  //   realistic mistake is a typo rather than malice. Printing the permitted
-  //   set at startup means an operator sees a widened boundary at the moment
-  //   they widen it, instead of discovering it from somebody else's abuse
-  //   report.
+  
+  
+  
+  
+  
+  
+  
   if (SCANNING_ENABLED) {
     const extra = envList("SCAN_ALLOWED_TARGETS", "");
     console.warn(

@@ -1,19 +1,4 @@
-/**
- * ===========================================================================
- *  C8.4  URL SCAN PANEL - fetch a page, then decide what to audit
- * ===========================================================================
- *
- *  THE TWO-STEP FLOW IS THE POINT
- *    Fetch first, audit second, with a box in between for pasting BACKEND
- *    source. A page's HTML and JavaScript only show the client half of an
- *    application, and most interesting findings live on the server side.
- *    Auditing immediately would throw that opportunity away.
- *
- *  "Read-only - like View Source" IS LOAD-BEARING COPY
- *    A tool that fetches a URL you typed should say plainly that it only
- *    reads. Users are right to wonder, and an unanswered question about what a
- *    security tool does to a target is a bad thing to leave lying around.
- */
+
 import { Globe, Loader2, ShieldAlert, X } from "lucide-react";
 import type { UrlFetchResult } from "../06-tools/useUrlScan";
 

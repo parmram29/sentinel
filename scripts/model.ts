@@ -1,20 +1,7 @@
-/**
- * Cost and profit sandbox: `npm run model -- [flags]`
- *
- * Every number in docs/COST-MODEL.md comes from this script, so the doc and
- * the model cannot drift. Change an assumption on the command line and see the
- * whole P&L move - the point is to interrogate the assumptions, not to trust
- * a table someone else computed.
- *
- *   npm run model                                  # defaults: 30 users
- *   npm run model -- --users 5000 --price 10
- *   npm run model -- --users 5000 --conversion 0.05 --price 20
- *   npm run model -- --audits 20 --chars 100000 --cap 16000
- *   npm run model -- --model qwen-plus --dedup 0
- */
+
 import { estimateCost, actualCost, estimateInputTokens } from "../src/lib/estimate.js";
 
-// Alibaba Model Studio, International (Singapore).
+
 const RATES: Record<string, { input: number; output: number }> = {
   "qwen-flash": { input: 0.05, output: 0.4 },
   "qwen-plus": { input: 0.4, output: 1.2 },
@@ -31,14 +18,14 @@ function argStr(name: string, fallback: string): string {
 }
 
 const users = arg("users", 30);
-const auditsPer = arg("audits", 10); // per user per month
+const auditsPer = arg("audits", 10); 
 const chars = arg("chars", 50_000);
-const cap = arg("cap", 8000); // AUDIT_MAX_TOKENS
+const cap = arg("cap", 8000); 
 const modelName = argStr("model", "qwen-flash");
-const dedupRate = arg("dedup", users >= 1000 ? 0.6 : 0); // dedup needs volume to pay off
-const typicalOut = arg("out", 3000); // realistic report length
+const dedupRate = arg("dedup", users >= 1000 ? 0.6 : 0); 
+const typicalOut = arg("out", 3000); 
 const price = arg("price", 0);
-const conversion = arg("conversion", 1); // 1 = everyone pays
+const conversion = arg("conversion", 1); 
 
 const rate = RATES[modelName];
 if (!rate) {
@@ -55,11 +42,7 @@ const typical = actualCost(estimateInputTokens(chars), typicalOut, rate);
 const effective = typical * (1 - dedupRate);
 const inference = effective * audits;
 
-/**
- * Infrastructure is a step function, not a curve. A single small instance
- * carries a demo; past a few hundred users you need shared state, workers, and
- * somewhere to put logs - and that step is most of the bill at every scale.
- */
+
 function infrastructure(u: number): [string, number][] {
   if (u <= 100)
     return [

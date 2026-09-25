@@ -1,32 +1,4 @@
-/**
- * ===========================================================================
- *  C3.2  FILE WORKSPACE - uploaded files as a browsable list
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    Owns the uploaded files, which one is open, and every operation on them:
- *    upload, open, remove, clear.
- *
- *  THE DESIGN DECISION THIS FILE ENCODES
- *    A folder upload used to be CONCATENATED into one giant payload. That was
- *    wrong in two ways at once: past a few files the payload is too large for
- *    the server to accept, and there is no way to tell which finding belongs
- *    to which file.
- *
- *    Files are kept as a LIST instead, and each carries its own status and its
- *    own findings. That is what lets you click between files without losing
- *    results, and it turns the list into coverage tracking for free.
- *
- *  WHY THE UPLOAD LOOP READS FILES ONE AT A TIME
- *    file.text() is async. Reading them in sequence keeps memory bounded on a
- *    large folder; reading all of them at once would hold every file's text in
- *    memory simultaneously.
- *
- *  EDIT THIS FILE WHEN
- *    - you change what happens on upload
- *    - (to change WHICH files are accepted, edit C3.1 - that is separate on
- *      purpose, because it is pure logic and worth testing alone)
- */
+
 import { useRef, useState } from "react";
 import type { LoadedFile } from "../../types";
 import type { Editor } from "../04-audit/useEditor";
@@ -40,16 +12,16 @@ export function useFileWorkspace(editor: Editor, maxPayload: number) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  /** Too large for the server to accept, so it can never be audited as-is. */
+  
   const isOversized = (f: LoadedFile) => f.content.length > maxPayload;
 
   const resetInputs = () => {
-    // Without this, selecting the SAME folder twice fires no change event.
+    
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (folderInputRef.current) folderInputRef.current.value = "";
   };
 
-  /** Show a file's content, and its findings if it has already been audited. */
+  
   const openFile = (path: string, source?: LoadedFile[]) => {
     const file = (source ?? files).find((f) => f.path === path);
     if (!file) return;
@@ -70,7 +42,7 @@ export function useFileWorkspace(editor: Editor, maxPayload: number) {
       const file = uploaded[i];
       const path = (file as any).webkitRelativePath || file.name;
 
-      // Layers 1 and 2: judged from the name and size alone (C3.1).
+      
       if (shouldSkipByName(path, file.name, file.size)) {
         skipped++;
         continue;
@@ -78,7 +50,7 @@ export function useFileWorkspace(editor: Editor, maxPayload: number) {
 
       try {
         const content = await file.text();
-        // Layer 3: the last line of defence, judged from the content itself.
+        
         if (looksBinary(content)) {
           skipped++;
           continue;
@@ -92,7 +64,7 @@ export function useFileWorkspace(editor: Editor, maxPayload: number) {
     loaded.sort((a, b) => a.path.localeCompare(b.path));
 
     setFiles((prev) => {
-      // Re-uploading the same path REPLACES it rather than duplicating.
+      
       const byPath = new Map(prev.map((f) => [f.path, f]));
       for (const f of loaded) byPath.set(f.path, f);
       return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
@@ -125,7 +97,7 @@ export function useFileWorkspace(editor: Editor, maxPayload: number) {
     resetInputs();
   };
 
-  /** Apply a patch to one file's entry. Used by the audit runner (C4.2). */
+  
   const patchFile = (path: string, patch: Partial<LoadedFile>) =>
     setFiles((prev) =>
       prev.map((f) => (f.path === path ? { ...f, ...patch } : f)),

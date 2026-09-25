@@ -53,7 +53,7 @@ import { classifyAdvisory, queryOsv, DEPENDENCY_SCAN } from "../dependency.js";
 import type { HostFacts, ProbeResult } from "./facts.js";
 import type { PostureGap } from "./posture.js";
 
-/** Parse `pip3 list --format=json`: a flat array of {name, version}. */
+
 export function parsePipList(json: string): Dependency[] {
   let rows: unknown;
   try {
@@ -68,15 +68,15 @@ export function parsePipList(json: string): Dependency[] {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
     if (typeof r.name === "string" && typeof r.version === "string")
-      // Everything pip lists is installed; there is no manifest here to call
-      // one direct and another transitive, so all are marked not-transitive
-      // and the finding text does not lean on that distinction.
+      
+      
+      
       out.push({ name: r.name, version: r.version, ecosystem: "PyPI", transitive: false });
   }
   return out;
 }
 
-/** Parse `npm ls -g --json`: { dependencies: { name: { version } } }. */
+
 export function parseNpmGlobal(json: string): Dependency[] {
   let root: unknown;
   try {
@@ -101,26 +101,19 @@ export function parseNpmGlobal(json: string): Dependency[] {
 
 export interface HostPackageResult {
   findings: Finding[];
-  /** How many installed packages were actually checked, for the report. */
+  
   checked: number;
-  /** Probes that could not be read, so the gap is visible rather than silent. */
+  
   gaps: PostureGap[];
 }
 
-/** A probe that did not answer becomes a named gap, never a silent skip. */
+
 function gapFor(what: string, probe: ProbeResult<string>): PostureGap | null {
   if (probe.status === "ok") return null;
   return { what, why: probe.note ?? `probe ${probe.status}` };
 }
 
-/**
- * Check the machine's installed pip and npm packages against OSV.
- *
- * Returns an empty result (with the gaps recorded) rather than throwing when
- * the scan is disabled or OSV is unreachable: a host audit that fails entirely
- * because a third party is down would be a worse tool than one that reports
- * the posture findings and says the package check could not run.
- */
+
 export async function scanHostPackages(facts: HostFacts): Promise<HostPackageResult> {
   const gaps: PostureGap[] = [];
   for (const gap of [
@@ -185,8 +178,8 @@ export async function scanHostPackages(facts: HostFacts): Promise<HostPackageRes
           ` of the project being audited.`,
         domain: "Vulnerable Dependency",
         severity,
-        // Same catalogue entry the lockfile scanner uses: the weakness is
-        // running a known-vulnerable third-party component. See 3.11.
+        
+        
         cwe: "CWE-1395",
         remediation:
           (fixed
@@ -195,9 +188,9 @@ export async function scanHostPackages(facts: HostFacts): Promise<HostPackageRes
           (kev ? ` CISA required action, due ${kev.dueDate}: ${kev.requiredAction}` : ""),
         affectedCode: `${dep.name}@${dep.version} (${manager})`,
         knownExploited: Boolean(kev),
-        // The host audit is an independent detector from the lockfile scan:
-        // Phase 11 corroboration treats "host" and "dependency" as separate
-        // sources of evidence, even when the CWE is the same.
+        
+        
+        
         detector: "host",
         confidence: "certain",
       });

@@ -1,43 +1,7 @@
-/**
- * ===========================================================================
- *  3.15  SCAN OUTPUT -> FINDINGS
- * ===========================================================================
- *
- *  WHY PARSE AT ALL, RATHER THAN SHOW THE OUTPUT
- *    Because a wall of nmap output is not a finding, and the entire argument
- *    of this project is that findings are comparable: ranked by expected
- *    loss, carrying a detector, a confidence and a CWE, checked against a
- *    labelled corpus.
- *
- *    A scan result that bypasses all of that would be a second, unmeasured
- *    product wearing the same interface. So scanner output becomes Findings
- *    and goes through the same machinery as everything else.
- *
- *  ===========================================================================
- *  CONFIDENCE, AND WHY THESE ARE 'certain'
- *  ===========================================================================
- *    An open port observed by a TCP connect scan is a fact: a handshake
- *    completed. That is the same class of evidence as an AWS key matching a
- *    published issuer prefix, and a stronger one than any model opinion.
- *
- *    What is NOT certain is the interpretation. "Telnet is open" is
- *    observed; "this is exploitable" is not, and nothing here claims it. The
- *    findings below describe what was seen and why it is worth attention,
- *    which is the honest limit of a port scan.
- *
- *  NIKTO IS DIFFERENT, DELIBERATELY
- *    Nikto's own output is a list of guesses, many of them wrong - it is a
- *    famously noisy tool. Its findings are marked 'probable', so they are
- *    discounted by L.5 and cannot block a merge. Treating them as facts
- *    because they came from a program rather than a model would be exactly
- *    the mistake this project keeps refusing to make.
- *
- *  EDIT THIS FILE WHEN
- *    - a scanner's output format changes (pin it with a recorded sample)
- */
+
 import type { Finding } from "../../types.js";
 
-/** Services that should not be listening on anything, in this decade. */
+
 const CLEARTEXT: Record<string, { name: string; why: string; cwe: string }> = {
   "21": { name: "FTP", why: "credentials and file contents cross the network in the clear", cwe: "CWE-319" },
   "23": { name: "Telnet", why: "the entire session, including the password, is unencrypted", cwe: "CWE-319" },
@@ -48,7 +12,7 @@ const CLEARTEXT: Record<string, { name: string; why: string; cwe: string }> = {
   "389": { name: "LDAP", why: "directory queries and bind credentials are unencrypted", cwe: "CWE-319" },
 };
 
-/** Services whose exposure is the finding, whatever version is running. */
+
 const SENSITIVE: Record<string, { name: string; why: string; cwe: string; severity: string }> = {
   "445": { name: "SMB", why: "file sharing exposed to the network is a standard lateral movement path", cwe: "CWE-1327", severity: "High" },
   "3389": { name: "RDP", why: "remote desktop exposed to a network is among the most attacked services there is", cwe: "CWE-1327", severity: "High" },
@@ -69,22 +33,7 @@ export interface OpenPort {
   version: string;
 }
 
-/**
- * Pull open ports out of nmap's XML.
- *
- * WHY REGEX AND NOT AN XML PARSER
- *   Adding an XML dependency to read four attributes would be carried by
- *   every future install, and nmap's schema for these elements has been
- *   stable for many years. The parser is deliberately narrow: it reads
- *   attributes off <port> and <service> elements and ignores everything
- *   else, so an unexpected document yields no findings rather than wrong
- *   ones.
- *
- *   This is a trade and it is worth naming: a hand-rolled parser is the sort
- *   of thing that silently stops matching after an upstream change. The test
- *   pins it against recorded output, and `scanned` in the route reports how
- *   many ports were seen, so "parsed nothing" is visible rather than silent.
- */
+
 export function parseNmapXml(xml: string): OpenPort[] {
   const ports: OpenPort[] = [];
 
@@ -99,8 +48,8 @@ export function parseNmapXml(xml: string): OpenPort[] {
     const service = block.match(/<service\b[^>]*>/)?.[0] ?? "";
 
     const portState = attr(state, "state");
-    // Filtered and closed ports are not findings. Reporting them would bury
-    // the open ones, which are the entire point.
+    
+    
     if (portState !== "open") continue;
 
     ports.push({
@@ -116,7 +65,7 @@ export function parseNmapXml(xml: string): OpenPort[] {
   return ports;
 }
 
-/** True when nmap saw the host at all. */
+
 export function hostIsUp(xml: string): boolean {
   return /<status\b[^>]*state="up"/.test(xml);
 }
@@ -140,7 +89,7 @@ export function findingsFromPorts(target: string, ports: OpenPort[]): Finding[] 
         remediation: `Confirm this is intentional. If it is, bind ${sensitive.name} to localhost or restrict it with a firewall rule to the hosts that need it, and require authentication.`,
         affectedCode: `${target}:${p.port}`,
         detector: "scanner",
-        // A completed TCP handshake. Observed, not inferred.
+        
         confidence: "certain",
       });
       continue;
@@ -150,9 +99,9 @@ export function findingsFromPorts(target: string, ports: OpenPort[]): Finding[] 
       findings.push({
         finding: `${target} has ${cleartext.name} open on ${p.port}/${p.protocol}, running ${what}. ${cleartext.why[0].toUpperCase()}${cleartext.why.slice(1)}.`,
         domain: "Cleartext Transport",
-        // MEDIUM, NOT HIGH. Port 80 open is extremely common and usually
-        // redirects to 443. Calling every web server a High finding is how a
-        // scanner teaches people to ignore it.
+        
+        
+        
         severity: p.port === "80" ? "Low" : "Medium",
         cwe: cleartext.cwe,
         remediation:
@@ -166,9 +115,9 @@ export function findingsFromPorts(target: string, ports: OpenPort[]): Finding[] 
       continue;
     }
 
-    // Everything else is inventory rather than a problem. It is reported at
-    // Informational because an operator asked what is listening, and a scan
-    // that hides two thirds of its answer is not a scan.
+    
+    
+    
     findings.push({
       finding: `${target} has ${p.port}/${p.protocol} open, running ${what}.`,
       domain: "Open Port",
@@ -183,12 +132,7 @@ export function findingsFromPorts(target: string, ports: OpenPort[]): Finding[] 
   return findings;
 }
 
-/**
- * Nikto writes one finding per line beginning "+ ".
- *
- * Its noise is why these are 'probable': the tool reports what MIGHT be there
- * based on paths and headers, and a large fraction of any nikto run is wrong.
- */
+
 export function findingsFromNikto(target: string, stdout: string): Finding[] {
   const findings: Finding[] = [];
 
@@ -199,21 +143,21 @@ export function findingsFromNikto(target: string, stdout: string): Finding[] {
     const text = line.slice(2).trim();
     if (!text) continue;
 
-    // Banner and progress lines start the same way and are not findings.
+    
     if (/^(Target |Start Time|End Time|Server:|\d+ host\(s\) tested|Root Page)/i.test(text))
       continue;
 
     findings.push({
       finding: text,
       domain: "Web Server",
-      // Nikto does not rate its own output, and inventing a severity per
-      // finding would be inventing exactly the confident number this project
-      // keeps removing. Medium, uniformly, discounted by confidence.
+      
+      
+      
       severity: "Medium",
       remediation: `Verify against the server itself before acting. Nikto reports what may be present from paths and headers, and is frequently wrong.`,
       affectedCode: target,
       detector: "scanner",
-      // NOT certain. See the header note.
+      
       confidence: "probable",
     });
   }

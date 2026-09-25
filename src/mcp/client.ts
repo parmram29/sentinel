@@ -1,25 +1,4 @@
-/**
- * ===========================================================================
- *  M.1  API CLIENT - the one place this server talks to Sentinel
- * ===========================================================================
- *
- *  WHY THE MCP SERVER CALLS THE HTTP API RATHER THAN IMPORTING THE CODE
- *    Importing runAudit() directly would be shorter. It would also mean the
- *    MCP server bypasses every check the HTTP layer performs: rate limiting,
- *    budget admission, IP reputation, scope enforcement, the security log.
- *
- *    Those are not incidental to the endpoint. They ARE the endpoint. A
- *    second door into the same room, without the locks, is how a security
- *    boundary quietly stops existing.
- *
- *    So this speaks HTTP, exactly like any other client, and is subject to
- *    everything any other client is subject to. It also means the MCP server
- *    can run somewhere else entirely - which is what Phase 4 needs.
- *
- *  EDIT THIS FILE WHEN
- *    - the API base URL or auth header shape changes
- *    - a new endpoint needs calling
- */
+
 
 const DEFAULT_BASE = "http://127.0.0.1:3000";
 
@@ -50,16 +29,7 @@ function token(): string {
   return raw;
 }
 
-/**
- * One request, with the error handling every tool would otherwise repeat.
- *
- * WHY THE ERRORS CARRY A `hint`
- *   The caller here is a language model, not a person reading a stack trace.
- *   "401 Unauthorized" tells it nothing it can act on. "Your token was
- *   rejected - it may be revoked or expired; ask the operator to mint a new
- *   one" tells it what to say to the human, which is the only useful next
- *   step it has.
- */
+
 export async function apiCall<T>(
   path: string,
   init: { method: "GET" | "POST"; body?: unknown } = { method: "GET" },
@@ -100,7 +70,7 @@ export async function apiCall<T>(
   return (await response.json()) as T;
 }
 
-/** What a model should DO about each failure, rather than what it is called. */
+
 function hintFor(status: number): string | undefined {
   switch (status) {
     case 401:
