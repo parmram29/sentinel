@@ -50,12 +50,35 @@ fast" as not yet confirmed.
 
 **What this unblocks:** the live-capture flow proposed in Gap 2 below no
 longer depends on discovering the exact button sequence blind - the
-control path itself is proven. What's left is empirical, not
-architectural: with the device in hand, navigate NFC -> Read using the
-D-pad panel while watching the mirror, note the exact key sequence, and it
-can be saved as a one-click "manifest profile" (named sequence, not a raw
-string - matching the guard-rail rule Task 5 of the V0.5 spike already
-established).
+control path itself is proven.
+
+---
+
+## Macro recorder (built, replaces manual sequence transcription)
+
+Describing a button sequence in words to get it transcribed into code turned
+out to be unreliable in practice ("about that process, not exact") - close
+enough to navigate by eye, not close enough to safely hardcode as a
+one-click action on a device. So instead of guessing from a description, the
+app now records the operator's own real presses and replays them exactly:
+
+- `src/flipper/macro.ts` - `runMacro()` replays a step list with a real
+  delay between presses (the device needs to render each menu transition
+  before the next press means what the operator saw); `loadMacros()`/
+  `saveMacros()` persist named macros in the browser's `localStorage`
+  (menu-navigation button sequences only - never sensitive, never something
+  Sentinel needs to read back server-side).
+- `DevicePanel.tsx` - a "Record macro" toggle captures every D-pad press
+  made through the panel while active; "Save" names and stores it; saved
+  macros appear as one-click "Run" buttons, generic to any app or menu, not
+  NFC-specific.
+
+Unlike the firmware/proto gaps above, this needed no protocol knowledge and
+no device-specific guessing - it works because `RpcSession.tap()` was
+already confirmed working on real hardware. Recording a macro (with the
+device in hand) is now the answer to "how do I turn a navigation path into a
+one-click button": record it once, save it, done - for NFC -> Read or any
+other menu path.
 
 ---
 
