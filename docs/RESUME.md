@@ -11,7 +11,7 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 3 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 6 | An accepted limitation, left visible rather than hidden. |
 
@@ -26,6 +26,37 @@ The fields this app uses (system.info, storage, gui screen stream, app
 start) have been stable for a long time, so it decodes real devices today.
 If an operator's Momentum build adds or renumbers a field this app reads,
 drop that build's .proto into src/flipper/proto/ and re-run proto:gen.
+
+### flipper-sei-live-feed
+
+`src/flipper/sei.ts:6`
+
+This module is the software layer only: it takes RfObservation values
+and tells you whether a signal's physical fingerprint matches a known
+emitter. It has no way to get those observations from a real device
+yet - the CC1101's RSSI/LQI/frequency-offset registers are exposed
+through the SubGHz app's own RPC extension (subghz.proto), which is not
+in src/flipper/proto/ (only flipper/system/storage/gui/app/desktop/
+property are there - the core RPC surface the V0.5 spike proved, not
+the per-app extensions). Getting subghz.proto from the exact Momentum
+build this project targets, and wiring an RpcSession method that
+subscribes to raw RF observations, is required before identify() sees
+real data. See docs/flipper-v1-signal-intelligence.md.
+
+### flipper-timing-firmware
+
+`src/flipper/timing.ts:6`
+
+TimingBaseline and detectTimingOracle are the software layer: given a
+round-trip time in microseconds, they say whether it is consistent with
+the learned baseline or looks like a relay. Producing that microsecond
+figure needs a firmware-side change - USB jitter alone is 2-8ms, two
+orders of magnitude too coarse for the ~50us precision relay detection
+needs, so the round trip has to be timestamped on the Flipper itself
+(DWT->CYCCNT in the ST25R3916 IRQ handler) and only the computed result
+sent over USB. That firmware patch is proposed, NOT built or flashed,
+in docs/flipper-v1-signal-intelligence.md - it needs the real device to
+verify, which this development environment does not have.
 
 ### scanner-evidence
 
