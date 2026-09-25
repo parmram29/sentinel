@@ -12,8 +12,11 @@ import {
   File as FileIcon,
   Folder,
   Monitor,
+  Play,
   Radio,
   ShieldCheck,
+  Square,
+  Trash2,
   Usb,
   X,
 } from "lucide-react";
@@ -26,6 +29,7 @@ import { RpcSession, type InputKeyName, type StorageEntry } from "../../flipper/
 import { buildCodec } from "../../flipper/proto-loader";
 import { SCREEN_H, SCREEN_W, frameToRgba } from "../../flipper/screen";
 import { appForFile, auditText, summarizeCapture } from "../../flipper/captures";
+import { loadMacros, runMacro, saveMacros, type Macro } from "../../flipper/macro";
 
 
 const PIXEL_ON: [number, number, number] = [227, 165, 61];
@@ -109,6 +113,15 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
   // watching the mirrored screen, same as holding the device.
   const [remoteBusy, setRemoteBusy] = useState(false);
 
+  // Macro recorder: instead of the operator describing a button sequence
+  // for someone else to guess at, the app records the EXACT presses as they
+  // happen and replays them precisely - works for any menu, any app, not
+  // just NFC. Nothing here is specific to a capture type.
+  const [macros, setMacros] = useState<Macro[]>(() => loadMacros());
+  const [recording, setRecording] = useState(false);
+  const [recordedSteps, setRecordedSteps] = useState<InputKeyName[]>([]);
+  const [runningMacro, setRunningMacro] = useState<string | null>(null);
+
   const usbRef = useRef<FlipperUsb | null>(null);
   const rpcRef = useRef<RpcSession | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -152,10 +165,64 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     try {
       await rpc.tap(key);
       addLog(`sent ${key}`);
+      if (recording) setRecordedSteps((prev) => [...prev, key]);
     } catch (e) {
       addLog(`${key} failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setRemoteBusy(false);
+    }
+  }
+
+  function startRecording() {
+    setRecordedSteps([]);
+    setRecording(true);
+    addLog("recording started - every button press below is captured");
+  }
+
+  function cancelRecording() {
+    setRecording(false);
+    setRecordedSteps([]);
+    addLog("recording discarded");
+  }
+
+  function saveRecording() {
+    if (recordedSteps.length === 0) {
+      setRecording(false);
+      return;
+    }
+    const name = window.prompt(
+      `Name this ${recordedSteps.length}-step sequence (e.g. "NFC menu -> Read"):`,
+    );
+    setRecording(false);
+    if (!name || !name.trim()) {
+      setRecordedSteps([]);
+      return;
+    }
+    const next = [...macros, { name: name.trim(), steps: recordedSteps }];
+    setMacros(next);
+    saveMacros(next);
+    addLog(`saved macro "${name.trim()}" (${recordedSteps.length} steps)`);
+    setRecordedSteps([]);
+  }
+
+  function deleteMacro(name: string) {
+    const next = macros.filter((m) => m.name !== name);
+    setMacros(next);
+    saveMacros(next);
+  }
+
+  async function playMacro(macro: Macro) {
+    const rpc = rpcRef.current;
+    if (!rpc || runningMacro) return;
+    setRunningMacro(macro.name);
+    addLog(`running macro "${macro.name}" (${macro.steps.length} steps)`);
+    try {
+      await runMacro(macro.steps, (key) => rpc.tap(key));
+      addLog(`macro "${macro.name}" complete`);
+    } catch (e) {
+      addLog(`macro "${macro.name}" failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setRunningMacro(null);
     }
   }
 
@@ -480,14 +547,84 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
                 <CornerUpLeft className="h-3 w-3" />
                 Back
               </button>
+
+              {}
+              <div className="mt-3 w-[140px]">
+                {!recording ? (
+                  <button
+                    onClick={startRecording}
+                    className="flex w-full items-center justify-center gap-1.5 h-8 border border-eyeshine-dim text-eyeshine hover:bg-raised uppercase tracking-[0.1em] text-[10px] transition-colors"
+                  >
+                    <Radio className="h-3 w-3" />
+                    Record macro
+                  </button>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <div className="text-[10px] text-live">
+                      recording - {recordedSteps.length} step{recordedSteps.length === 1 ? "" : "s"}
+                    </div>
+                    <button
+                      onClick={saveRecording}
+                      disabled={recordedSteps.length === 0}
+                      className="flex w-full items-center justify-center gap-1.5 h-8 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-bold uppercase tracking-[0.1em] text-[10px] transition-colors"
+                    >
+                      <Square className="h-3 w-3" />
+                      Save
+                    </button>
+                    <button
+                      onClick={cancelRecording}
+                      className="flex w-full items-center justify-center gap-1.5 h-7 border border-line text-ash hover:border-[var(--color-gravity-0)] hover:text-[var(--color-gravity-0)] uppercase tracking-[0.1em] text-[10px] transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <p className="mt-2 max-w-[140px] text-[10px] leading-relaxed text-muted">
-                Drives the device's own D-pad over RPC. Watch the screen and
-                navigate by hand - there is no scripted "read NFC" sequence,
-                because the real menu path has not been confirmed on your
-                firmware yet.
+                Drives the device's own D-pad over RPC. Navigate by hand while
+                watching the screen - press "Record macro" first to capture
+                the exact sequence and save it as a one-click replay for any
+                app, any menu.
               </p>
             </div>
           )}
+        </section>
+      )}
+
+      {}
+      {rpcReady && macros.length > 0 && (
+        <section>
+          <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
+            Saved macros
+          </div>
+          <div className="border border-line bg-ground">
+            {macros.map((m) => (
+              <div
+                key={m.name}
+                className="flex items-center gap-2 border-b border-line px-3 py-1.5 last:border-b-0"
+              >
+                <span className="flex-1 truncate text-[11px] text-bone">{m.name}</span>
+                <span className="text-[10px] text-muted">{m.steps.length} steps</span>
+                <button
+                  onClick={() => playMacro(m)}
+                  disabled={runningMacro !== null}
+                  title={`Run: ${m.steps.join(" -> ")}`}
+                  className="flex items-center gap-1 h-6 px-2 border border-eyeshine-dim text-eyeshine hover:bg-raised disabled:opacity-40 uppercase tracking-[0.1em] text-[10px] transition-colors"
+                >
+                  <Play className="h-3 w-3" />
+                  {runningMacro === m.name ? "..." : "Run"}
+                </button>
+                <button
+                  onClick={() => deleteMacro(m.name)}
+                  disabled={runningMacro !== null}
+                  className="flex items-center h-6 w-6 justify-center border border-line text-muted hover:border-[var(--color-gravity-0)] hover:text-[var(--color-gravity-0)] disabled:opacity-40 transition-colors"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
