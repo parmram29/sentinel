@@ -113,6 +113,14 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
   // watching the mirrored screen, same as holding the device.
   const [remoteBusy, setRemoteBusy] = useState(false);
 
+  // Real-hardware testing found gui_send_input_event_request is accepted
+  // but has no effect - the physical D-pad still owns input by default.
+  // This toggle is the untested fix attempt (RpcSession.takeInputOwnership),
+  // explicit opt-in only: it may also blank the real screen if the firmware
+  // needs a first_frame we are not sending. See docs/flipper-v1-signal-intelligence.md.
+  const [inputOwned, setInputOwned] = useState(false);
+  const [inputToggleBusy, setInputToggleBusy] = useState(false);
+
   // Macro recorder: instead of the operator describing a button sequence
   // for someone else to guess at, the app records the EXACT presses as they
   // happen and replays them precisely - works for any menu, any app, not
@@ -170,6 +178,27 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
       addLog(`${key} failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setRemoteBusy(false);
+    }
+  }
+
+  async function toggleInputOwnership() {
+    const rpc = rpcRef.current;
+    if (!rpc || inputToggleBusy) return;
+    setInputToggleBusy(true);
+    try {
+      if (inputOwned) {
+        await rpc.releaseInputOwnership();
+        setInputOwned(false);
+        addLog("input ownership released back to hardware");
+      } else {
+        await rpc.takeInputOwnership();
+        setInputOwned(true);
+        addLog("requested input ownership (experimental - watch the physical screen)");
+      }
+    } catch (e) {
+      addLog(`input ownership toggle failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setInputToggleBusy(false);
     }
   }
 
@@ -518,6 +547,28 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
               <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
                 Remote control
               </div>
+
+              {}
+              <button
+                onClick={toggleInputOwnership}
+                disabled={inputToggleBusy}
+                className={`mb-2 flex w-[140px] items-center justify-center gap-1.5 h-8 border uppercase tracking-[0.1em] text-[10px] transition-colors disabled:opacity-40 ${
+                  inputOwned
+                    ? "border-[var(--color-gravity-1)] bg-raised text-[var(--color-gravity-1)]"
+                    : "border-line text-ash hover:border-eyeshine-dim hover:text-eyeshine"
+                }`}
+                title="Experimental: hands D-pad input from the physical hardware to this RPC session. Unverified - may blank the real screen instead of enabling input."
+              >
+                {inputOwned ? "Release input (hw)" : "Take input (experimental)"}
+              </button>
+              {!inputOwned && (
+                <p className="mb-2 max-w-[140px] text-[10px] leading-relaxed text-[var(--color-gravity-1)]">
+                  If D-pad presses below log as sent but do nothing on the
+                  physical device, try this first - watch the real screen,
+                  not just the mirror, the first time.
+                </p>
+              )}
+
               <div className="grid grid-cols-3 gap-1.5 w-[140px]">
                 <span />
                 <DPadButton onPress={() => pressRemoteKey("UP")} disabled={remoteBusy}>
