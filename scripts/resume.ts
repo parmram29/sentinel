@@ -180,7 +180,7 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
-/** Every marker in the project, worst state first, then by file. */
+
 export async function collect(): Promise<Marker[]> {
   const markers: Marker[] = [];
 
