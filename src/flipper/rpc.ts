@@ -38,6 +38,15 @@
  */
 import { frame, SyncingFrameReader } from "./framing";
 
+// PB_Gui.InputKey / PB_Gui.InputType, from the compiled schema
+// (src/flipper/flipper-proto.js) - the same enum a physical button press on
+// the device's own D-pad produces. Named here rather than passed as raw
+// numbers so a caller cannot send an out-of-range value.
+export const InputKey = { UP: 0, DOWN: 1, RIGHT: 2, LEFT: 3, OK: 4, BACK: 5 } as const;
+export const InputType = { PRESS: 0, RELEASE: 1, SHORT: 2, LONG: 3, REPEAT: 4 } as const;
+export type InputKeyName = keyof typeof InputKey;
+export type InputTypeName = keyof typeof InputType;
+
 
 export interface PbMain {
   command_id: number;
@@ -275,9 +284,23 @@ export class RpcSession {
     }
   }
 
-  
+
   private async sendCommand(payload: Record<string, unknown>): Promise<void> {
     await this.write(frame(this.codec.encode({ command_id: ++this.nextId, ...payload })));
+  }
+
+  // Remote-control a running app's D-pad the same way a finger on the device
+  // would. No response is expected, matching every other GUI input in the
+  // real firmware - the effect shows up in the mirrored screen, not a reply.
+  async sendInput(key: InputKeyName, type: InputTypeName): Promise<void> {
+    await this.sendCommand({
+      gui_send_input_event_request: { key: InputKey[key], type: InputType[type] },
+    });
+  }
+
+  // A tap: down and up in one call, the shape every menu navigation uses.
+  async tap(key: InputKeyName): Promise<void> {
+    await this.sendInput(key, "SHORT");
   }
 }
 
