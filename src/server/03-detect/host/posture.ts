@@ -66,7 +66,7 @@ const DATA_PORTS = new Map<number, string>([
   [9000, "a development server or SonarQube"],
 ]);
 
-/** A gap in the evidence: a probe that could not answer. */
+
 export interface PostureGap {
   what: string;
   why: string;
@@ -74,36 +74,17 @@ export interface PostureGap {
 
 export interface PostureResult {
   findings: Finding[];
-  /**
-   * What could NOT be checked.
-   *
-   * Reported alongside the findings rather than dropped, because a check that
-   * did not run looks exactly like a check that passed - and the report is
-   * read by somebody deciding whether their machine is safe.
-   */
+  
   gaps: PostureGap[];
-  /** Plain facts worth showing even when nothing is wrong with them. */
+  
   summary: Record<string, unknown>;
 }
 
-// ---------------------------------------------------------------------------
-// sshd
-// ---------------------------------------------------------------------------
 
-/**
- * Read one directive from sshd_config.
- *
- * LAST MATCH WINS IS WRONG FOR sshd AND THIS IMPLEMENTS THE RIGHT RULE.
- *   OpenSSH takes the FIRST occurrence of a keyword and ignores later ones,
- *   which is the opposite of dotenv and the opposite of most people's
- *   instinct. Reading the last one would report the setting that is being
- *   ignored - the sort of confident wrong answer that is worse than silence.
- *
- * Comments and blank lines are skipped. Match directives are not followed:
- * everything inside a Match block is conditional on a user or address, so
- * treating those lines as global would report a restriction that applies to
- * one account as though it applied to everybody.
- */
+
+
+
+
 export function sshdDirective(config: string, keyword: string): string | null {
   const wanted = keyword.toLowerCase();
 
@@ -181,9 +162,9 @@ function sshdFindings(facts: HostFacts, sshListening: boolean): Finding[] {
         ` whatever rate the network allows, and credential lists from other` +
         ` breaches are tried against every host that answers.${reach}`,
       domain: "Host Configuration",
-      // Medium rather than High: it is the default on most distributions and
-      // it is not a flaw on its own. It becomes one in combination - with a
-      // weak password, or with root login above.
+      
+      
+      
       severity: grade("Medium"),
       cwe: "CWE-1391",
       remediation:
@@ -301,7 +282,7 @@ function permissionFindings(modes: FileMode[]): Finding[] {
     }
 
     if (isEnv) {
-      // THE ONE FINDING IN THIS REPORT THAT IS SENTINEL'S OWN FAULT.
+      
       out.push({
         finding:
           `Sentinel's own .env is mode ${file.mode}, readable by other accounts` +
@@ -352,18 +333,11 @@ function permissionFindings(modes: FileMode[]): Finding[] {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// accounts
-// ---------------------------------------------------------------------------
 
-/**
- * Accounts with uid 0 other than root.
- *
- * A second uid 0 account is root under another name, with its own password
- * and its own authorized_keys, and it does not appear anywhere somebody
- * thinks to look. It is a classic persistence mechanism and it is trivial to
- * check for, which is exactly the combination worth automating.
- */
+
+
+
+
 export function rootEquivalentAccounts(passwd: string): string[] {
   const out: string[] = [];
   for (const line of passwd.split("\n")) {

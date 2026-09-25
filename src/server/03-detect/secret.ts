@@ -236,14 +236,14 @@ const ASSIGNMENT =
  * scanner people mute has a recall of zero regardless of what it detects.
  */
 const IGNORE: RegExp[] = [
-  // The universal way of saying "put your key here". Flagging an example
-  // means flagging every README and .env.example in existence.
+  
+  
   /^(?:x{4,}|y{4,}|0{4,}|\*{4,}|\.{3,})$/i,
   /\b(?:example|sample|placeholder|dummy|changeme|your[_-]?\w*here|replace[_-]?me|todo|fixme|xxx+)\b/i,
   /^(?:sk_test_|pk_test_)/,
 
-  // Template interpolation. `${process.env.API_KEY}` is the CORRECT pattern:
-  // flagging it would penalise exactly the fix the tool recommends.
+  
+  
   /\$\{[^}]*\}/,
   /\{\{[^}]*\}\}/,
   /^%[\w()]+%$/,
@@ -251,33 +251,33 @@ const IGNORE: RegExp[] = [
   /process\.env\./,
   /os\.environ/,
 
-  // Hex digests and UUIDs: high entropy, structurally identifiable, not
-  // credentials. Lockfile integrity hashes are the biggest single source of
-  // entropy false positives in a JavaScript repository.
+  
+  
+  
   /^[0-9a-f]{32}$/i,
   /^[0-9a-f]{40}$/i,
   /^[0-9a-f]{64}$/i,
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^sha(?:256|512)-/,
 
-  // Data URIs and import paths: long, not secret.
+  
   /^data:/i,
   /^[./~@][\w./-]*$/,
 
-  // A CONNECTION STRING OUT OF A README.
-  //   Found by the evaluation, not by reading the code. SETUP.md contains
-  //
-  //       DATABASE_URL=postgres://user:password@localhost:5432/dev
-  //
-  //   and it was reported as a leaked credential at Critical. Every getting
-  //   started guide ever written contains a line like that, so this single
-  //   rule would have fired on documentation in most repositories the tool
-  //   was ever pointed at - which is exactly how a scanner gets muted.
-  //
-  //   The tell is that the credentials are the words for credentials. A real
-  //   password is not the string "password", and a production host is not
-  //   localhost. Matching on that keeps the rule useful against db.py, whose
-  //   DSN carries a genuine-looking password against an internal hostname.
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   /^\w+:\/\/(?:user|username|user_name|admin|root|myuser|dbuser|changeme|example|test|foo)?:(?:password|passwd|pass|secret|changeme|example|mypassword|test|hunter|123456|xxx+)@/i,
   /^\w+:\/\/[^@]*@(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal|example\.(?:com|org|net))(?::\d+)?/i,
 ];
@@ -302,15 +302,7 @@ function isOrdinaryUrl(value: string): boolean {
   return /^https?:\/\//i.test(value) && !URL_IS_A_CREDENTIAL.test(value);
 }
 
-/**
- * Shannon entropy in bits per character.
- *
- * A measure of unpredictability. English prose sits near 3.5 to 4, a random
- * base64 string near 5.5 to 6. The threshold below is set at 4.0, which
- * separates "sentence" from "random" while accepting that the middle is
- * genuinely ambiguous - which is exactly why this tier reports 'probable'
- * rather than 'certain'.
- */
+
 export function shannonEntropy(value: string): number {
   if (!value) return 0;
   const counts = new Map<string, number>();
@@ -339,34 +331,20 @@ function lineOf(text: string, index: number): number {
   return line;
 }
 
-/**
- * Show enough of a secret to find it, and not enough to use it.
- *
- * A report is read on screens, pasted into tickets, and stored in a database
- * that is backed up. Quoting a live credential in full copies it into every
- * one of those. Four leading characters identify which key it is; the rest
- * is redacted, and the length is kept because it helps confirm the format.
- */
+
 export function redact(secret: string): string {
   if (secret.length <= 8) return "*".repeat(secret.length);
   return `${secret.slice(0, 4)}${"*".repeat(Math.min(secret.length - 4, 20))} (${secret.length} chars)`;
 }
 
 export interface SecretScanOptions {
-  /** Shown in the finding so a person knows which file to open. */
+  
   sourceLabel?: string | null;
-  /** Safety valve for a pathological input. */
+  
   maxFindings?: number;
 }
 
-/**
- * Scan text for committed credentials.
- *
- * Returns ordinary Finding objects, so everything downstream - the
- * fingerprint, the identity upsert, the triage queue, the report - handles
- * them exactly like a model finding, distinguished only by `detector` and
- * `confidence`.
- */
+
 export function scanForSecrets(
   text: string,
   options: SecretScanOptions = {},
@@ -402,7 +380,7 @@ export function scanForSecrets(
         lineStart: line,
         lineEnd: line,
         detector: "secret",
-        // A documented issuer prefix. Nothing was judged.
+        
         confidence: "certain",
         detailedSteps: [
           `A ${issuer.name} appears at line ${line}${options.sourceLabel ? ` of ${options.sourceLabel}` : ""}. Anyone who can read this file can act as its owner. If the repository is public, assume automated scrapers already have it: keys committed to public repositories are typically found and used within minutes.`,
@@ -441,8 +419,8 @@ export function scanForSecrets(
       lineStart: line,
       lineEnd: line,
       detector: "secret",
-      // The name suggests it and the entropy is consistent with it. Neither
-      // proves it. A person decides, and the severity says so.
+      
+      
       confidence: "probable",
     });
   }
