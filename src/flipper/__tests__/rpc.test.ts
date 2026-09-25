@@ -12,7 +12,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { frame } from "../framing.js";
-import { RpcSession, type PbCodec, type PbMain } from "../rpc.js";
+import { InputKey, InputType, RpcSession, type PbCodec, type PbMain } from "../rpc.js";
 
 /**
  * A stand-in codec. JSON encode/decode gives us a decode that throws on
@@ -235,6 +235,38 @@ describe("F.3 RpcSession.startApp", () => {
     const id = readRequest(written[0]).command_id;
     session.feed(wire({ command_id: id, command_status: 5 } as unknown as PbMain));
     await expect(call).rejects.toThrow(/refused/);
+  });
+});
+
+describe("F.3 RpcSession.tap", () => {
+  it("sends a SHORT input event for the named key, fire-and-forget", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    await session.tap("OK");
+    expect(written.length).toBe(1);
+    const req = readRequest(written[0]);
+    expect(req.gui_send_input_event_request).toEqual({
+      key: InputKey.OK,
+      type: InputType.SHORT,
+    });
+  });
+
+  it("gives each key its own numeric value, not a shared placeholder", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    await session.tap("UP");
+    await session.tap("DOWN");
+    await session.tap("BACK");
+
+    const keys = written.map((f) => (readRequest(f).gui_send_input_event_request as { key: number }).key);
+    expect(keys).toEqual([InputKey.UP, InputKey.DOWN, InputKey.BACK]);
+    expect(new Set(keys).size).toBe(3);
   });
 });
 

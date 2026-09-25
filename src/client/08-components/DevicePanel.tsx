@@ -1,8 +1,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Cable,
   ChevronRight,
+  CornerUpLeft,
   Cpu,
   File as FileIcon,
   Folder,
@@ -17,7 +22,7 @@ import {
   webBluetoothAvailable,
   webSerialAvailable,
 } from "../../flipper/webserial";
-import { RpcSession, type StorageEntry } from "../../flipper/rpc";
+import { RpcSession, type InputKeyName, type StorageEntry } from "../../flipper/rpc";
 import { buildCodec } from "../../flipper/proto-loader";
 import { SCREEN_H, SCREEN_W, frameToRgba } from "../../flipper/screen";
 import { appForFile, auditText, summarizeCapture } from "../../flipper/captures";
@@ -96,8 +101,13 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
   const [browsing, setBrowsing] = useState(false);
   const [openFile, setOpenFile] = useState<{ path: string; text: string | null; size: number } | null>(null);
 
-  
+
   const [mirroring, setMirroring] = useState(false);
+
+  // Remote control: real button presses over RPC, no guessed navigation
+  // sequence baked in. The operator drives the on-device menu by hand while
+  // watching the mirrored screen, same as holding the device.
+  const [remoteBusy, setRemoteBusy] = useState(false);
 
   const usbRef = useRef<FlipperUsb | null>(null);
   const rpcRef = useRef<RpcSession | null>(null);
@@ -132,6 +142,30 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
       }
     } catch (e) {
       addLog(`screen mirror failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function pressRemoteKey(key: InputKeyName) {
+    const rpc = rpcRef.current;
+    if (!rpc || remoteBusy) return;
+    setRemoteBusy(true);
+    try {
+      await rpc.tap(key);
+      addLog(`sent ${key}`);
+    } catch (e) {
+      addLog(`${key} failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setRemoteBusy(false);
+    }
+  }
+
+  async function openApp(name: string) {
+    if (!rpcRef.current) return;
+    try {
+      await rpcRef.current.startApp(name);
+      addLog(`opened ${name}`);
+    } catch (e) {
+      addLog(`open ${name} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -369,6 +403,13 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
                   <Monitor className="h-3.5 w-3.5" />
                   {mirroring ? "Stop mirror" : "Mirror screen"}
                 </button>
+                <button
+                  onClick={() => openApp("NFC")}
+                  className="flex items-center gap-2 h-9 px-4 border border-line text-ash hover:border-eyeshine-dim hover:text-eyeshine uppercase tracking-[0.1em] text-[11px] transition-colors"
+                >
+                  <Radio className="h-3.5 w-3.5" />
+                  Open NFC
+                </button>
               </>
             )}
             <button
@@ -390,18 +431,63 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
 
       {}
       {mirroring && (
-        <section>
-          <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-muted">
-            <span>Screen</span>
-            <span className="text-live">live</span>
+        <section className="flex flex-wrap items-start gap-4">
+          <div className="flex-1 min-w-[220px]">
+            <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-muted">
+              <span>Screen</span>
+              <span className="text-live">live</span>
+            </div>
+            <canvas
+              ref={canvasRef}
+              width={SCREEN_W}
+              height={SCREEN_H}
+              className="w-full max-w-[384px] border border-line bg-ground"
+              style={{ imageRendering: "pixelated", aspectRatio: `${SCREEN_W} / ${SCREEN_H}` }}
+            />
           </div>
-          <canvas
-            ref={canvasRef}
-            width={SCREEN_W}
-            height={SCREEN_H}
-            className="w-full max-w-[384px] border border-line bg-ground"
-            style={{ imageRendering: "pixelated", aspectRatio: `${SCREEN_W} / ${SCREEN_H}` }}
-          />
+
+          {rpcReady && (
+            <div>
+              <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
+                Remote control
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 w-[140px]">
+                <span />
+                <DPadButton onPress={() => pressRemoteKey("UP")} disabled={remoteBusy}>
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </DPadButton>
+                <span />
+                <DPadButton onPress={() => pressRemoteKey("LEFT")} disabled={remoteBusy}>
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </DPadButton>
+                <DPadButton onPress={() => pressRemoteKey("OK")} disabled={remoteBusy}>
+                  OK
+                </DPadButton>
+                <DPadButton onPress={() => pressRemoteKey("RIGHT")} disabled={remoteBusy}>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </DPadButton>
+                <span />
+                <DPadButton onPress={() => pressRemoteKey("DOWN")} disabled={remoteBusy}>
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </DPadButton>
+                <span />
+              </div>
+              <button
+                onClick={() => pressRemoteKey("BACK")}
+                disabled={remoteBusy}
+                className="mt-1.5 flex w-[140px] items-center justify-center gap-1.5 h-8 border border-line text-ash hover:border-eyeshine-dim hover:text-eyeshine disabled:opacity-40 uppercase tracking-[0.1em] text-[10px] transition-colors"
+              >
+                <CornerUpLeft className="h-3 w-3" />
+                Back
+              </button>
+              <p className="mt-2 max-w-[140px] text-[10px] leading-relaxed text-muted">
+                Drives the device's own D-pad over RPC. Watch the screen and
+                navigate by hand - there is no scripted "read NFC" sequence,
+                because the real menu path has not been confirmed on your
+                firmware yet.
+              </p>
+            </div>
+          )}
         </section>
       )}
 
@@ -568,6 +654,26 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
         </pre>
       </section>
     </div>
+  );
+}
+
+function DPadButton({
+  onPress,
+  disabled,
+  children,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onPress}
+      disabled={disabled}
+      className="flex h-9 items-center justify-center border border-line text-ash hover:border-eyeshine-dim hover:text-eyeshine hover:bg-raised disabled:opacity-40 text-[10px] font-bold uppercase transition-colors"
+    >
+      {children}
+    </button>
   );
 }
 
