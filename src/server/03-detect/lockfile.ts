@@ -1,38 +1,4 @@
-/**
- * ===========================================================================
- *  3.10  LOCKFILES - what is actually installed
- * ===========================================================================
- *
- *  WHY THE LOCKFILE AND NOT THE MANIFEST
- *    package.json says "express": "^4.18.0". That is a WISH. It describes a
- *    range of acceptable versions, and which one is installed depends on when
- *    somebody last ran npm install.
- *
- *    package-lock.json says express 4.21.2, exactly, along with every
- *    transitive dependency the manifest never mentions. Only one of those two
- *    files can answer "am I affected by this advisory", and it is not the
- *    one people read.
- *
- *    The distinction matters more than it sounds: the majority of packages in
- *    a modern install are transitive. They appear in no manifest, nobody
- *    chose them, and they are where advisories usually land.
- *
- *  WHAT IS PARSED, AND WHAT IS NOT
- *    npm  package-lock.json, formats v2 and v3
- *    pip  requirements.txt, pinned entries only
- *
- *    Deliberately absent: yarn.lock, Cargo.lock, go.sum, Gemfile.lock. Each
- *    is a different format with its own edge cases, and a parser that half
- *    works is worse than one that is honestly missing - it reports a subset
- *    while looking complete, so nobody knows the coverage is partial.
- *
- *  ON UNPINNED PYTHON REQUIREMENTS
- *    `requests>=2.0` is skipped, not guessed. A range cannot be checked
- *    against an advisory without resolving it, resolving it means knowing
- *    what the index would serve today, and guessing at that would produce
- *    findings about a version that may not be installed anywhere. Skipping is
- *    reported, so the gap is visible rather than silent.
- */
+
 
 export type Ecosystem = "npm" | "PyPI";
 
@@ -40,17 +6,17 @@ export interface Dependency {
   name: string;
   version: string;
   ecosystem: Ecosystem;
-  /** True when nothing in any manifest asked for this directly. */
+  
   transitive: boolean;
 }
 
 export interface LockfileScan {
   dependencies: Dependency[];
-  /** Entries that could not be pinned to one version, with the reason. */
+  
   skipped: Array<{ raw: string; reason: string }>;
 }
 
-/** Recognise a lockfile by name, so callers do not have to guess. */
+
 export function lockfileKind(
   filename: string,
 ): "npm" | "pip" | null {
@@ -61,14 +27,7 @@ export function lockfileKind(
   return null;
 }
 
-/**
- * package-lock.json, lockfileVersion 2 and 3.
- *
- * Both keep the real tree under "packages", where each key is an install
- * path. Version 1's "dependencies" tree is not read: it is nested rather than
- * flat, npm has emitted v2 or later since 2020, and supporting it properly
- * means a recursive walk with different semantics for the same information.
- */
+
 export function parseNpmLock(source: string): LockfileScan {
   const dependencies: Dependency[] = [];
   const skipped: Array<{ raw: string; reason: string }> = [];
@@ -123,8 +82,8 @@ export function parseNpmLock(source: string): LockfileScan {
       name,
       version,
       ecosystem: "npm",
-      // npm marks direct dependencies of the root; everything else arrived
-      // because something asked for it.
+      
+      
       transitive: !isDirect(packages, name),
     });
   }
@@ -150,13 +109,7 @@ function isDirect(packages: Record<string, any>, name: string): boolean {
   );
 }
 
-/**
- * requirements.txt, pinned entries only.
- *
- * The format is loose enough that most of this function is about what to
- * refuse: comments, blank lines, options like -r and --index-url, editable
- * installs, direct URLs, and ranges that are not one version.
- */
+
 export function parsePipRequirements(source: string): LockfileScan {
   const dependencies: Dependency[] = [];
   const skipped: Array<{ raw: string; reason: string }> = [];
@@ -212,8 +165,8 @@ export function parsePipRequirements(source: string): LockfileScan {
       name,
       version,
       ecosystem: "PyPI",
-      // requirements.txt does not distinguish. Claiming to know would be a
-      // guess presented as a fact.
+      
+      
       transitive: false,
     });
   }
@@ -221,7 +174,7 @@ export function parsePipRequirements(source: string): LockfileScan {
   return { dependencies, skipped };
 }
 
-/** Parse whichever lockfile this is, or return nothing. */
+
 export function parseLockfile(filename: string, source: string): LockfileScan | null {
   const kind = lockfileKind(filename);
   if (kind === "npm") return parseNpmLock(source);
