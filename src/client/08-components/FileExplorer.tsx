@@ -1,28 +1,4 @@
-/**
- * ===========================================================================
- *  C8.2  FILE EXPLORER - the uploaded folder, and what auditing it will cost
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    The collapsible file list, plus four strips above it that only appear
- *    when they have something to say:
- *
- *      estimator    tokens, cost, spend against budget    (operators only)
- *      budget warn  "covers 12 of 40 files"               (when short)
- *      oversized    files too big to audit at all
- *      batch stop   why an Audit All run halted early
- *
- *  WHY EACH ROW SHOWS A STATUS ICON
- *    The list doubles as coverage tracking. At a glance: what is audited, what
- *    is clean, what has findings, what failed, what is too big. That is only
- *    possible because findings are stored PER FILE (C3.2) rather than in one
- *    shared result.
- *
- *  THE COST FIELDS ARE CONDITIONAL, NOT MISSING
- *    Non-operators get a plain file count. `showCost` guards every price,
- *    token count and model name, because a public demo should not publish
- *    what it costs its owner to run.
- */
+
 import {
   AlertTriangle,
   CheckCircle,
@@ -42,17 +18,9 @@ import {
   type ModelRate,
 } from "../../lib/estimate";
 
-/**
- * Props are grouped rather than flat.
- *
- * This component took 25 positional props, which is a smell: it meant the
- * boundary was wrong, and every new field had to be threaded through App.tsx by
- * hand. Grouping them into three cohesive objects - the files, the run, the
- * money - makes the component's actual dependencies legible, and means adding a
- * cost field touches one type instead of three call sites.
- */
+
 interface Props {
-  /** The uploaded files and what you can do to them. */
+  
   workspace: {
     files: LoadedFile[];
     activePath: string | null;
@@ -62,14 +30,14 @@ interface Props {
     onRemove: (path: string) => void;
   };
 
-  /** State of the current or last batch run. */
+  
   run: {
     current: string | null;
     stopReason: string | null;
     onDismissStop: () => void;
   };
 
-  /** Everything priced. Null for non-operators - see C4.3. */
+  
   cost: {
     rate: ModelRate;
     maxOut: number;
@@ -84,7 +52,7 @@ interface Props {
     ladderLabel?: string;
   } | null;
 
-  /** Server-imposed limits the list has to explain. */
+  
   limits: { maxPayload: number; publicDemo: boolean };
 
   expanded: boolean;
@@ -103,14 +71,14 @@ export default function FileExplorer({
   if (files.length === 0) return null;
 
   const auditedCount = files.filter((f) => f.status === "done").length;
-  // One flag, derived once: cost is shown only when the server sent pricing.
+  
   const showCost = cost !== null;
   const pendingList = cost?.pending ?? files.filter((f) => f.status !== "done" && !isOversized(f));
   const oversizedList = cost?.oversized ?? files.filter(isOversized);
 
   return (
     <div className="rounded-lg border border-line bg-surface overflow-hidden shrink-0">
-      {/* ---- header: counts, and the collapse toggle ---- */}
+      {}
       <button
         onClick={onToggleExpanded}
         className="w-full px-3 py-2 flex items-center justify-between hover:bg-raised transition-colors"
@@ -130,7 +98,7 @@ export default function FileExplorer({
         </span>
       </button>
 
-      {/* ---- estimator: the budget, visible before committing to it ---- */}
+      {}
       <div className="px-3 py-2 border-t border-line bg-ground/50 flex items-center gap-x-4 gap-y-1 flex-wrap text-[10px] font-mono">
         <span className="text-muted">
           {pendingList.length} pending
@@ -158,7 +126,7 @@ export default function FileExplorer({
         )}
       </div>
 
-      {/* ---- warnings, each only when it applies ---- */}
+      {}
       {showCost && cost!.pendingCost > cost!.budgetLeft && pendingList.length > 0 && (
         <div className="px-3 py-1.5 border-t border-[var(--color-gravity-2)]/20 bg-[var(--color-gravity-2)]/10 text-[10px] font-mono text-[var(--color-gravity-2)]/90">
           Budget covers {cost!.affordable} of {pendingList.length} files. The rest need a higher
@@ -188,17 +156,17 @@ export default function FileExplorer({
         </div>
       )}
 
-      {/* ---- the list itself ---- */}
+      {}
       {expanded && (
         <div className="max-h-52 overflow-y-auto border-t border-line">
           {files.map((f) => {
             const over = isOversized(f);
             return (
-              // A clickable <div> cannot be tabbed to and is announced as
-              // nothing. A <button> is focusable, Enter/Space-activated and
-              // announced correctly, for free. The nested Remove control is why
-              // this needs stopPropagation rather than nesting a button in a
-              // button - see below.
+              
+              
+              
+              
+              
               <button
                 key={f.path}
                 type="button"
@@ -273,7 +241,7 @@ export default function FileExplorer({
                   aria-label={`Remove ${f.path}`}
                   title="Remove from list"
                   onClick={(e) => {
-                    e.stopPropagation(); // do not also open the file
+                    e.stopPropagation(); 
                     workspace.onRemove(f.path);
                   }}
                   onKeyDown={(e) => {

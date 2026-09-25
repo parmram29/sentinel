@@ -1,28 +1,4 @@
-/**
- * ===========================================================================
- *  7.2  POST /api/url-scan - fetch a page and its scripts for auditing
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    Fetches a URL's HTML, pulls out inline scripts, follows up to three
- *    external script sources, and returns the lot as one auditable payload.
- *
- *  THE DANGEROUS PART
- *    This route makes the SERVER fetch a URL the USER chose. That is the
- *    definition of SSRF, so every fetch here goes through safeFetch (3.3),
- *    which resolves DNS and revalidates every redirect hop. Never call plain
- *    fetch() in this file.
- *
- *  WHY AN SSRF ATTEMPT EARNS A STRIKE
- *    Typing a bad URL gets a 400. Pointing at 169.254.169.254 is not a typo -
- *    it is someone probing for cloud credentials, so it gets a 403 and a
- *    strike (3.1).
- *
- *  THE CAPS ARE DELIBERATE
- *    200 KB of HTML, 3 external scripts, 50 KB each, 10-second timeout. A
- *    hostile page could otherwise stream forever, and every byte fetched
- *    becomes input tokens someone pays for.
- */
+
 import type { Request, Response } from "express";
 import { siem } from "../02-observability/siem.js";
 import { getIP, getRid } from "../04-http/request.js";
@@ -44,7 +20,7 @@ export async function urlScanRoute(req: Request, res: Response) {
     if (!url || typeof url !== "string")
       return res.status(400).json({ error: "URL is required." });
 
-    // --- 1. Is this URL safe to fetch at all? ----------------------------
+    
     let parsed: URL;
     try {
       parsed = await assertPublicUrl(url);
@@ -59,7 +35,7 @@ export async function urlScanRoute(req: Request, res: Response) {
 
     siem("INFO", "URL_SCAN_REQUEST", ip, rid, { url: url.slice(0, 200) });
 
-    // --- 2. Fetch the page, with a timeout -------------------------------
+    
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     let html: string;
@@ -82,7 +58,7 @@ export async function urlScanRoute(req: Request, res: Response) {
       });
     }
 
-    // --- 3. Inline scripts -----------------------------------------------
+    
     const scriptMatches = [
       ...html.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/gi),
     ];
@@ -91,9 +67,9 @@ export async function urlScanRoute(req: Request, res: Response) {
       .filter((s) => s.length > 0)
       .join("\n\n");
 
-    // --- 4. External scripts, first-party only ---------------------------
-    // CDN and analytics bundles are huge, third-party, and not what the user
-    // asked to audit - skipping them saves tokens and noise.
+    
+    
+    
     const scriptSrcs = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)]
       .map((m) => m[1])
       .filter((s) => !s.includes("cdn") && !s.includes("analytics"))
@@ -112,11 +88,11 @@ export async function urlScanRoute(req: Request, res: Response) {
             `--- External Script: ${src} ---\n${(await r.text()).slice(0, SCRIPT_CAP)}`,
           );
       } catch {
-        // One unreachable script must not fail the whole scan.
+        
       }
     }
 
-    // --- 5. Assemble one auditable payload -------------------------------
+    
     const content = [
       `--- Page HTML: ${url} ---\n${html}`,
       inlineScripts ? `--- Inline Scripts ---\n${inlineScripts}` : "",

@@ -1,45 +1,11 @@
-/**
- * ===========================================================================
- *  C8.11  TERMINAL - the operator console, behind a passphrase
- * ===========================================================================
- *
- *  WHAT IT IS
- *    A full-screen overlay that holds the CLI panel (C8.5): scanner presets, a
- *    command box, and the output. Opened from the shield in the top bar, and
- *    locked behind a passphrase the operator sets - the "second password" that
- *    sits under the shield.
- *
- *  THE LOCK IS UX, NOT THE SECURITY BOUNDARY - AND THIS FILE SAYS SO
- *    /api/execute enforces an allowlisted operator SESSION on the server in
- *    every mode (server 5.2). A visitor who calls it directly gets a 401 no
- *    matter what this overlay drew. So this passphrase is friction and intent -
- *    it stops a shoulder-surfer or an unattended laptop from firing commands -
- *    not a secret that guards execution. It is checked client-side on purpose;
- *    treating it as real security would be the mistake the whole project
- *    refuses to make.
- *
- *    Because it is not a secret, the expected value is set in plain .env
- *    (TERMINAL_PASSPHRASE) and served to operators via /api/runtime (7.5) - not
- *    read from a VITE_ env, which would inline it into the public bundle AND
- *    pretend it was a server secret, wrong twice. The constant below is only the
- *    fallback for an install that sets nothing.
- *
- *  ARMED FOR THE SESSION
- *    Once the passphrase is accepted it stays armed until the tab closes
- *    (sessionStorage), so an operator is not re-prompted every time they open
- *    the console during one sitting. Closing the tab drops it.
- *
- *  EDIT THIS FILE WHEN
- *    - the operator changes the passphrase, or the lock graduates to a real
- *      server-checked challenge.
- */
+
 import { useEffect, useState } from "react";
 import { LockKeyhole, ShieldCheck, TerminalSquare, X } from "lucide-react";
 import CliPanel from "./CliPanel";
 import OperatorTerminal from "./OperatorTerminal";
 import type { CliExecutionResult } from "../../types";
 
-/** Fallback when the server sends no TERMINAL_PASSPHRASE. See the header. */
+
 const DEFAULT_PASSPHRASE = "hunt-the-weakness";
 const ARMED_KEY = "kanaima.terminal.armed";
 
@@ -54,14 +20,11 @@ function readArmed(): boolean {
 interface Props {
   open: boolean;
   onClose: () => void;
-  /** False when the server has CLI disabled or nobody is signed in. */
+  
   available: boolean;
-  /** From /api/runtime (operator-only); falls back to the default constant. */
+  
   passphrase?: string;
-  /**
-   * The server has the interactive shell (8.5) on: once unlocked, show a real
-   * PTY terminal instead of the allowlisted scanner runner.
-   */
+  
   operatorShell?: boolean;
   cliCommand: string;
   setCliCommand: (v: string) => void;
@@ -76,8 +39,8 @@ export default function TerminalOverlay(p: Props) {
   const [entry, setEntry] = useState("");
   const [wrong, setWrong] = useState(false);
 
-  // Escape closes the overlay. Registered unconditionally (hooks rules); the
-  // listener no-ops while closed.
+  
+  
   useEffect(() => {
     if (!p.open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -95,7 +58,7 @@ export default function TerminalOverlay(p: Props) {
       try {
         sessionStorage.setItem(ARMED_KEY, "1");
       } catch {
-        // sessionStorage can throw in private mode; arm for this render anyway.
+        
       }
       setArmed(true);
       setWrong(false);
@@ -107,7 +70,7 @@ export default function TerminalOverlay(p: Props) {
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-ground/95 backdrop-blur-[1px]">
-      {/* title bar */}
+      {}
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line bg-surface px-4">
         <span className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ash">
           <TerminalSquare className="h-4 w-4 text-eyeshine" />
@@ -123,7 +86,7 @@ export default function TerminalOverlay(p: Props) {
         </button>
       </div>
 
-      {/* body */}
+      {}
       <div className="flex-1 min-h-0 overflow-auto p-4">
         {!p.available ? (
           <div className="mx-auto mt-16 max-w-md text-center font-mono text-[12px] text-muted">
@@ -166,8 +129,8 @@ export default function TerminalOverlay(p: Props) {
             </button>
           </form>
         ) : p.operatorShell ? (
-          // A real PTY (8.5). The container needs a definite height for xterm
-          // to measure rows against, hence the explicit calc.
+          
+          
           <div className="h-[calc(100vh-7rem)] border border-line bg-[#121316] p-2">
             <OperatorTerminal />
           </div>

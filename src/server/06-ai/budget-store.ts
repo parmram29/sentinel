@@ -75,14 +75,14 @@ import {
 
 export type SpendScope = "public_daily" | "service_monthly";
 
-/** A claim on the budget. Must be settled or released - never abandoned. */
+
 export interface BudgetHold {
   windowId: number;
   scope: SpendScope;
   amountUsd: number;
 }
 
-/** The period label for a scope, right now. */
+
 export function periodLabel(scope: SpendScope, at = new Date()): string {
   const iso = at.toISOString();
   return scope === "public_daily" ? iso.slice(0, 10) : iso.slice(0, 7);
@@ -92,23 +92,7 @@ function ceilingFor(scope: SpendScope): number {
   return scope === "public_daily" ? PUBLIC_DAILY_BUDGET_USD : MONTHLY_BUDGET_USD;
 }
 
-/**
- * Make sure the window for right now exists.
- *
- * WHY THIS IS HOW PERIODS ROLL OVER
- *   There is no scheduled job that opens next month's window. The first
- *   request of a new period creates it, so a rollover cannot be missed
- *   because a cron did not fire or a server was asleep at midnight.
- *
- *   That matters more than it sounds. holdSpend below is an UPDATE, and an
- *   UPDATE that matches no row reports zero rows changed - which is exactly
- *   the signal for REFUSED. So a missing window would not crash; it would
- *   silently refuse every audit, and the service would look broken with
- *   nothing in the logs explaining why.
- *
- * ON CONFLICT DO NOTHING, never DO UPDATE: an operator who raised a ceiling
- * by hand must not have it quietly reset by the next request.
- */
+
 async function ensureWindow(scope: SpendScope): Promise<void> {
   await query(
     `INSERT INTO spend_window (scope, period_label, ceiling_usd)
@@ -118,11 +102,7 @@ async function ensureWindow(scope: SpendScope): Promise<void> {
   );
 }
 
-/**
- * Claim `amountUsd` against a scope. Returns a hold, or null if refused.
- *
- * The whole decision is the WHERE clause of one UPDATE. See the header.
- */
+
 export async function holdSpend(
   scope: SpendScope,
   amountUsd: number,
@@ -140,7 +120,7 @@ export async function holdSpend(
       [scope, periodLabel(scope), amountUsd],
     );
 
-    // Zero rows is the refusal. There was no room, and nothing was taken.
+    
     if (held.rowCount === 0) return null;
 
     const windowId = Number(held.rows[0].spend_window_id);
@@ -155,15 +135,7 @@ export async function holdSpend(
   });
 }
 
-/**
- * The call finished. Replace the hold with what it actually cost.
- *
- * WHY THIS DOES NOT REFUSE WHEN THE ACTUAL COST EXCEEDS THE HOLD
- *   The money is already spent - the provider has billed it. Refusing here
- *   would be refusing to write down a fact. If an actual regularly exceeds
- *   its worst case, the estimator is wrong and that is what needs fixing;
- *   the ledger's job is to record what happened, not to argue with it.
- */
+
 export async function chargeSpend(
   hold: BudgetHold,
   actualUsd: number,
@@ -178,10 +150,10 @@ export async function chargeSpend(
       [hold.windowId, hold.amountUsd, actualUsd],
     );
 
-    // greatest(0, ...) above is not defensive noise. ck_spend_window_held
-    // refuses a negative held total, so a double-charge would otherwise throw
-    // AFTER the provider has already been paid - turning a bookkeeping slip
-    // into a failed request for work that succeeded.
+    
+    
+    
+    
 
     await client.query(
       `INSERT INTO spend_entry
@@ -192,13 +164,7 @@ export async function chargeSpend(
   });
 }
 
-/**
- * The call failed. Give the held money back.
- *
- * Never skip this on an error path. A hold that is never released is money
- * the budget believes is spent for ever, and the ceiling quietly falls every
- * time a provider times out.
- */
+
 export async function releaseSpend(hold: BudgetHold): Promise<void> {
   await transaction(async (client) => {
     await client.query(
@@ -215,7 +181,7 @@ export async function releaseSpend(hold: BudgetHold): Promise<void> {
   });
 }
 
-/** What is left in a scope right now. Advisory - holdSpend is the authority. */
+
 export async function remainingUsd(scope: SpendScope): Promise<number> {
   if (!hasDatabase()) return ceilingFor(scope);
   await ensureWindow(scope);
@@ -228,12 +194,4 @@ export async function remainingUsd(scope: SpendScope): Promise<number> {
   return Number(rows[0]?.available_usd ?? 0);
 }
 
-/**
- * WHY remainingUsd IS ONLY ADVISORY
- *   Between reading it and acting on it, someone else may have taken the
- *   money. That gap is precisely the race this file exists to close, so no
- *   admission decision may be made from this number - it is for reporting.
- *
- *   holdSpend is the only function permitted to decide, because it is the
- *   only one where the check and the claim are the same statement.
- */
+

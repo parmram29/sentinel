@@ -1,18 +1,4 @@
-/**
- * ===========================================================================
- *  C8.8  PAYLOAD EDITOR - the textarea, and the character counter
- * ===========================================================================
- *
- *  WHY THE COUNTER CHANGES COLOUR
- *    Payload size is the one limit a user can hit by accident, and hitting it
- *    costs them a round trip and a 413. The counter goes amber at 50% and red
- *    at 80% of the cap, so the wall is visible before it is hit rather than
- *    after.
- *
- *    The cap comes from the SERVER (GET /api/runtime), not from a constant
- *    here - operators get 500,000 characters and demo visitors 50,000, and the
- *    UI must show whichever applies to this caller.
- */
+
 import { FileText } from "lucide-react";
 
 interface Props {

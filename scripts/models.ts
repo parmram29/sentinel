@@ -1,32 +1,4 @@
-/**
- * ===========================================================================
- *  npm run models - ask the provider what it will actually serve you
- * ===========================================================================
- *
- *  WHY THIS EXISTS
- *    "Is DeepSeek enabled on my account?" is a question about somebody's
- *    console, and consoles get redesigned. Describing a menu path is advice
- *    that goes stale and cannot be checked.
- *
- *    The provider already knows the answer. OpenAI-compatible endpoints
- *    expose GET /models, which returns exactly what this key may call - so
- *    this asks, rather than guessing.
- *
- *    It also answers the question one step later, which is the one that
- *    actually costs money: of the models you CAN call, which ones does this
- *    codebase know the price of? An untabulated model is charged at
- *    FALLBACK_RATE, the most expensive in the table, so a budget drains
- *    several times faster than the money does.
- *
- *  IT COSTS NOTHING. Listing models is not an inference call.
- *
- *  USAGE
- *    npm run models              every model the key can reach
- *    npm run models -- --grep deepseek
- *
- *  EDIT THIS FILE WHEN
- *    - a provider exposes its catalogue somewhere other than /models
- */
+
 import {
   FALLBACK_RATE,
   PRICING,
@@ -40,16 +12,16 @@ function argStr(flag: string): string | undefined {
 }
 
 async function main() {
-  // qwenBaseUrl(), NOT process.env.QWEN_BASE_URL.
-  //
-  //   A BLANK QWEN_BASE_URL IS CORRECT AND MEANS "the default endpoint" -
-  //   that is what .env.example tells people to leave it as. Reading the raw
-  //   variable saw an empty string and refused to run, telling the user to
-  //   set something that was already right.
-  //
-  //   The config layer exists to resolve exactly this, and going around it
-  //   reimplemented the question badly. Anything that needs a setting should
-  //   ask 01-config for it rather than read process.env directly.
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   const base = qwenBaseUrl().replace(/\/+$/, "");
   const key = process.env.QWEN_API_KEY;
 
@@ -77,8 +49,8 @@ async function main() {
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     console.log(`  ${res.status} ${res.statusText}`);
-    // The provider's own words. A 401 here means the key, a 403 usually means
-    // billing, and guessing between them wastes an afternoon.
+    
+    
     if (body) console.log(`  ${body.slice(0, 300)}\n`);
     process.exit(1);
   }

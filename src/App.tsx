@@ -1,31 +1,4 @@
-/**
- * ===========================================================================
- *  SENTINEL - the front end, assembled
- * ===========================================================================
- *
- *  This file used to be 1,146 lines. It is now composition only: call the
- *  hooks, decide which screen applies, and lay out the panels. If you are
- *  looking for logic, it is not here - it is in src/client/, numbered so the
- *  directory listing is the table of contents.
- *
- *      C1  config      what the server says this caller may do
- *      C2  session     who is signed in
- *      C3  files       the uploaded folder, and what gets filtered out
- *      C4  audit       editor state, running audits, cost preview
- *      C5  history     past reports, grouped into sessions
- *      C6  tools       URL scan and CLI runner
- *      C7  screens     full-page states that replace the app
- *      C8  components  the panels
- *
- *  START HERE:  src/client/README.md  maps "I want to change X" to the file
- *  that owns X.
- *
- *  THE THREE GATES BELOW ARE ORDERED, AND THE ORDER MATTERS
- *    1. no client config  ->  explain (this one is unrecoverable at runtime)
- *    2. still loading     ->  spinner
- *    3. login required    ->  AuthGate
- *  Each depends on the previous having passed, so none may be reordered.
- */
+
 import { useCallback, useEffect, useState } from "react";
 import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 
@@ -61,17 +34,17 @@ import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPane
 import TerminalOverlay from "./client/08-components/TerminalOverlay";
 
 export default function App() {
-  // WHICH SCREEN, DECIDED BEFORE ANYTHING EXPENSIVE RUNS.
-  //
-  //   The privacy page and the 404 need no session, no runtime config and no
-  //   workspace, and mounting those for a mistyped URL would fetch and
-  //   allocate for a screen that shows none of it. React requires hooks to
-  //   run unconditionally, so the hooks below still execute - what this
-  //   controls is what renders, and the early returns sit directly after the
-  //   hook list for that reason.
+  
+  
+  
+  
+  
+  
+  
+  
   const [route, setRoute] = useState<Route>(() => routeFor(window.location.pathname));
 
-  // The back button has to work, or pushState has made the address bar lie.
+  
   useEffect(() => {
     const onPop = () => setRoute(routeFor(window.location.pathname));
     window.addEventListener("popstate", onPop);
@@ -94,11 +67,11 @@ export default function App() {
   const [showFileList, setShowFileList] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
-  // maxPayload is 0 until the server answers; nothing renders until then.
+  
   const workspace = useFileWorkspace(editor, config?.maxPayload ?? 0);
 
-  // Pricing is served only to operators (server 7.5). Null means "no numbers",
-  // and every cost display is conditional on it.
+  
+  
   const pricing =
     config?.isOperator && config.rate && config.runBudgetUsd != null
       ? {
@@ -108,17 +81,17 @@ export default function App() {
         }
       : null;
 
-  // THE CHALLENGE, AND WHO IS ASKED FOR ONE.
-  //
-  //   The server challenges anonymous demo traffic only (3.16), so an
-  //   operator is never asked. The site key is withheld from them here as
-  //   well as ignored there, which means the widget's script is not even
-  //   fetched on the machine of somebody who has already signed in.
+  
+  
+  
+  
+  
+  
   const captcha = useCaptcha(config?.isOperator ? null : config?.captcha?.siteKey);
 
-  // A fresh token per request. Failing to obtain one must not silently send
-  // the request without it - the server would refuse, with a message far less
-  // useful than the one the challenge itself produced.
+  
+  
+  
   const getCaptchaToken = useCallback(() => captcha.execute(), [captcha]);
 
   const runner = useAuditRunner({
@@ -146,29 +119,29 @@ export default function App() {
   );
   const cli = useCliRunner();
 
-  // -------------------------------------------------------------------------
-  // Gate 0: a different page entirely. Neither of these needs to know who is
-  // signed in, so they answer before the loading gate rather than after it -
-  // a privacy policy that makes you wait for a session check is a privacy
-  // policy somebody closes.
-  // -------------------------------------------------------------------------
+  
+  
+  
+  
+  
+  
   if (route === "privacy") return <Privacy onBack={goHome} />;
   if (route === "unknown")
     return <NotFound path={window.location.pathname} onBack={goHome} />;
 
-  // -------------------------------------------------------------------------
-  // Gate 1: no client config. See C7.1 - this used to be a blank white page.
-  // -------------------------------------------------------------------------
+  
+  
+  
 
-  // -------------------------------------------------------------------------
-  // Gate 2: still finding out who we are and what we may do.
-  // -------------------------------------------------------------------------
+  
+  
+  
   if (auth.authLoading || !config) return <LoadingScreen />;
 
-  // -------------------------------------------------------------------------
-  // Gate 3: login. In demo mode it is OFFERED, not required - a visitor should
-  // reach the tool without creating an account.
-  // -------------------------------------------------------------------------
+  
+  
+  
+  
   if (!auth.session && (!config.publicDemo || auth.showLogin))
     return (
       <AuthGate
@@ -182,9 +155,9 @@ export default function App() {
 
   const isDemoVisitor = !auth.session;
   const cliAvailable = config.cliEnabled && !!auth.session;
-  // The Device panel gates itself on a session (its own message), so no tab
-  // needs to disappear underneath a selection any more; the CLI moved behind
-  // the shield overlay entirely.
+  
+  
+  
   const tab = activeTab;
 
   const clearAll = () => {
@@ -242,7 +215,7 @@ export default function App() {
         </div>
       )}
 
-      {/* command bar - full width, the cockpit's controls */}
+      {}
       <div className="shrink-0 bg-surface border-b border-line px-3 py-2">
         <PayloadToolbar
           tab={tab}
@@ -277,9 +250,7 @@ export default function App() {
         isAuditing={runner.isAuditing}
       />
 
-      {/* the cockpit: TREE | SOURCE | FINDINGS. Stacks on a phone, three
-          columns from lg up. The whole band scrolls on mobile; on desktop each
-          panel scrolls inside its own frame. */}
+      {}
       <main
         className={`relative flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 ${
           tab === "payload"
@@ -287,7 +258,7 @@ export default function App() {
             : "lg:grid-cols-[minmax(360px,1fr)_360px]"
         }`}
       >
-        {/* the one animation: a gold scanline that sweeps once per run */}
+        {}
         {runner.isAuditing && (
           <span
             aria-hidden="true"
@@ -296,7 +267,7 @@ export default function App() {
           />
         )}
 
-        {/* TREE - only when there is a file workspace to browse */}
+        {}
         {tab === "payload" && (
           <section className="flex flex-col min-h-[45vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-line bg-surface">
             <div className="h-[34px] shrink-0 px-3 flex items-center bg-raised border-b border-line font-display text-[10.5px] font-bold uppercase tracking-[0.22em] text-ash">
@@ -343,7 +314,7 @@ export default function App() {
           </section>
         )}
 
-        {/* SOURCE - the payload editor, the URL panel, or the CLI panel */}
+        {}
         <section className="flex flex-col min-h-[45vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-line bg-surface">
           <div className="h-[34px] shrink-0 px-3 flex items-center gap-2 bg-raised border-b border-line">
             <span className="font-mono text-[11px] text-ash truncate">
@@ -370,7 +341,7 @@ export default function App() {
               <DevicePanel
                 available={Boolean(auth.session)}
                 onSendToAudit={(text) => {
-                  // text already carries the Flipper context/preamble (F.6).
+                  
                   editor.setInputCode(text);
                   setActiveTab("payload");
                 }}
@@ -386,7 +357,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* FINDINGS - the ranked report, or the history */}
+        {}
         <section className="flex flex-col min-h-[45vh] lg:min-h-0 bg-surface">
           <div className="h-[34px] shrink-0 px-3 flex items-center justify-between gap-2 bg-raised border-b border-line font-display text-[10.5px] font-bold uppercase tracking-[0.22em] text-ash">
             <span className="flex items-center gap-2">
@@ -451,8 +422,8 @@ export default function App() {
       <TerminalOverlay
         open={terminalOpen}
         onClose={() => setTerminalOpen(false)}
-        // The interactive shell (8.5) is its own switch, so the overlay is
-        // available if EITHER the scanner runner or the shell is on.
+        
+        
         available={cliAvailable || (Boolean(auth.session) && Boolean(config.operatorShell))}
         passphrase={config.terminalPassphrase}
         operatorShell={Boolean(config.operatorShell)}
@@ -470,13 +441,7 @@ export default function App() {
         }}
       />
 
-      {/*
-        The challenge needs somewhere to draw, even though it usually draws
-        nothing: configured interaction-only, a visitor Cloudflare already
-        trusts is never shown a puzzle. It sits at the end of the document so
-        that when a puzzle IS shown it appears over the work rather than
-        pushing the layout around mid-audit.
-      */}
+      {}
       {captcha.required && (
         <div ref={captcha.containerRef} className="fixed bottom-4 right-4 z-50" />
       )}

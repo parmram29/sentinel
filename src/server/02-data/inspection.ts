@@ -1,36 +1,4 @@
-/**
- * ===========================================================================
- *  2.5  INSPECTIONS AND WEAKNESSES - the audit trail, as rows
- * ===========================================================================
- *
- *  WHAT CHANGES HERE
- *    An audit stops being a JSON blob returned once and forgotten, and
- *    becomes a row in `inspection` with its findings as rows in `weakness`.
- *
- *    That is the difference between a shoebox of receipts and a spreadsheet.
- *    Both hold the same information; only one can answer a question.
- *
- *  WHAT IT MAKES POSSIBLE, IMMEDIATELY
- *    - history that follows the analyst instead of living in one browser
- *    - "every critical weakness ever found", as one query
- *    - the content-addressed cache: same code, same model, already answered
- *    - severity-first triage, because gravity_order is sortable
- *
- *  WHAT IS DELIBERATELY NOT STORED
- *    The submitted source. Only its SHA-256 digest.
- *
- *    People send their private code to a security tool. Every byte kept is a
- *    byte that can leak, and a digest answers the only question the system
- *    needs to ask of it: have I seen this exact content before?
- *
- *    The one exception is `weakness.offending_code`, a fragment the model
- *    quoted back. That is why the weakness_digest view (migration 120.1)
- *    exists and why most screens read it rather than the table.
- *
- *  EDIT THIS FILE WHEN
- *    - the report shape changes (src/constants.ts is the schema)
- *    - history needs different fields
- */
+
 import { createHash } from "node:crypto";
 import type { AuditResult, Finding } from "../../types.js";
 import { hasDatabase, query as query_, transaction } from "./pool.js";
@@ -38,7 +6,7 @@ import { fingerprintOf } from "./fingerprint.js";
 import type { PoolClient } from "pg";
 import type { Ledger, LedgerStep } from "../06-ai/ledger.js";
 
-/** Severity word to sort order. The reason weakness stores both. */
+
 const GRAVITY_ORDER: Record<string, number> = {
   CRITICAL: 0,
   HIGH: 1,
@@ -47,45 +15,18 @@ const GRAVITY_ORDER: Record<string, number> = {
   INFO: 4,
 };
 
-/**
- * Sorting by the severity WORD gives CRITICAL, HIGH, INFO, LOW, MEDIUM -
- * alphabetical order, with INFO above MEDIUM. In a security tool that buries
- * the dangerous findings under the harmless ones, silently, because the sort
- * did exactly what it was asked.
- *
- * An unknown severity maps to INFO rather than to 0. Guessing high would let
- * a malformed model response push itself to the top of every report.
- */
+
 function gravityOrder(severity: string): number {
   return GRAVITY_ORDER[severity?.toUpperCase()] ?? 4;
 }
 
-/** Normalise to one of the five the CHECK constraint permits. */
+
 function gravity(severity: string): string {
   const upper = severity?.toUpperCase();
   return upper in GRAVITY_ORDER ? upper : "INFO";
 }
 
-/**
- * Coerce whatever the model said into the one form ck_weakness_cwe permits,
- * or into NULL.
- *
- * WHY THIS FUNCTION EXISTS RATHER THAN TRUSTING THE INSTRUCTION
- *   The prompt asks for "CWE-89". Models comply approximately: "cwe-89",
- *   "CWE 89", "89", "CWE-89: SQL Injection". Every one of those means the
- *   same thing and none of them equals another, so a column holding them raw
- *   could not be grouped, counted, or joined against a labelled corpus - the
- *   exact things the column was added for.
- *
- *   The alternative is a CHECK constraint that rejects them, which would
- *   throw inside recordInspection's transaction and lose the ENTIRE audit
- *   because one finding had a stray colon. Cleaning at the boundary keeps
- *   the guarantee without making a formatting slip destroy real findings.
- *
- *   Anything unrecognisable becomes NULL. Not 'CWE-0' - that means "the
- *   model considered the catalogue and none applied", which is a claim. NULL
- *   means "no usable identifier was given", which is the truth here.
- */
+
 export function normaliseCwe(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const match = /(?:cwe[\s_-]*)?(\d{1,5})/i.exec(raw.trim());
@@ -108,11 +49,7 @@ export interface RecordInspection {
   tokensSent: number;
   tokensReturned: number;
   costUsd: number;
-  /**
-   * What the pipeline did (6.10). Optional: callers without a ledger store
-   * an inspection exactly as before, and the absence of steps is then
-   * honest - it means nobody recorded any, not that nothing ran.
-   */
+  
   ledger?: Ledger;
 }
 
@@ -121,19 +58,7 @@ export interface StoredInspection {
   publicRef: string;
 }
 
-/**
- * Write the pipeline ledger for one inspection (migration 200).
- *
- * WHY step_no IS THE ARRAY INDEX AND NOT A TIMESTAMP
- *   Steps finish in order and some take under a millisecond, so ordering by
- *   time would put two detectors in an arbitrary order and occasionally a
- *   misleading one. The array is the sequence; it is recorded as such.
- *
- * WHY THE DETAIL IS STRINGIFIED HERE
- *   node-postgres sends a JS object to a jsonb column as a string already,
- *   but doing it explicitly means the shape stored is the shape written,
- *   rather than depending on a driver behaviour that could change.
- */
+
 async function recordSteps(
   client: PoolClient,
   inspectionId: number,
@@ -160,18 +85,7 @@ async function recordSteps(
   }
 }
 
-/**
- * Store one completed inspection and its weaknesses.
- *
- * WHY THIS IS ONE TRANSACTION
- *   An inspection with no weaknesses is indistinguishable from a clean
- *   result. If the inspection row committed and the weakness rows failed,
- *   the system would report "no problems found" for an audit that found
- *   several - the worst possible failure for a security tool, because it is
- *   silent and it is reassuring.
- *
- *   Either the whole report is recorded or none of it is.
- */
+
 export async function recordInspection(
   input: RecordInspection,
 ): Promise<StoredInspection | null> {
@@ -208,8 +122,8 @@ export async function recordInspection(
         input.tokensSent,
         input.tokensReturned,
         input.costUsd,
-        // Stored so the cache can reproduce the report EXACTLY. Anything the
-        // cache cannot reproduce should not be cached.
+        
+        
         input.report.seniorDeveloperTips ?? null,
         input.report.managementSummary?.legalJurisdiction ?? null,
         input.report.managementSummary?.executiveActionRequired ?? null,
@@ -223,7 +137,7 @@ export async function recordInspection(
       const f = findings[i];
       const category = f.domain || "uncategorised";
 
-      // Identity BEFORE the sighting, so the sighting can point at it.
+      
       const identityId = await upsertIdentity(client, {
         fingerprint: fingerprintOf({
           category,
@@ -247,9 +161,9 @@ export async function recordInspection(
                  $15)`,
         [
           inspectionId,
-          // 1-based, and it is the MODEL's order, not a re-sort. Rows in a
-          // table have no inherent order, so the sequence the model chose is
-          // information that would otherwise be lost.
+          
+          
+          
           i + 1,
           gravity(f.severity),
           gravityOrder(f.severity),
@@ -261,9 +175,9 @@ export async function recordInspection(
           identityId,
           f.lineStart ?? null,
           f.lineEnd ?? null,
-          // Everything the model produces is 'probable', however sure it
-          // sounded. Its confidence in itself is not evidence. Only the
-          // mechanical detectors in 03-detect earn 'certain'.
+          
+          
+          
           f.detector ?? "model",
           f.confidence ?? "probable",
           normaliseCwe(f.cwe),
@@ -271,9 +185,9 @@ export async function recordInspection(
       );
     }
 
-    // THE LEDGER GOES IN THE SAME TRANSACTION, for the reason in this
-    // function's header: a report that records findings but not what looked
-    // for them is the reassuring half of the truth.
+    
+    
+    
     await recordSteps(client, inspectionId, input.ledger ?? []);
 
     return {
@@ -283,38 +197,8 @@ export async function recordInspection(
   });
 }
 
-/** Find or open an engagement by its public reference. */
-/**
- * Find or create the identity for a finding, and record that it was seen.
- *
- * WHY THIS IS ONE STATEMENT AND NOT AN IF
- *   The obvious version reads, decides, then writes:
- *
- *       SELECT ... WHERE fingerprint = $1     -- is it known?
- *       if (found) UPDATE ... else INSERT
- *
- *   That is the budget race from migration 110, wearing different clothes.
- *   Two audits of the same file running a millisecond apart both SELECT, both
- *   find nothing, and both INSERT. One of them violates
- *   uq_weakness_identity_fp and the whole transaction dies - so an audit
- *   fails for no reason the user did anything to cause, and it only happens
- *   under concurrency, which is exactly when it is hardest to reproduce.
- *
- *   ON CONFLICT makes the check and the write the same statement. PostgreSQL
- *   resolves the collision internally: the loser of the race does not fail,
- *   it takes the DO UPDATE branch. There is no window between deciding and
- *   acting because there is no separate decision.
- *
- * WHAT THE UPDATE BRANCH DELIBERATELY DOES NOT TOUCH
- *   `triage`. If a person marked this finding as a false positive, seeing it
- *   again does not overrule them - it is still a false positive, and their
- *   decision survives every subsequent audit. Resetting it to 'open' here
- *   would mean the dismiss button silently stops working after the next run,
- *   which is the kind of bug that destroys trust in a tool.
- *
- *   Gravity IS updated: if the model now considers it CRITICAL rather than
- *   HIGH, that is new information about the same problem, not a new problem.
- */
+
+
 async function upsertIdentity(
   client: PoolClient,
   input: {
@@ -352,8 +236,8 @@ async function resolveEngagement(
   ref: string,
   analystId: number | null,
 ): Promise<number | null> {
-  // A reference that looks nothing like a uuid is not worth a round trip, and
-  // passing it to a uuid column would throw rather than return no rows.
+  
+  
   if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
 
   const found = await client.query(
@@ -371,17 +255,7 @@ async function resolveEngagement(
   return Number(created.rows[0].engagement_id);
 }
 
-/**
- * Has this exact content already been audited by this exact model?
- *
- * WHY THE MODEL IS PART OF THE KEY
- *   The same code analysed by a small fast model and a large careful one
- *   gives different answers. Serving the cheap one to somebody who asked for
- *   the good one would be quietly wrong.
- *
- * The partial unique index (migration 090) only covers succeeded rows, so a
- * failure can never be served as a cached answer.
- */
+
 export async function cachedInspection(
   payload: string,
   model: string,
@@ -426,7 +300,7 @@ export async function cachedInspection(
   };
 }
 
-/** Findings for one inspection, worst first. */
+
 export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
   const rows = await query_<{
     gravity: string;
@@ -453,13 +327,7 @@ export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
   }));
 }
 
-/**
- * History, newest first, WITHOUT the submitted code fragments.
- *
- * Reads weakness_digest (migration 120.1) rather than the table, so the most
- * sensitive column cannot reach a history screen even by accident. A leak
- * would take deliberately changing this query, not forgetting a column.
- */
+
 export async function inspectionHistory(
   analystId: number | null,
   limit: number,
@@ -528,7 +396,7 @@ export async function inspectionHistory(
   };
 }
 
-/** One full report by its public reference. */
+
 export async function inspectionByRef(
   ref: string,
 ): Promise<{ ref: string; report: AuditResult } | null> {
@@ -569,29 +437,7 @@ export async function inspectionByRef(
   };
 }
 
-/**
- * Search past findings.
- *
- * WHY websearch_to_tsquery AND NOT plainto_tsquery
- *   plainto_tsquery ANDs every word, so a two-word query silently becomes a
- *   demand that both appear - and a user typing a phrase gets nothing back
- *   with no clue why.
- *
- *   websearch_to_tsquery understands what people actually type into a search
- *   box: quoted phrases, OR, and a leading minus to exclude. It also never
- *   throws on malformed input, which matters because this string comes
- *   straight from a query parameter. to_tsquery WOULD throw on a stray
- *   parenthesis, turning a typo into a 500.
- *
- * WHY ts_rank READS THE WEIGHTS
- *   Migration 160 weights the summary above the category above the remedy, so
- *   a finding whose REMEDY mentions "injection" in passing cannot outrank one
- *   that actually is an injection.
- *
- * WHY ts_headline
- *   It returns the matching fragment with the hit marked, so a result list
- *   shows WHY each row matched rather than making the reader guess.
- */
+
 export interface WeaknessHit {
   inspectionRef: string;
   sourceLabel: string | null;
@@ -660,12 +506,7 @@ export async function searchWeaknesses(
   };
 }
 
-/**
- * The categories seen so far, most common first.
- *
- * A search box with no idea what is in the corpus is a guessing game. This is
- * what lets the interface offer real starting points instead.
- */
+
 export async function weaknessCategories(): Promise<
   Array<{ category: string; count: number; criticalCount: number }>
 > {

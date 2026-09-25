@@ -1,32 +1,4 @@
-/**
- * ===========================================================================
- *  npm run analyst - create and manage accounts
- * ===========================================================================
- *
- *  USAGE
- *    npm run analyst -- --list
- *    npm run analyst -- --create you@example.com --duty operator
- *    npm run analyst -- --password you@example.com
- *    npm run analyst -- --revoke-sessions you@example.com
- *
- *  WHY ACCOUNT CREATION IS A SHELL COMMAND AND NOT AN ENDPOINT
- *    An endpoint that creates accounts has to be protected by something, and
- *    whatever that something is becomes the real key to the system - so the
- *    endpoint has not removed the problem, only moved it somewhere less
- *    visible.
- *
- *    Requiring shell access means whoever creates an account already has the
- *    machine. There is nothing left to escalate to.
- *
- *    This is also the direct answer to the flaw that started this project:
- *    open signup plus "any valid session is an operator" was a remote code
- *    execution path reachable by clicking "sign up". No signup, no path.
- *
- *  THE PASSWORD IS TYPED, NEVER PASSED AS AN ARGUMENT
- *    Command-line arguments appear in `ps` output and in shell history. A
- *    password given as a flag is a password written to a file on disk that
- *    nobody remembers to clear.
- */
+
 import "dotenv/config";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
@@ -48,24 +20,8 @@ const USAGE = `
   npm run analyst -- --revoke-sessions you@example.com
 `;
 
-/**
- * Read a password without echoing it.
- *
- * The muted stream is why: a password typed into a terminal that echoes is a
- * password visible to anyone behind you, and left in the scrollback.
- */
-/**
- * Lines already read from a non-terminal stdin.
- *
- * WHY THEY ARE BUFFERED ONCE RATHER THAN READ TWICE
- *   The first version opened a fresh readline for each prompt. The first one
- *   consumed the WHOLE piped buffer - both lines - so the second never fired
- *   its "line" event, its promise never resolved, and the process exited
- *   silently with status 0. No account, no error, nothing on screen.
- *
- *   A hang that exits cleanly is worse than a crash, because there is nothing
- *   to search for.
- */
+
+
 let pipedLines: string[] | null = null;
 
 async function readPipedLines(): Promise<string[]> {
@@ -79,12 +35,12 @@ async function readPipedLines(): Promise<string[]> {
 let pipeCursor = 0;
 
 function askSecret(prompt: string): Promise<string> {
-  // WHEN STDIN IS NOT A TERMINAL, DO NOT PRETEND IT IS.
-  //
-  // readline with terminal: true waits for control sequences a pipe never
-  // sends. A pipe is a legitimate way to run this - setup scripts, a fresh
-  // VPS, a test - and it simply cannot hide what it echoes, which does not
-  // matter when the input was never a keyboard.
+  
+  
+  
+  
+  
+  
   if (!process.stdin.isTTY) {
     return readPipedLines().then((lines) => lines[pipeCursor++] ?? "");
   }
@@ -158,8 +114,8 @@ async function main() {
     );
 
     if (rows.length === 0) {
-      // Deliberately not an update. Silently resetting an existing account's
-      // password because a command was re-run would be a bad surprise.
+      
+      
       console.error(
         `\n  ${email} already exists. Use --password to change its password.\n`,
       );
@@ -191,9 +147,9 @@ async function main() {
       process.exit(1);
     }
 
-    // Every existing session dies. A password change usually means "I think
-    // someone else has my old one", and leaving their sessions alive would
-    // make the change pointless.
+    
+    
+    
     const killed = await revokeAllSessions(Number(rows[0].analyst_id));
     console.log(
       `\n  Password changed for ${email}. ${killed} session${killed === 1 ? "" : "s"} revoked.\n`,
