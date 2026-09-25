@@ -250,10 +250,29 @@ export class RpcSession {
     await this.sendCommand({ gui_start_screen_stream_request: {} });
   }
 
-  
+
   async stopScreenStream(): Promise<void> {
     this.handlers.delete("gui_screen_frame");
     await this.sendCommand({ gui_stop_screen_stream_request: {} });
+  }
+
+  // Real-hardware testing found gui_send_input_event_request is accepted
+  // (no error, no timeout) but has no effect on the physical device: the
+  // hardware D-pad still owns input by default. StartVirtualDisplayRequest's
+  // send_input field is the only lever in the schema for handing input to
+  // the RPC session - sent with no first_frame, so the real on-device screen
+  // keeps rendering rather than being replaced by an RPC-pushed buffer. This
+  // is unverified against real firmware: it may also require a first_frame,
+  // in which case the physical screen could blank instead. Call it only
+  // through an explicit, separate opt-in, never automatically.
+  async takeInputOwnership(): Promise<void> {
+    await this.sendCommand({
+      gui_start_virtual_display_request: { send_input: true },
+    });
+  }
+
+  async releaseInputOwnership(): Promise<void> {
+    await this.sendCommand({ gui_stop_virtual_display_request: {} });
   }
 
   
