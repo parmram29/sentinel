@@ -5,10 +5,57 @@ This documents the next layer proposed on top of the V0.5 spike
 fingerprinting (SEI), relay-attack detection via NFC round-trip timing, and a
 passive protocol-surface mapper for RFID/NFC readers.
 
-**Status: the software layer is built and tested. The firmware layer is a
-proposal only - it has not been compiled, flashed, or run against a real
-device from this environment, and must not be treated as working until it
-has.** That split, and why it exists, is the point of this document.
+**Status: the software layer is built and tested. Remote D-pad control is
+now CONFIRMED on real hardware (2026-09-25) - see "Confirmed on real
+hardware" below. The firmware layer is still a proposal only - it has not
+been compiled, flashed, or run against a real device, and must not be
+treated as working until it has.** That split, and why it exists, is the
+point of this document.
+
+---
+
+## Confirmed on real hardware: remote D-pad control (2026-09-25)
+
+`RpcSession.tap()` (PR #52) was tested against a real Flipper Zero over USB,
+tunneled through Kali (`docs/TWO-MACHINES.md`). The operator connected,
+opened an on-device app, and drove it entirely from the browser's D-pad
+buttons while watching the live screen mirror - responsive, playable, no
+perceptible desync between a button press and the on-device reaction.
+
+This confirms `gui_send_input_event_request` with the `PB_Gui.InputKey`/
+`InputType` values pulled from the compiled schema is correct and the
+transport (USB -> RPC -> real firmware) round-trips cleanly for input, not
+just for reads (`system.info`, `storage.*`) as the V0.5 spike proved.
+
+**Caveat observed in the same session, and a real bug found because of it:**
+the USB connection dropped once ("port closed"), and reconnecting then
+failed with "port is already open". Root cause, found in `webserial.ts`:
+`FlipperUsb`'s read loop only released the browser's `SerialPort` handle
+(`port.close()`) on an explicit `disconnect()` call - an unexpected drop
+(device unplugged, OS dropped the port) ended the same loop without ever
+calling teardown, so the OS-level handle stayed open and the next connect
+attempt, picking the same device, failed. Fixed by moving teardown into the
+loop's `finally` block so it runs on every path that ends it, not only the
+explicit one. Covered by `src/flipper/__tests__/webserial.test.ts`, which
+simulates an unexpected drop and asserts `port.close()` is called.
+
+Separately, responsiveness after reconnecting was noticeably slower than the
+first test. The most likely cause is the Flipper's own battery level (it was
+plugged into USB at the time, which should charge it, but this was not
+independently confirmed against the device's own battery percentage) rather
+than anything in the RPC/transport code, which was unchanged between the
+fast and slow observations. Treat "D-pad control works" and "an unexpected
+USB drop no longer strands the port" as confirmed; treat "it is always this
+fast" as not yet confirmed.
+
+**What this unblocks:** the live-capture flow proposed in Gap 2 below no
+longer depends on discovering the exact button sequence blind - the
+control path itself is proven. What's left is empirical, not
+architectural: with the device in hand, navigate NFC -> Read using the
+D-pad panel while watching the mirror, note the exact key sequence, and it
+can be saved as a one-click "manifest profile" (named sequence, not a raw
+string - matching the guard-rail rule Task 5 of the V0.5 spike already
+established).
 
 ---
 

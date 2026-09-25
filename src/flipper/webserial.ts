@@ -143,9 +143,9 @@ export class FlipperUsb {
         const { value, done } = await reader.read();
         if (done) break;
         if (value && value.length) {
-          
-          
-          
+
+
+
           try {
             this.handlers.onChunk?.(value);
           } catch (e) {
@@ -156,6 +156,13 @@ export class FlipperUsb {
     } catch (e) {
       this.log(`read loop ended: ${errText(e)}`);
     } finally {
+      // Whatever ended this loop - the device unplugged, the OS dropped the
+      // port, or an explicit disconnect() - the browser's SerialPort handle
+      // must be released here, not only on the disconnect() path. Skipping
+      // this on an unexpected drop leaves the OS-level port open, so the
+      // next connect() picks the same device in the chooser and fails with
+      // "port is already open" - the port was never actually closed.
+      await this.teardown();
       this.handlers.onClosed?.();
     }
   }
