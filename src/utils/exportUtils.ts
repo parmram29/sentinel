@@ -1,26 +1,4 @@
-/**
- * ===========================================================================
- *  REPORT EXPORT - turn a finished audit into a downloadable Markdown file
- * ===========================================================================
- *
- *  A NOTE ON NAMING, BECAUSE IT WAS WRONG HERE
- *    This file used to write "CompTIA Sentinel" and "No violations of
- *    Security+ or Cloud+ standards detected" into every exported report -
- *    while src/constants.ts explicitly instructs the model to NEVER name
- *    CompTIA, OWASP, Security+, Cloud+, CIS or NIST, and to keep category
- *    labels opaque.
- *
- *    So the product contradicted its own prompt in the one artefact a client
- *    actually keeps. Worth remembering: a rule enforced in one place and
- *    ignored in another is not a rule. If you add branding or framework names,
- *    check constants.ts first.
- *
- *  WHY THE DOWNLOAD WORKS THE WAY IT DOES
- *    A Blob is a file-shaped object in memory. Creating a temporary link,
- *    clicking it programmatically, then revoking the object URL is the
- *    standard way to trigger a download with no server involved - and
- *    revoking matters, or the blob is retained until the tab closes.
- */
+
 import { AuditResult } from "../types";
 
 export function exportReport(auditResult: AuditResult | null) {

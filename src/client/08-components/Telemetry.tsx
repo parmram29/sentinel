@@ -1,28 +1,8 @@
-/**
- * ===========================================================================
- *  C8.9  TELEMETRY STRIP - the cockpit's numbers, at a glance
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    The thin row under the command bar: FILES, AUDITED, SKIPPED, PENDING,
- *    TOKENS, EST COST, ENGINE. Label in small caps above, the value in tabular
- *    mono below so counts never jitter as they change. Anything "live" (the
- *    audited count while a run is going, the engine) reads phosphor green;
- *    everything else is bone.
- *
- *  WHY A STRIP AND NOT A CARD GRID
- *    A cockpit privileges density. Seven numbers in one 46px band tell an
- *    operator the state of the run without a scroll or a click, and the strip
- *    scrolls sideways on a phone rather than wrapping into a second row that
- *    would push the work down.
- *
- *  EDIT THIS FILE WHEN
- *    - a stat is added or the "live" rule for a stat changes.
- */
+
 interface Stat {
   label: string;
   value: string;
-  /** Phosphor green when true - reserved for genuinely live values. */
+  
   live?: boolean;
 }
 
@@ -31,9 +11,9 @@ interface Props {
   audited: number;
   skipped: number;
   pending: number;
-  /** Pending output tokens, already summed by the cost hook. */
+  
   tokens?: number;
-  /** Estimated or spent USD; hidden for non-operators (showCost=false). */
+  
   costUsd?: number | null;
   engine: string;
   isAuditing: boolean;

@@ -1,30 +1,10 @@
-/**
- * ===========================================================================
- *  C8.13  OPERATOR TERMINAL - xterm.js over the shell WebSocket
- * ===========================================================================
- *
- *  WHAT IT IS
- *    A real terminal in the browser, wired to the PTY the server opens (8.5).
- *    Keystrokes go up the socket, output comes back, and a resize control keeps
- *    the remote tty the same size as the on-screen one - so vim, htop, tmux and
- *    ssh behave. It renders inside the shield overlay (C8.11) only when the
- *    server reports the shell is enabled AND the caller is an operator.
- *
- *  WHY THE SOCKET CARRIES NO TOKEN IN ITS URL
- *    The session is an HttpOnly cookie the browser attaches to the WebSocket
- *    upgrade on its own, and the server authenticates the upgrade from it (8.5).
- *    Putting a token in the URL would write it into logs and history; the cookie
- *    is the same path every other request already uses.
- *
- *  EDIT THIS FILE WHEN
- *    - the control-frame shape changes, or a second addon (links, search) is added.
- */
+
 import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 
-/** Build the ws:// or wss:// URL for the shell, same origin as the page. */
+
 function shellUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/api/shell`;
@@ -37,7 +17,7 @@ export default function OperatorTerminal() {
     const host = hostRef.current;
     if (!host) return;
 
-    // Palette tuned to the app: near-black ground, bone text, jaguar-gold cursor.
+    
     const term = new Terminal({
       cursorBlink: true,
       fontFamily: '"Geist Mono", ui-monospace, monospace',
@@ -59,7 +39,7 @@ export default function OperatorTerminal() {
 
     const sendResize = () => {
       if (ws.readyState !== WebSocket.OPEN) return;
-      // A NUL-prefixed JSON control frame, so it never collides with keystrokes.
+      
       ws.send("\x00" + JSON.stringify({ resize: [term.cols, term.rows] }));
     };
 
@@ -92,7 +72,7 @@ export default function OperatorTerminal() {
       try {
         ws.close();
       } catch {
-        /* already closing */
+        
       }
       term.dispose();
     };

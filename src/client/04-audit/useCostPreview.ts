@@ -1,29 +1,4 @@
-/**
- * ===========================================================================
- *  C4.3  COST PREVIEW - what a batch would cost, before spending anything
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    Derives every number the estimator strip shows: how many files are
- *    pending, how many tokens that is, what it would cost, and how many of
- *    them the remaining run budget actually covers.
- *
- *  WHY THIS IS DERIVED, NOT STORED
- *    Every value here is a pure function of files + spend + pricing. Storing
- *    them in state would mean keeping them in sync on every change, which is
- *    exactly the class of bug that produces a UI showing a stale total.
- *    Recomputing on render is cheap and cannot drift.
- *
- *  WHY IT IMPORTS FROM src/lib/estimate
- *    That module is shared with the SERVER. An estimate the user acts on and a
- *    limit the server enforces must not disagree - if the UI said "$0.80" and
- *    the server refused at a $1.00 cap, the user would be right to be
- *    confused. Sharing the module makes that class of bug impossible.
- *
- *  NON-OPERATORS
- *    Have no pricing at all, so `showCost` is false and the UI falls back to a
- *    plain file count. The batch still runs; the server's own budget stops it.
- */
+
 import type { LoadedFile } from "../../types";
 import {
   estimateCost,
@@ -61,13 +36,7 @@ export function useCostPreview(
   );
   const budgetLeft = Math.max(0, runBudget - spentUsd);
 
-  /**
-   * How many pending files the budget actually covers.
-   *
-   * Walks the queue accumulating worst-case cost and stops at the first file
-   * that would cross the budget - the same order and the same arithmetic the
-   * batch runner uses, so the number on the button matches what happens.
-   */
+  
   const affordable = !showCost
     ? pending.length
     : (() => {

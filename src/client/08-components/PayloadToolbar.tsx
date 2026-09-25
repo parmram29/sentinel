@@ -1,28 +1,4 @@
-/**
- * ===========================================================================
- *  C8.3  PAYLOAD TOOLBAR - the tab bar, and the buttons that spend money
- * ===========================================================================
- *
- *  WHAT IT DOES
- *    The three input tabs, and - on the payload tab - Files, Folder, Clear,
- *    Audit all, and Run Audit.
- *
- *  WHY "Audit all (N)" SHOWS A NUMBER
- *    N is how many files the remaining run budget actually covers, not how
- *    many are pending. A button that says "Audit all (40)" and then stops at
- *    12 has lied to the user. The count comes from the same arithmetic the
- *    batch runner uses (C4.3), so the two cannot disagree.
- *
- *  WHY THE TOOLTIP CHANGES BY ROLE
- *    Operators get the projected dollar cost. Everyone else gets a file count,
- *    because cost is operating detail a public demo should not publish.
- *
- *  THE HIDDEN FILE INPUTS
- *    <input type="file"> cannot be styled, so the real inputs are hidden and
- *    the visible buttons click them. `webkitdirectory` is what turns the
- *    second one into a folder picker - non-standard, but supported everywhere
- *    that matters.
- */
+
 import { Code, Cpu, Files, Globe, Loader2, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { formatUsd } from "../../lib/estimate";
 
@@ -31,7 +7,7 @@ type Tab = "payload" | "url" | "device";
 interface Props {
   tab: Tab;
   setActiveTab: (t: Tab) => void;
-  /** Kept for the tab set's shape; the terminal now lives behind the shield. */
+  
   cliAvailable: boolean;
 
   fileInputRef: React.RefObject<HTMLInputElement>;

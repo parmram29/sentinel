@@ -1,44 +1,5 @@
 #!/usr/bin/env node
-/**
- * ===========================================================================
- *  M.0  sentinel-mcp-server - Sentinel as tools any agent can call
- * ===========================================================================
- *
- *  WHAT THIS IS
- *    A Model Context Protocol server. It exposes the audit engine as tools,
- *    so an assistant can audit code, scan a URL and read past findings
- *    without a browser and without anyone pasting output around.
- *
- *  WHY stdio AND NOT HTTP, FOR NOW
- *    stdio runs this as a subprocess of the client on the operator's own
- *    machine. Nothing listens on a port, so there is no new attack surface
- *    and no TLS to get wrong.
- *
- *    That does NOT skip the authentication story: this process still calls
- *    the Sentinel HTTP API with a scoped bearer token, so every request is
- *    authenticated, scoped, rate limited and budgeted exactly as any other
- *    client's would be. Phase 4 adds a streamable HTTP transport for remote
- *    use; the tools below do not change when it does.
- *
- *  THE RULE THAT SHAPES EVERY TOOL HERE
- *    NOTHING IN THIS FILE CAN REACH /api/execute.
- *
- *    Command execution has been operator-only, behind a real human login, for
- *    the life of this project. An agent holding a long-lived credential and
- *    deciding on its own to run a shell command is precisely the failure this
- *    boundary exists to prevent. No tool is offered, no scope permits it, and
- *    a CHECK constraint in db/migrations/140 refuses to mint a token that
- *    could. Three locks, because this is the one that must not fail.
- *
- *  LOGGING
- *    stderr only, never stdout. On stdio, stdout IS the protocol channel - a
- *    stray console.log corrupts the JSON-RPC stream and the client sees a
- *    parse error rather than anything that hints at the cause.
- *
- *  EDIT THIS FILE WHEN
- *    - a tool is added, removed, or its description needs sharpening
- *    - the transport changes
- */
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -49,14 +10,7 @@ const server = new McpServer({
   version: "1.0.0",
 });
 
-/**
- * Turn any failure into something the model can act on.
- *
- * Errors are reported INSIDE the result with isError, not thrown as protocol
- * errors. A protocol error aborts the exchange; a tool error is a message the
- * model reads and can respond to - which is what "the token expired" should
- * be, since the model can tell the human exactly that.
- */
+
 function toolError(err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
   const hint = err instanceof SentinelError && err.hint ? `\n\n${err.hint}` : "";
@@ -66,9 +20,9 @@ function toolError(err: unknown) {
   };
 }
 
-// ---------------------------------------------------------------------------
-//  M.2  sentinel_audit_code
-// ---------------------------------------------------------------------------
+
+
+
 server.registerTool(
   "sentinel_audit_code",
   {
@@ -121,10 +75,10 @@ server.registerTool(
       ),
     },
     annotations: {
-      readOnlyHint: false, // it records an inspection and spends budget
+      readOnlyHint: false, 
       destructiveHint: false,
       idempotentHint: false,
-      openWorldHint: true, // it calls a model provider
+      openWorldHint: true, 
     },
   },
   async ({ code, path, engagement }) => {
@@ -173,9 +127,9 @@ server.registerTool(
   },
 );
 
-// ---------------------------------------------------------------------------
-//  M.3  sentinel_scan_url
-// ---------------------------------------------------------------------------
+
+
+
 server.registerTool(
   "sentinel_scan_url",
   {
@@ -242,9 +196,9 @@ server.registerTool(
   },
 );
 
-// ---------------------------------------------------------------------------
-//  M.4  sentinel_budget_status
-// ---------------------------------------------------------------------------
+
+
+
 server.registerTool(
   "sentinel_budget_status",
   {
@@ -302,21 +256,21 @@ server.registerTool(
   },
 );
 
-// ---------------------------------------------------------------------------
-//  M.5  sentinel_list_inspections
-// ---------------------------------------------------------------------------
-//
-//  WHY THESE THREE TOOLS EXIST NOW AND NOT BEFORE
-//    Until Phase 1 an audit was a JSON document returned once and forgotten,
-//    so there was nothing to list, fetch or search. These are the reading
-//    half of the tool surface, and they only became possible when findings
-//    became rows.
-//
-//  WHY READ TOOLS MATTER MORE THAN THEY LOOK
-//    Without them an assistant can only audit, which means it re-audits.
-//    Asked "is the login code still vulnerable" it would spend money and
-//    tokens re-analysing a file that was audited an hour ago, instead of
-//    looking up what was already found. Reading is free; auditing is not.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 server.registerTool(
   "sentinel_list_inspections",
   {
@@ -384,9 +338,9 @@ server.registerTool(
         }>;
       }>(`/api/history${qs ? `?${qs}` : ""}`);
 
-      // The route answers `available: false` rather than erroring when no
-      // database is configured, so that a caller can tell "nothing stored
-      // yet" apart from "this feature is off". Passing that distinction on.
+      
+      
+      
       if (output.available === false) {
         return {
           content: [
@@ -424,9 +378,9 @@ server.registerTool(
   },
 );
 
-// ---------------------------------------------------------------------------
-//  M.6  sentinel_get_inspection
-// ---------------------------------------------------------------------------
+
+
+
 server.registerTool(
   "sentinel_get_inspection",
   {
@@ -463,19 +417,19 @@ server.registerTool(
   },
   async ({ ref }) => {
     try {
-      // THE STORED REPORT USES THE MODEL'S OWN FIELD NAMES.
-      //   `domain` and `finding`, because that is what the audit schema in
-      //   src/constants.ts asks the model for. Every other tool here speaks
-      //   `category` and `summary`.
-      //
-      //   Passing the raw shape through would mean an assistant that calls
-      //   sentinel_audit_code and sentinel_get_inspection sees two different
-      //   vocabularies for the same thing, and has to know which tool it
-      //   asked. Normalising here keeps one shape across the whole surface.
-      //
-      //   Caught by calling the tool rather than by reading it: the output
-      //   schema rejected the response with "expected string, received
-      //   undefined at findings[0].category".
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
+      
       const raw = await apiCall<{
         ref: string;
         isSecure?: boolean;
@@ -508,9 +462,9 @@ server.registerTool(
   },
 );
 
-// ---------------------------------------------------------------------------
-//  M.7  sentinel_search_weaknesses
-// ---------------------------------------------------------------------------
+
+
+
 server.registerTool(
   "sentinel_search_weaknesses",
   {
@@ -599,15 +553,7 @@ server.registerTool(
   },
 );
 
-/**
- * Markdown for the human reading the transcript.
- *
- * Both formats go out on every call: `content` is prose a person can read,
- * `structuredContent` is the same data typed, for a client that wants to
- * process it. Findings are ordered worst first, because that is the only
- * order that matters in a security report - the same reason `weakness` stores
- * gravity_order alongside the severity word.
- */
+
 function renderReport(
   output: { findings: Array<{ severity: string; category: string; summary: string; remediation: string }> },
   subject?: string,
@@ -643,7 +589,7 @@ function renderReport(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  // stderr, never stdout - stdout carries the protocol.
+  
   console.error("[sentinel-mcp] ready on stdio");
 }
 

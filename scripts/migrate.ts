@@ -1,16 +1,4 @@
-/**
- * ===========================================================================
- *  npm run migrate - apply pending database migrations
- * ===========================================================================
- *
- *  USAGE
- *    npm run migrate          apply everything not yet applied
- *    npm run migrate -- --dry show what would run, change nothing
- *
- *  WHY A --dry FLAG EXISTS
- *    Because the answer to "what is about to happen to production" should be
- *    obtainable without finding out.
- */
+
 import "dotenv/config";
 import { readdir } from "node:fs/promises";
 import { appliedRevisions, migrate } from "../src/server/02-data/migrate.js";

@@ -1,19 +1,4 @@
-/**
- * ===========================================================================
- *  8.3  LISTEN - start the server, and explain the one error everyone hits
- * ===========================================================================
- *
- *  THE EADDRINUSE MESSAGE IS THE POINT OF THIS FILE
- *    A Sentinel left running from an earlier session keeps the port AND keeps
- *    serving the code and the environment it read at ITS boot. Editing .env
- *    and restarting then changes nothing you can see: the new process dies on
- *    this error, the browser still talks to the old one, and every request
- *    fails for a reason that was fixed hours ago.
- *
- *    Node's default output for this is an unhandled 'error' event and a stack
- *    trace, which says none of that. This cost more debugging time than any
- *    other single problem in the project, so the fix is printed instead.
- */
+
 import type { Express } from "express";
 import { HOST } from "../01-config/env.js";
 import { printBanner } from "./banner.js";

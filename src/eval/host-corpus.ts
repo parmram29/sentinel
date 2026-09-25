@@ -54,23 +54,23 @@ import type { Finding } from "../types.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const HOST_CORPUS_PATH = path.resolve(HERE, "../../eval/host-corpus.json");
 
-/** One expected finding, anchored to a published benchmark rule. */
+
 export interface HostLabel {
   cwe: string;
-  /** A substring that must appear in the finding's affectedCode to match it. */
+  
   match: string;
-  /** The external rule this answer is grounded in, e.g. "CIS 5.2.7". */
+  
   cis?: string;
   note: string;
 }
 
-/** A case as written in eval/host-corpus.json - raw material, not a HostFacts. */
+
 export interface HostCaseSpec {
   name: string;
   title: string;
   sshdConfig?: string | null;
   passwd?: string | null;
-  /** Raw `ss -tulpn` output; parsed by the real parseSockets. */
+  
   sockets?: string | null;
   firewall?: string | null;
   fileModes?: Array<{ path: string; mode: string }>;
@@ -83,7 +83,7 @@ export interface HostCase {
   title: string;
   facts: HostFacts;
   expected: HostLabel[];
-  /** True when the case must produce nothing: any finding is a false positive. */
+  
   clean: boolean;
 }
 
@@ -92,18 +92,18 @@ function ok<T>(value: T): ProbeResult<T> {
 }
 const ABSENT: ProbeResult<never> = { status: "absent", note: "not part of this case" };
 
-/** The same rule facts.ts (statMode) uses: any group or other bit set. */
+
 function groupOrOtherReadable(octal: string): boolean {
   return (parseInt(octal, 8) & 0o077) !== 0;
 }
 
-/** Turn a written-down case into the HostFacts the detector consumes. */
+
 export function factsFromSpec(spec: HostCaseSpec): HostFacts {
   const fileModes: FileMode[] = (spec.fileModes ?? []).map((f) => ({
     path: f.path,
     mode: f.mode,
     groupOrOtherReadable: groupOrOtherReadable(f.mode),
-    // posture.ts does not read ownedByThisUser, so a fixed value is honest.
+    
     ownedByThisUser: true,
   }));
 
@@ -154,12 +154,7 @@ export interface HostJudgement {
   spurious: Finding[];
 }
 
-/**
- * Score one case. A label is matched by an unclaimed finding of the same CWE
- * whose affectedCode contains the label's `match` string. One label, one
- * match - reporting the same problem twice is one true positive and one false
- * positive, the same rule metrics.ts uses for the source corpus.
- */
+
 export function judgeHost(findings: Finding[], expected: HostLabel[]): HostJudgement & { name: string } {
   const claimed = new Set<number>();
   const missed: HostLabel[] = [];
@@ -193,14 +188,14 @@ export interface HostCorpusResult {
   falseNegatives: number;
   precision: number;
   recall: number;
-  /** Wilson lower bound of precision - the number DETECTOR_EVIDENCE.host holds. */
+  
   reliabilityLowerBound: number;
-  /** {correct, reported} to paste into DETECTOR_EVIDENCE.host. */
+  
   evidence: { correct: number; reported: number };
   judgements: Array<HostJudgement & { name: string }>;
 }
 
-/** Run the whole host corpus through the real detector and score it. */
+
 export async function runHostCorpus(): Promise<HostCorpusResult> {
   const corpus = await loadHostCorpus();
   const judgements = corpus.map((c) => {

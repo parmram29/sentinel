@@ -1,43 +1,15 @@
-/**
- * ===========================================================================
- *  C8.1  APP HEADER - identity, the shield, and everything else in a menu
- * ===========================================================================
- *
- *  WHAT WAS REMOVED, AND WHY
- *    The old header carried a dolphin emoji, "DSC-7", "BUILD-447" and
- *    "Anomaly Detection Active". None of them meant anything - they were
- *    decoration dressed as telemetry, which is worse than no telemetry
- *    because a reader has to work out that they are noise before ignoring
- *    them.
- *
- *  ONE PROMINENT CONTROL, THE REST IN A MENU
- *    The top bar used to be a row of five equal buttons (history, dev,
- *    privacy, sign-out...). Five equal controls means none of them reads as
- *    primary, and the row wraps on a phone. So the SHIELD - the operator
- *    terminal - is the one button that stays out front, because it is the
- *    thing an operator reaches for. History, Privacy and Sign-out fold into
- *    a single overflow menu; they are navigation, not the work.
- *
- *  THE SHIELD, NOT A "DEV MODE" TOGGLE
- *    The terminal sits behind a passphrase (C8.11). The header just opens the
- *    overlay; the lock lives there. A shoulder-surfer sees a shield, not a
- *    labelled "developer tools" hint at what is behind it.
- *
- *  EDIT THIS FILE WHEN
- *    - a control genuinely belongs at the top level of the app (in front of
- *      the menu), or the menu's contents change.
- */
+
 import { useEffect, useRef, useState } from "react";
 import { History, LogOut, Menu, ShieldHalf, UserRound } from "lucide-react";
 import { KanaimaLockup } from "../09-brand/KanaimaMark";
 
 interface Props {
-  /** True while the operator terminal overlay is open. */
+  
   terminalOpen: boolean;
   onToggleTerminal: () => void;
   isDemoVisitor: boolean;
   userEmail?: string;
-  /** Navigate to the privacy page without a full page load. */
+  
   onPrivacy: () => void;
   historyCount: number;
   rightView: "report" | "history";
@@ -46,16 +18,12 @@ interface Props {
   onLogout: () => void;
 }
 
-/**
- * 32px tall, which is the smallest a control should be on a pointer device -
- * and every one of these has a visible label or an aria-label, so a screen
- * reader is not left reading "button".
- */
+
 const CONTROL =
   "flex items-center gap-1.5 px-2.5 h-8 border font-mono text-[10.5px] " +
   "uppercase tracking-[0.12em] transition-colors";
 
-/** A row inside the overflow menu. Full width, left aligned, hover-lit. */
+
 const MENU_ITEM =
   "flex w-full items-center gap-2.5 px-3 h-9 font-mono text-[11px] " +
   "uppercase tracking-[0.1em] text-ash hover:bg-raised hover:text-bone " +
@@ -76,8 +44,8 @@ export default function AppHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close the overflow menu on an outside click or Escape. A menu that only
-  // closes by re-clicking the trigger feels broken the first time you miss it.
+  
+  
   useEffect(() => {
     if (!menuOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -106,9 +74,7 @@ export default function AppHeader({
             {isDemoVisitor ? "public demo" : userEmail}
           </span>
 
-          {/* The shield: the one control kept out front. Opens the operator
-              terminal overlay, which then asks for the passphrase (C8.11).
-              Hidden from public visitors - they have nothing behind it. */}
+          {}
           {!isDemoVisitor && (
             <button
               onClick={onToggleTerminal}
@@ -126,9 +92,7 @@ export default function AppHeader({
             </button>
           )}
 
-          {/* Everything else - navigation, not the work - folds into one
-              overflow menu so the bar stays a shield and a menu, not a row
-              of five. */}
+          {}
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setMenuOpen((o) => !o)}

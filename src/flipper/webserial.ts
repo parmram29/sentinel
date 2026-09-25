@@ -54,20 +54,20 @@ declare global {
   }
 }
 
-/** The one handshake the spike proved: CLI hands the line to the RPC session. */
+
 const START_RPC = "start_rpc_session\r";
 const BAUD = 115200;
 
 export interface FlipperUsbHandlers {
-  /** Every raw chunk the device sends, before any framing. */
+  
   onChunk?: (bytes: Uint8Array) => void;
-  /** A human-readable transport event, for the panel's log. */
+  
   onLog?: (message: string) => void;
-  /** The read loop ended (device unplugged, port closed). */
+  
   onClosed?: () => void;
 }
 
-/** True when this browser can even attempt a USB connection. */
+
 export function webSerialAvailable(): boolean {
   return (
     typeof navigator !== "undefined" &&
@@ -77,7 +77,7 @@ export function webSerialAvailable(): boolean {
   );
 }
 
-/** True when this browser exposes Web Bluetooth (the BLE path, not yet built). */
+
 export function webBluetoothAvailable(): boolean {
   return typeof navigator !== "undefined" && "bluetooth" in navigator;
 }
@@ -97,12 +97,7 @@ export class FlipperUsb {
     this.handlers.onLog?.(message);
   }
 
-  /**
-   * Open the chooser, connect, and start the RPC session. Throws with a plain
-   * message the panel can show; on any failure it leaves NO half-open port
-   * behind, so the next attempt does not hit "port already open" instead of the
-   * real cause. A denied chooser is a normal outcome, not an error to retry.
-   */
+  
   async connect(): Promise<void> {
     if (!webSerialAvailable())
       throw new Error("Web Serial is unavailable - use Chrome or Edge over https or localhost.");
@@ -112,7 +107,7 @@ export class FlipperUsb {
     try {
       port = await navigator.serial!.requestPort();
     } catch (e) {
-      // Denied or dismissed: fail closed, say why, do not reconnect silently.
+      
       throw new Error(`Device chooser dismissed: ${errText(e)}`);
     }
 
@@ -134,15 +129,7 @@ export class FlipperUsb {
     }
   }
 
-  /**
-   * Write raw bytes to the device, exactly as given.
-   *
-   *  THIS DOES NOT FRAME, ON PURPOSE. The RPC session (F.3) already length-
-   *  prefixes every command with F.1 framing before handing the bytes here.
-   *  When this method also framed, each command went out double-prefixed and the
-   *  Flipper answered ERROR_DECODE (command_status 2) with command_id 0, so every
-   *  request timed out. One framing layer, and it is the caller's.
-   */
+  
   async write(bytes: Uint8Array): Promise<void> {
     if (!this.writer) throw new Error("Not connected.");
     await this.writer.write(bytes);
@@ -156,9 +143,9 @@ export class FlipperUsb {
         const { value, done } = await reader.read();
         if (done) break;
         if (value && value.length) {
-          // A consumer that throws on one chunk (a decode hiccup) must not tear
-          // down the transport - log it and keep reading. Only a real transport
-          // error (the outer catch) ends the loop.
+          
+          
+          
           try {
             this.handlers.onChunk?.(value);
           } catch (e) {
@@ -178,27 +165,27 @@ export class FlipperUsb {
     this.log("disconnected");
   }
 
-  /** Release every lock and close the port, swallowing the errors teardown races. */
+  
   private async teardown(): Promise<void> {
     try {
       await this.reader?.cancel();
     } catch {
-      /* reader may already be released */
+      
     }
     try {
       this.reader?.releaseLock();
     } catch {
-      /* already released */
+      
     }
     try {
       this.writer?.releaseLock();
     } catch {
-      /* already released */
+      
     }
     try {
       await this.port?.close();
     } catch {
-      /* already closed */
+      
     }
     this.port = null;
     this.writer = null;

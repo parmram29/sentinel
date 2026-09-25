@@ -1,46 +1,14 @@
-/**
- * ===========================================================================
- *  C9.1  THE MARK - a black jaguar in a shield
- * ===========================================================================
- *
- *  WHAT IT IS
- *    Sentinel is the platform. Kanaima is the intelligence inside it - named
- *    for the shape-shifting hunter of Guyanese Amerindian tradition, which
- *    takes the form of a jaguar.
- *
- *  THE ONE IDEA IN THE DRAWING
- *    The head is not drawn. It EMERGES. Light falls from above, the brow
- *    catches it, the jaw falls away to pure black, and there is no outline
- *    anywhere. The eyes are the only real light source.
- *
- *    Three earlier versions got this wrong and each was rendered and looked
- *    at before being thrown away:
- *      1. A rim-lit outline read as a DRAWING of a cat, not a cat in a dark
- *         room - the edge was doing work the darkness should do.
- *      2. A broad radial glow read as fog: a soft blob with no form in it,
- *         because a radial glow has no direction and a head is only legible
- *         when light has one.
- *      3. A directional falloff over a tighter radial is what works.
- *
- *  WHY EVERY GRADIENT ID IS SUFFIXED
- *    SVG ids are GLOBAL to the document, not scoped to their svg element. Two
- *    marks on one page sharing an id means the second silently steals the
- *    first's gradient, and the bug looks like a rendering glitch rather than
- *    a naming collision. The size makes each instance's ids unique.
- *
- *  EDIT THIS FILE WHEN
- *    - the mark changes (it is drawn once, here, and used everywhere)
- */
+
 
 interface Props {
   size?: number;
-  /** Shield border weight. Thicker at small sizes or it vanishes. */
+  
   ring?: number;
   className?: string;
 }
 
 export default function KanaimaMark({ size = 32, ring, className }: Props) {
-  // Hairlines disappear as the mark shrinks, so the ring gets heavier.
+  
   const stroke = ring ?? (size <= 20 ? 9 : size <= 36 ? 6 : size <= 80 ? 4 : 2.5);
   const blur = size <= 20 ? 2 : size <= 48 ? 2.2 : 2.7;
   const uid = `k${size}`;
@@ -110,20 +78,14 @@ export default function KanaimaMark({ size = 32, ring, className }: Props) {
   );
 }
 
-/**
- * The skull.
- *
- * Broader than it is tall, with small ROUNDED ears set wide and low. Two
- * earlier drafts had tall pointed ears and a narrow face, and both read as a
- * house cat - with no interior detail, the proportions ARE the species.
- */
+
 const HEAD =
   "M60 38 C72 38 82 41 88 46 C90 40 94 35 99 36 C104 38 104 47 100 53 " +
   "C104 61 105 70 102 78 C98 90 89 100 78 105 C72 107 66 108 60 108 " +
   "C54 108 48 107 42 105 C31 100 22 90 18 78 C15 70 16 61 20 53 " +
   "C16 47 16 38 21 36 C26 35 30 40 32 46 C38 41 48 38 60 38 Z";
 
-/** The mark plus the name, as used in the header and on the sign-in screen. */
+
 export function KanaimaLockup({ size = 26 }: { size?: number }) {
   return (
     <div className="flex items-center gap-2.5">
