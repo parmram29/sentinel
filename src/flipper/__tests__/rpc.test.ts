@@ -270,6 +270,32 @@ describe("F.3 RpcSession.tap", () => {
   });
 });
 
+describe("F.3 RpcSession input ownership", () => {
+  it("sends send_input: true with no first_frame, to keep the real screen live", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    await session.takeInputOwnership();
+    expect(written.length).toBe(1);
+    const req = readRequest(written[0]);
+    expect(req.gui_start_virtual_display_request).toEqual({ send_input: true });
+  });
+
+  it("releases ownership with a bare stop request", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    await session.releaseInputOwnership();
+    expect(written.length).toBe(1);
+    const req = readRequest(written[0]);
+    expect(req.gui_stop_virtual_display_request).toEqual({});
+  });
+});
+
 describe("F.3 RpcSession.storageRead", () => {
   it("concatenates the streamed file chunks into one buffer", async () => {
     const written: Uint8Array[] = [];

@@ -82,6 +82,36 @@ other menu path.
 
 ---
 
+## Correction: input events need explicit ownership (found 2026-09-25)
+
+Further real-hardware testing (after PR #52/#54) found `tap()`/`sendInput()`
+is accepted by the device with no error, but has **no effect on the physical
+screen** - the hardware D-pad still owns input by default. Isolated with two
+tests: `Read system.info` (a full RPC round trip) still worked, but a D-pad
+press logged as sent while the real Flipper screen did not move, even though
+the browser's mirrored feed kept updating - meaning reads work, writes reach
+the device, but this specific write is being accepted and silently ignored.
+
+**Likely cause and unverified fix (PR #55):** `PB_Gui.StartVirtualDisplayRequest`
+has a `send_input: boolean` field - the only lever in the compiled schema
+for handing input ownership to an RPC session. `RpcSession.takeInputOwnership()`
+sends this with `send_input: true` and no `first_frame`, on the theory that
+omitting the frame buffer leaves the real on-device app rendering rather
+than being replaced by an RPC-pushed image. **This is a guess based on the
+schema's field names, not confirmed against firmware.** The request also
+accepts an optional `first_frame` (a screen buffer); if the firmware
+actually requires one, sending none could blank the physical screen instead
+of fixing input. That is exactly why this shipped as an explicit "Take
+input (experimental)" toggle in the panel - never automatic - with a
+"Release" button that sends `StopVirtualDisplayRequest` to hand control back
+to hardware.
+
+**Needs real-hardware confirmation:** does toggling this on make D-pad
+presses actually move the physical screen? Does the real screen blank when
+it's toggled on? Both outcomes are useful data either way.
+
+---
+
 ## What's built and tested today (no hardware dependency)
 
 | Module | What it does | Tests |
