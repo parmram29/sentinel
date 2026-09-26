@@ -208,6 +208,28 @@ describe("F.3 RpcSession streamed frames", () => {
   });
 });
 
+describe("F.3 RpcSession.ping", () => {
+  it("resolves once a reply with the matching command_id arrives", async () => {
+    const written: Uint8Array[] = [];
+    const session = new RpcSession(jsonCodec, async (f) => {
+      written.push(f);
+    });
+
+    const call = session.ping();
+    await vi.waitFor(() => expect(written.length).toBe(1));
+    const req = readRequest(written[0]);
+    expect(req.system_ping_request).toEqual({});
+
+    session.feed(wire({ command_id: req.command_id, system_ping_response: {} } as unknown as PbMain));
+    await expect(call).resolves.toBeUndefined();
+  });
+
+  it("rejects on timeout if the device never replies - distinguishing a dead link from an idle one", async () => {
+    const session = new RpcSession(jsonCodec, async () => {});
+    await expect(session.ping(20)).rejects.toThrow(/timed out/);
+  });
+});
+
 describe("F.3 RpcSession.startApp", () => {
   it("sends name and path and resolves on an OK status", async () => {
     const written: Uint8Array[] = [];
