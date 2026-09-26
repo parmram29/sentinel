@@ -275,6 +275,16 @@ export class RpcSession {
     await this.sendCommand({ gui_stop_virtual_display_request: {} });
   }
 
+  // Some OS/USB stacks power-suspend a serial device after a period with no
+  // traffic, which is why an idle connection has been observed dropping and
+  // needing a fresh USB reconnect. A periodic ping keeps real bytes moving
+  // both directions without touching device state - unlike tap()/sendInput(),
+  // this one waits for the matching reply, so a caller can tell idle-drop
+  // apart from a genuinely dead link.
+  async ping(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+    await this.command({ system_ping_request: {} }, timeoutMs);
+  }
+
   
   async startApp(
     name: string,

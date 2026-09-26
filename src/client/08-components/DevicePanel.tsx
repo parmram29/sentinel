@@ -270,12 +270,27 @@ export default function DevicePanel({ available, onSendToAudit }: Props) {
     setLog((prev) => [...prev.slice(-200), `[+${ms}ms] ${msg}`]);
   };
 
-  
+
   useEffect(() => {
     return () => {
       void usbRef.current?.disconnect();
     };
   }, []);
+
+  // Keepalive: some OS/USB stacks power-suspend a serial device after a
+  // period with no traffic, which is why an idle connection has been
+  // observed dropping and needing a fresh USB reconnect. A ping every 15s
+  // keeps real bytes moving without touching device state.
+  const KEEPALIVE_MS = 15_000;
+  useEffect(() => {
+    if (!rpcReady) return;
+    const id = setInterval(() => {
+      rpcRef.current?.ping().catch((e) => {
+        addLog(`keepalive ping failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
+    }, KEEPALIVE_MS);
+    return () => clearInterval(id);
+  }, [rpcReady]);
 
   async function connect() {
     if (busy || connected) return;
