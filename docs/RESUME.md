@@ -13,7 +13,7 @@ decided about.
 |---|---|---|
 | **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 6 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -138,6 +138,17 @@ capture is a device-side step of the V0.5 spike; drop the bytes into a
 fixture here and assert the generated code decodes them once the .proto set
 is in data/flipper-proto/. Until then these synthetic frames exercise the
 framing itself, which is the part that has no device dependency.
+
+### flipper-vuln-corpus
+
+`src/flipper/protocol-surface.ts:17`
+
+KNOWN_VULNS_BY_PROTOCOL is a small, hand-picked starter table (one
+entry, Mifare Classic, matching the reference already in the
+engineering write-up this module implements). Growing it into
+something a real assessment should cite needs the same rigor
+rules.ts already requires for its rule pack - authoritative
+references only - not a growing pile of blog posts.
 
 ### host-evidence
 
