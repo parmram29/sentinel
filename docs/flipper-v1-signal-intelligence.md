@@ -118,11 +118,14 @@ it's toggled on? Both outcomes are useful data either way.
 | --- | --- | --- |
 | `src/flipper/sei.ts` | Emitter fingerprinting from RSSI/LQI/frequency-offset via Mahalanobis distance on an online (Welford) mean/covariance estimate | `src/flipper/__tests__/sei.test.ts` |
 | `src/flipper/timing.ts` | MAD-based relay-timing anomaly detection (`TimingBaseline`) and reader timing-oracle detection (`detectTimingOracle`) | `src/flipper/__tests__/timing.test.ts` |
+| `src/flipper/protocol-surface.ts` | Passive protocol-surface mapper: `LockoutTracker` infers lockout behavior from the gap after a run of denials, `knownVulnerabilitiesFor()` looks up a small starter table (Mifare Classic crypto1 so far), `assessReader()` combines these with `detectTimingOracle()` into a `ReaderAssessment` and a documented, inspectable `attackSurfaceScore` | `src/flipper/__tests__/protocol-surface.test.ts` |
 
-Both take plain numbers in (`RfObservation`, a round-trip microsecond figure)
-and are exercised with synthetic-but-realistic data, not stubs. Neither one
-can do anything useful yet because nothing feeds them real numbers from a
-device - that's the firmware/proto gap below.
+All three take plain numbers/booleans in (`RfObservation`, a round-trip
+microsecond figure, an accept/deny stream) and are exercised with
+synthetic-but-realistic data, not stubs. None can do anything useful yet
+because nothing feeds them real numbers from a device - that's the
+firmware/proto gap below. `RESUME(flipper-vuln-corpus)` marks the known-vuln
+table as a one-entry starter, not a real assessment corpus yet.
 
 ---
 
