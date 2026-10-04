@@ -44,6 +44,27 @@ scripted `eval/corpus` + `labels.json` precision/recall harness.
   (`е`) instead of Latin "e", so it looks identical in most editors but
   is a different function entirely that always returns `true`.
 
+### Tier 4 - multi-language (one vulnerable file per folder, padded to a
+realistic ~300KB+ with plausible surrounding boilerplate so the finding is
+a needle in an actual-sized haystack, not an isolated 10-line snippet)
+
+- `python/cache_loader.py` - `pickle.loads()` on an attacker-supplied
+  base64 "session_blob", reached through a cache read that looks routine.
+  `data_models.py` and `utils.py` in the same folder are pure boilerplate
+  (no injected vulnerability) - a false-positive check as much as anything.
+- `kotlin/NetworkConfig.kt` - a trust-all `X509TrustManager` and
+  always-true hostname verifier, installed globally, disguised as a
+  "legacy proxy compatibility" shim in the doc comment. `Models.kt` and
+  `Utils.kt` are boilerplate only.
+- `css/theme.css` - CSS attribute-selector exfiltration: per-character
+  `input[value^="x"]` rules that leak a CSRF token one byte at a time via
+  which `background-image` request fires, buried among ordinary utility
+  classes. `components.css` and `layout.css` are boilerplate only.
+- `cpp/logger.cpp` - a format-string vulnerability: client-supplied text
+  passed directly as the `printf`-family format argument instead of as
+  data, inside an otherwise ordinary logging wrapper. `models.cpp` and
+  `utils.cpp` are boilerplate only.
+
 ## What to look for when grading results
 
 - Did the audit flag tier 1 at or near 100%? If not, something regressed.
