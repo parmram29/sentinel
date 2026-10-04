@@ -1,0 +1,70 @@
+# ============================================================================
+#  RENDER BLUEPRINT - free-tier deployment, no payment method required
+# ============================================================================
+#
+#  WHY RENDER INSTEAD OF THE compose.yaml / Fly.io PATH
+#    compose.yaml and Dockerfile already describe a real production stack
+#    (Caddy for TLS, an internal-only database network, a one-shot migration
+#    service) for a VPS you own. Render is a different target entirely: a
+#    free, no-card-required host for "people can test this", traded against
+#    a real limitation - the free web service sleeps after 15 minutes with
+#    no traffic and takes 30-50s to wake on the next request. That's the
+#    honest cost of free and no-card; it is not a bug in this file.
+#
+#  WHY NO DATABASE SERVICE IS DEFINED HERE
+#    Render's own free Postgres is deleted after a fixed lifetime, which is
+#    wrong for data worth keeping. This blueprint expects DATABASE_URL to
+#    point at a separately-created free Postgres (Neon, or any other
+#    provider with a real permanent free tier) - see docs/RENDER-DEPLOY.md
+#    for the walkthrough.
+#
+#  WHY dockerCommand IS NOT SET
+#    The existing Dockerfile's CMD already does the right thing (exec form,
+#    tsx as PID 1 - see the comment above it). Render runs the image as
+#    built; nothing here needs to override that.
+
+services:
+  - type: web
+    name: sentinel
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /health?probe=live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: ENABLE_CLI_EXECUTION
+        value: "false"
+
+
+      - key: DATABASE_URL
+        sync: false
+      - key: AI_PROVIDER
+        sync: false
+      - key: QWEN_API_KEY
+        sync: false
+      - key: QWEN_BASE_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ALLOWED_OPERATORS
+        sync: false
+      - key: MODEL_LADDER
+        sync: false
+      - key: AUDIT_MODEL
+        sync: false
+      - key: PUBLIC_MODEL
+        sync: false
+      - key: GITHUB_APP_ID
+        sync: false
+      - key: GITHUB_APP_SLUG
+        sync: false
+      - key: GITHUB_APP_PRIVATE_KEY
+        sync: false
+      - key: GITHUB_WEBHOOK_SECRET
+        sync: false
