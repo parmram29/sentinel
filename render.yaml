@@ -11,17 +11,26 @@
 #    no traffic and takes 30-50s to wake on the next request. That's the
 #    honest cost of free and no-card; it is not a bug in this file.
 #
-#  WHY NO DATABASE SERVICE IS DEFINED HERE
-#    Render's own free Postgres is deleted after a fixed lifetime, which is
-#    wrong for data worth keeping. This blueprint expects DATABASE_URL to
-#    point at a separately-created free Postgres (Neon, or any other
-#    provider with a real permanent free tier) - see docs/RENDER-DEPLOY.md
-#    for the walkthrough.
+#  WHY THE DATABASE IS DEFINED HERE, ON RENDER, RATHER THAN A SEPARATE
+#  PROVIDER LIKE NEON
+#    Render's own free Postgres IS deleted after a fixed lifetime - that
+#    tradeoff is real. For a demo running light, occasional traffic, one
+#    fewer account/dashboard to manage won a deliberate choice over Neon's
+#    permanence. If this ever holds data worth protecting from that
+#    expiry, move DATABASE_URL to a provider with a real permanent free
+#    tier instead - the app does not care which Postgres it talks to.
 #
 #  WHY dockerCommand IS NOT SET
 #    The existing Dockerfile's CMD already does the right thing (exec form,
 #    tsx as PID 1 - see the comment above it). Render runs the image as
 #    built; nothing here needs to override that.
+
+databases:
+  - name: sentinel-db
+    databaseName: sentinel
+    user: sentinel
+    plan: free
+    region: oregon
 
 services:
   - type: web
@@ -43,7 +52,9 @@ services:
 
 
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: sentinel-db
+          property: connectionString
       - key: AI_PROVIDER
         sync: false
       - key: QWEN_API_KEY
