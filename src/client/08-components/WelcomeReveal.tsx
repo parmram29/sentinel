@@ -7,47 +7,92 @@ interface Props {
 
 const BOOT_LINES = [
   "> operator session established",
-  "> compiling threat model",
-  "> kanaima awakens",
+  "> decoding optical uplink",
+  "> motion in the canopy - kanaima",
 ];
 
 const LINE_DELAY_MS = 340;
-const DRAW_START_DELAY_MS = BOOT_LINES.length * LINE_DELAY_MS + 200;
-const AUTO_DISMISS_MS = DRAW_START_DELAY_MS + 2400;
+const ROW_DELAY_MS = 26;
+const BUILD_START_MS = BOOT_LINES.length * LINE_DELAY_MS + 250;
+const WALK_FRAME_MS = 220;
 
-// A running cheetah, drawn as line art rather than attempting photorealism -
-// the same level of abstraction KanaimaMark already uses for its own mark.
-// Coordinates are hand-placed, not traced from a reference image.
-const BODY =
-  "M18 64 C34 50 58 46 76 52 C92 57 100 56 110 48 " +
-  "C104 58 94 64 84 66 C92 70 98 78 100 88 " +
-  "C92 82 84 76 74 74 C64 80 52 82 42 80 " +
-  "C48 74 52 68 50 62 C40 58 28 60 18 64 Z";
-const TAIL =
-  "M100 88 C112 92 122 86 128 74 C124 84 116 92 106 94";
-const EAR_L = "M34 50 L30 38 L42 48 Z";
-const EAR_R = "M50 46 L50 34 L58 44 Z";
-const LEG_FRONT_1 = "M36 76 L30 96";
-const LEG_FRONT_2 = "M48 80 L46 100";
-const LEG_BACK_1 = "M80 68 L88 90";
-const LEG_BACK_2 = "M92 70 L102 92";
-
-const SPOTS = [
-  [44, 58], [54, 56], [64, 58], [72, 62], [80, 60],
-  [50, 68], [60, 70], [68, 70], [36, 68], [106, 80], [116, 82],
+// Two walk-cycle frames of a jaguar silhouette, rasterised from a hand-drawn
+// vector shape (not traced from a photo) down to block characters - the same
+// "image decoding in a terminal" look as ASCII-art tools like jp2a or chafa,
+// rather than smooth SVG line art. "E" marks the eye and is swapped for a
+// glowing amber span at render time; every other character renders flat.
+const FRAME_A = [
+  "       ▒▒                                                                           ",
+  "     ░▓▓░                                                                           ",
+  "      ▓█░                                                        ▒░  ░▒             ",
+  "      ▒█▓                                                       ░█▓░░▓█░            ",
+  "       ▓█▓░                                                ░░░ ░▓██████▓▒           ",
+  "        ░▓█▒                                            ▒▓███████████████▒          ",
+  "          ▒▓▓▒░          ░░▒▒▒▓▓▓▓▓██████████▓▓▓▓▓▒▒▒░░▓███████████████E██▒         ",
+  "            ▒▓▓█▓▒▒░░▒▓████████████████████████████████████████████▓▓▓▓▒▒▒          ",
+  "                ░░▒███████████████████████████████████████████████▓                 ",
+  "                   ░▓▓███████████████████████████████████████████▓                  ",
+  "                       ▓▓▒▓▓▓███████████████████████▓▓▒▒░▒▓█▓▓▓▒░                   ",
+  "                      ░█░     ░█▒░░░░░░░░░░░░░░░  ▒█░      ▓▒                       ",
+  "                      ▓▓       ▓▓                 ▓▓       ▒▓                       ",
+  "                      █▒       ░█░               ░█▒        ▓▒                      ",
+  "                     ▒▓         ▓▓               ▒█         ▒▓                      ",
+  "                     ░░         ░▒               ▒▒          ▒                      ",
 ];
 
-const TREES = [
-  "M4 120 L14 120 L9 96 Z",
-  "M26 120 L40 120 L33 86 Z",
-  "M140 120 L152 120 L146 92 Z",
-  "M160 120 L172 120 L166 84 Z",
-  "M180 120 L188 120 L184 102 Z",
+const FRAME_B = [
+  "       ▒▒                                                                           ",
+  "     ░▓▓░                                                                           ",
+  "      ▓█░                                                        ▒░  ░▒             ",
+  "      ▒█▓                                                       ░█▓░░▓█░            ",
+  "       ▓█▓░                                                ░░░ ░▓██████▓▒           ",
+  "        ░▓█▒                                            ▒▓███████████████▒          ",
+  "          ▒▓▓▒░          ░░▒▒▒▓▓▓▓▓██████████▓▓▓▓▓▒▒▒░░▓███████████████E██▒         ",
+  "            ▒▓▓█▓▒▒░░▒▓████████████████████████████████████████████▓▓▓▓▒▒▒          ",
+  "                ░░▒███████████████████████████████████████████████▓                 ",
+  "                   ░▓▓███████████████████████████████████████████▓                  ",
+  "                       ▒█▓▓▓▓████████████████████████▓▒▒░▒█▓▓▓▓▒░                   ",
+  "                        ▓▓   ▓▓░░░░░░░░░░░░░░░░░    ▓▓   ▓▒                         ",
+  "                        ░█░ ░█▒                     ░█▒ ▒▓                          ",
+  "                         ▓▓ ▒▓                       ▓▓ ▓▒                          ",
+  "                         ▒▓░▓▒                       ▒█▒█                           ",
+  "                          ▒░▒░                        ▒▒░                           ",
 ];
+
+const FOREST =
+  "  /\\    /\\      /\\        /\\      /\\    /\\      /\\        /\\      /\\    /\\  ";
+
+type Stage = "boot" | "build" | "walk" | "done";
+
+function renderRow(row: string, key: number) {
+  const parts = row.split("E");
+  if (parts.length === 1) {
+    return <div key={key}>{row}</div>;
+  }
+  return (
+    <div key={key}>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {part}
+          {i < parts.length - 1 && (
+            <span
+              className="text-eyeshine"
+              style={{ textShadow: "0 0 6px #FFC24D, 0 0 12px #FFC24D" }}
+            >
+              @
+            </span>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export default function WelcomeReveal({ onDone }: Props) {
   const [visibleLines, setVisibleLines] = useState(0);
-  const [drawing, setDrawing] = useState(false);
+  const [stage, setStage] = useState<Stage>("boot");
+  const [visibleRows, setVisibleRows] = useState(0);
+  const [frame, setFrame] = useState<typeof FRAME_A>(FRAME_A);
   const dismissed = useRef(false);
 
   const finish = () => {
@@ -61,11 +106,36 @@ export default function WelcomeReveal({ onDone }: Props) {
     BOOT_LINES.forEach((_, i) => {
       timers.push(setTimeout(() => setVisibleLines(i + 1), i * LINE_DELAY_MS));
     });
-    timers.push(setTimeout(() => setDrawing(true), DRAW_START_DELAY_MS));
-    timers.push(setTimeout(finish, AUTO_DISMISS_MS));
+    timers.push(setTimeout(() => setStage("build"), BUILD_START_MS));
     return () => timers.forEach(clearTimeout);
-
   }, []);
+
+  useEffect(() => {
+    if (stage !== "build") return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    FRAME_A.forEach((_, i) => {
+      timers.push(setTimeout(() => setVisibleRows(i + 1), i * ROW_DELAY_MS));
+    });
+    timers.push(
+      setTimeout(() => setStage("walk"), FRAME_A.length * ROW_DELAY_MS + 500),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [stage]);
+
+  useEffect(() => {
+    if (stage !== "walk") return;
+    const step = setInterval(() => {
+      setFrame((f) => (f === FRAME_A ? FRAME_B : FRAME_A));
+    }, WALK_FRAME_MS);
+    const done = setTimeout(() => setStage("done"), 3400);
+    const dismiss = setTimeout(finish, 4600);
+    return () => {
+      clearInterval(step);
+      clearTimeout(done);
+      clearTimeout(dismiss);
+    };
+
+  }, [stage]);
 
   useEffect(() => {
     const onKey = () => finish();
@@ -74,10 +144,12 @@ export default function WelcomeReveal({ onDone }: Props) {
 
   }, []);
 
+  const rows = stage === "build" ? FRAME_A.slice(0, visibleRows) : frame;
+
   return (
     <div
       onClick={finish}
-      className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center gap-6 bg-ground"
+      className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center gap-5 overflow-hidden bg-ground"
     >
       <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-eyeshine-dim h-16">
         {BOOT_LINES.slice(0, visibleLines).map((line, i) => (
@@ -87,93 +159,39 @@ export default function WelcomeReveal({ onDone }: Props) {
         ))}
       </div>
 
-      <svg
-        width={280}
-        height={168}
-        viewBox="0 0 192 120"
-        fill="none"
-        className="max-w-[90vw]"
-      >
-        <defs>
-          <filter id="welcome-bloom" x="-200%" y="-200%" width="500%" height="500%">
-            <feGaussianBlur stdDeviation="1.6" result="b" />
-            <feMerge>
-              <feMergeNode in="b" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-          <linearGradient id="welcome-ground" x1="0" y1="100" x2="0" y2="120" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="#E8A33D" stopOpacity="0" />
-            <stop offset="1" stopColor="#E8A33D" stopOpacity="0.15" />
-          </linearGradient>
-        </defs>
+      <div className="relative w-full max-w-[90vw] overflow-hidden">
+        <div
+          aria-hidden
+          className="select-none whitespace-pre font-mono text-[9px] leading-[9px] text-line-soft opacity-60"
+          style={{
+            opacity: stage === "boot" ? 0 : 0.5,
+            transition: "opacity 600ms ease",
+          }}
+        >
+          {FOREST}
+          {FOREST}
+        </div>
 
-        {}
-        <rect x="0" y="100" width="192" height="20" fill="url(#welcome-ground)" />
-        {TREES.map((d, i) => (
-          <path
-            key={i}
-            d={d}
-            fill="#161616"
-            stroke="#2a2a2a"
-            strokeWidth="1"
-            style={{
-              opacity: drawing ? 1 : 0,
-              transition: `opacity 500ms ease ${i * 80}ms`,
-            }}
-          />
-        ))}
-
-        {}
-        {[BODY, TAIL, EAR_L, EAR_R, LEG_FRONT_1, LEG_FRONT_2, LEG_BACK_1, LEG_BACK_2].map(
-          (d, i) => (
-            <path
-              key={i}
-              d={d}
-              fill="none"
-              stroke="#E8A33D"
-              strokeWidth={i === 0 ? 2.4 : 1.6}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              pathLength={1}
-              style={{
-                strokeDasharray: 1,
-                strokeDashoffset: drawing ? 0 : 1,
-                transition: `stroke-dashoffset 900ms ease ${i * 90}ms`,
-              }}
-            />
-          ),
-        )}
-
-        {}
-        {SPOTS.map(([cx, cy], i) => (
-          <circle
-            key={i}
-            cx={cx}
-            cy={cy}
-            r="1.6"
-            fill="#161616"
-            style={{
-              opacity: drawing ? 1 : 0,
-              transition: `opacity 300ms ease ${900 + i * 40}ms`,
-            }}
-          />
-        ))}
-
-        {}
-        <g filter="url(#welcome-bloom)">
-          <circle
-            cx="38"
-            cy="52"
-            r="1.4"
-            fill="#FFC24D"
-            style={{
-              opacity: drawing ? 1 : 0,
-              transition: `opacity 400ms ease 1500ms`,
-            }}
-          />
-        </g>
-      </svg>
+        <pre
+          className="select-none whitespace-pre font-mono text-[7px] leading-[7px] text-eyeshine-dim sm:text-[9px] sm:leading-[9px]"
+          style={{
+            transform:
+              stage === "walk" || stage === "done"
+                ? "translateX(38vw)"
+                : "translateX(0)",
+            transition:
+              stage === "walk"
+                ? "transform 3400ms linear"
+                : stage === "done"
+                  ? "opacity 600ms ease"
+                  : "none",
+            opacity: stage === "done" ? 0 : 1,
+            marginTop: "-9px",
+          }}
+        >
+          {rows.map((row, i) => renderRow(row, i))}
+        </pre>
+      </div>
 
       <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">
         click to continue
