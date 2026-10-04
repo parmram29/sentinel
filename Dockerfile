@@ -2,15 +2,17 @@
 #  SENTINEL - production image
 # ============================================================================
 #
-#  THREE STAGES, AND THE REASON IS THE FINAL SIZE AND THE FINAL RISK
+#  FOUR STAGES, AND THE REASON IS THE FINAL SIZE AND THE FINAL RISK
 #    deps     install every dependency, devDependencies included
 #    build    turn the React source into static files with Vite
+#    pty      compile the one native addon that needs a compiler, then get
+#             discarded along with that compiler (see 2b below)
 #    runtime  install production dependencies only, copy in dist, drop root
 #
 #    The devDependencies and the source of the front end stay behind in the
 #    earlier stages. They never reach the machine that faces the internet.
 #
-#  NOTHING IS INSTALLED WITH apt, AND THAT IS THE POINT
+#  THE RUNTIME STAGE INSTALLS NOTHING WITH apt, AND THAT IS THE POINT
 #    The first draft of this file ran `apt-get install python3 make g++` in
 #    the build stage, on the assumption that argon2 is a native addon that
 #    needs compiling. It is a native addon, but it is built with prebuildify
@@ -21,11 +23,14 @@
 #    A second draft installed curl for the HEALTHCHECK. Node 22 has a global
 #    fetch, so that was not needed either.
 #
-#    Both layers are gone, which means this image adds no packages to its base
-#    at all. A container running a security auditing tool with a C compiler
-#    and an HTTP client inside it is handing tools to whoever finds a way to
-#    run a command in it - and every package added is another thing a scanner
-#    will report a CVE against later.
+#    Both layers are gone from runtime, which is still the image that ships -
+#    no apt package reaches the machine that faces the internet. A container
+#    running a security auditing tool with a C compiler and an HTTP client
+#    inside it is handing tools to whoever finds a way to run a command in
+#    it - and every package added is another thing a scanner will report a
+#    CVE against later. Stage 2b is the one deliberate, documented exception:
+#    it needs a real compiler for node-pty (see its own comment below), and
+#    it is thrown away - only the binary it produced is copied into runtime.
 #
 #  WHY THE SERVER IS NOT COMPILED
 #    The client is built (Vite emits static files). The server runs from
@@ -74,6 +79,31 @@ COPY . .
 RUN npm run build
 
 # ---------------------------------------------------------------------------
+# 2b. pty - compiles the one native addon the runtime stage cannot
+# ---------------------------------------------------------------------------
+#  node-pty-prebuilt-multiarch (the operator shell's PTY, 8.app/shell-socket.ts)
+#  ships prebuilt binaries for darwin and win32 only - there is no Linux
+#  prebuild for it, on any version of node-pty, because forking a real PTY is
+#  too OS-specific to prebuild generically. On Linux it always falls back to
+#  `node-gyp rebuild`, which needs python3/make/g++.
+#
+#  Those tools do NOT go in the runtime stage below - the comment at the top
+#  of this file still holds: a compiler in the image that faces the internet
+#  hands a toolchain to anyone who finds a way to run a command in it. This
+#  stage exists, builds the one addon that needs it, and is discarded; only
+#  the compiled node_modules/node-pty-prebuilt-multiarch directory crosses
+#  into runtime, never the compiler that built it.
+FROM node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS pty
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+# ---------------------------------------------------------------------------
 # 3. runtime - what actually ships
 # ---------------------------------------------------------------------------
 FROM node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS runtime
@@ -89,6 +119,13 @@ WORKDIR /app
 # this image fail to boot with ERR_MODULE_NOT_FOUND.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+
+# This `npm ci` above still cannot build node-pty-prebuilt-multiarch - no
+# compiler here, deliberately. Overwrite the broken/missing install with the
+# one actually compiled in stage 2b, where a compiler existed and was then
+# thrown away. The operator shell (ENABLE_OPERATOR_SHELL, 8.app/shell-socket.ts)
+# degrades to "not installed on this host" without this.
+COPY --from=pty /app/node_modules/node-pty-prebuilt-multiarch ./node_modules/node-pty-prebuilt-multiarch
 
 # The built front end, from stage 2.
 COPY --from=build /app/dist ./dist
