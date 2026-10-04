@@ -30,7 +30,8 @@
     "probe": "tsx scripts/probe-tools.ts",
     "refs": "tsx scripts/references.ts",
     "kev": "tsx scripts/kev.ts",
-    "reach": "tsx scripts/reach.ts"
+    "reach": "tsx scripts/reach.ts",
+    "github:check": "tsx scripts/github-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",
