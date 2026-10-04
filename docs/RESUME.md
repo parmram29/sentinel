@@ -13,7 +13,7 @@ decided about.
 |---|---|---|
 | **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 8 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -210,3 +210,18 @@ Fixing it means a third rule shape matching user:password inside an
 argument. Do that against the 43 clean cases: the risk is flagging
 every host:port pair and every "make: entry" in a log line, and the
 clean half of the corpus is what will tell you.
+
+### github-app-push-token
+
+`src/server/07-routes/webhook.ts:107`
+
+This push-event path still reads raw.githubusercontent.com directly
+with the legacy single GITHUB_TOKEN (or no auth at all for public
+repos), unlike the pull_request path above, which resolves a
+per-installation token via installationToken() in app-auth.ts. A
+multi-tenant installer whose repo is private, with only the App
+installed and no legacy GITHUB_TOKEN configured, gets silent 404s
+here. Threading payload.installation?.id through to an
+installation-token-aware fetch would close this the same way
+pull-request.ts already does - the pattern exists, it just has not
+been applied to this second code path yet.

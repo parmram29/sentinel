@@ -44,6 +44,7 @@ import { eventsRoute } from "../07-routes/events.js";
 import { eventsIngestRoute } from "../07-routes/events.ingest.js";
 import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
+import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
 
 export async function createApp() {
   const app = express();
@@ -290,9 +291,13 @@ export async function createApp() {
     webhookRoute,
   );
 
-  
+
   app.get("/api/runtime", runtimeRoute);
   app.get("/api/security/events", eventsRoute);
+
+
+  app.get("/api/github/setup", githubSetupRoute);
+  app.get("/api/github/installations", githubInstallationsRoute);
 
   
   

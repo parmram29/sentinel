@@ -9,6 +9,7 @@ import { MAX_TOKENS } from "../01-config/limits.js";
 import { providerFor } from "../01-config/env.js";
 import { parseUnifiedDiff } from "../03-detect/diff.js";
 import { fileAtRef, pullRequestDiff, hasGithub, setCommitStatus } from "./client.js";
+import { hasGithubApp, installationToken } from "./app-auth.js";
 import { publishReview, type FileFindings } from "./review.js";
 import type { AuditResult } from "../../types.js";
 
@@ -23,6 +24,8 @@ export interface PullRequestEvent {
   repo: string;
   pullNumber: number;
   headSha: string;
+
+  installationId?: number;
 }
 
 
@@ -37,28 +40,57 @@ export function shouldAudit(action: string): boolean {
 }
 
 export async function auditPullRequest(event: PullRequestEvent): Promise<void> {
-  const { repo, pullNumber, headSha } = event;
+  const { repo, pullNumber, headSha, installationId } = event;
   const rid = `pr:${repo}#${pullNumber}`;
 
-  if (!hasGithub()) {
+
+
+
+  const usingApp = installationId !== undefined && hasGithubApp();
+  if (!usingApp && !hasGithub()) {
     siem("WARN", "PR_AUDIT_SKIPPED", "github", rid, {
-      reason: "no GITHUB_TOKEN, so there is nowhere to report the result",
+      reason: "no GitHub credential, so there is nowhere to report the result",
     });
     return;
   }
 
-  
-  
-  await setCommitStatus(repo, headSha, "pending", "Sentinel is auditing the changes").catch(
-    () => {},
-  );
+  let token: string | undefined;
+  if (usingApp) {
+    try {
+      token = await installationToken(installationId!);
+    } catch (err) {
+      siem("HIGH", "PR_AUDIT_FAILED", "github", rid, {
+        reason: "could not mint installation token",
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
+  }
+
+
+
+  await setCommitStatus(
+    repo,
+    headSha,
+    "pending",
+    "Sentinel is auditing the changes",
+    undefined,
+    token,
+  ).catch(() => {});
 
   try {
-    const diff = await pullRequestDiff(repo, pullNumber);
+    const diff = await pullRequestDiff(repo, pullNumber, token);
     const changed = parseUnifiedDiff(diff).filter((f) => AUDITABLE.test(f.path));
 
     if (changed.length === 0) {
-      await setCommitStatus(repo, headSha, "success", "No auditable files changed");
+      await setCommitStatus(
+        repo,
+        headSha,
+        "success",
+        "No auditable files changed",
+        undefined,
+        token,
+      );
       return;
     }
 
@@ -67,7 +99,7 @@ export async function auditPullRequest(event: PullRequestEvent): Promise<void> {
     for (const file of changed.slice(0, MAX_FILES)) {
       
       
-      const source = await fileAtRef(repo, headSha, file.path);
+      const source = await fileAtRef(repo, headSha, file.path, token);
       if (!source) continue;
 
       const payload = source.slice(0, FILE_CAP);
@@ -134,7 +166,7 @@ export async function auditPullRequest(event: PullRequestEvent): Promise<void> {
       }
     }
 
-    const outcome = await publishReview(repo, pullNumber, headSha, files, changed);
+    const outcome = await publishReview(repo, pullNumber, headSha, files, changed, token);
 
     siem("INFO", "PR_AUDIT_COMPLETE", "github", rid, {
       repo,
@@ -151,6 +183,8 @@ export async function auditPullRequest(event: PullRequestEvent): Promise<void> {
       headSha,
       "error",
       "Sentinel could not complete the audit",
+      undefined,
+      token,
     ).catch(() => {});
 
     siem("HIGH", "PR_AUDIT_FAILED", "github", rid, {
