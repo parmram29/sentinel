@@ -18,6 +18,7 @@ const USAGE = `
   npm run analyst -- --create you@example.com [--duty operator|reviewer]
   npm run analyst -- --password you@example.com
   npm run analyst -- --revoke-sessions you@example.com
+  npm run analyst -- --delete you@example.com
 `;
 
 
@@ -169,6 +170,47 @@ async function main() {
     }
     const n = await revokeAllSessions(Number(rows[0].analyst_id));
     console.log(`\n  Revoked ${n} session${n === 1 ? "" : "s"} for ${email}.\n`);
+    return;
+  }
+
+  if (has("delete")) {
+    const email = flag("delete");
+    if (!email) {
+      console.error(USAGE);
+      process.exit(1);
+    }
+
+    const rows = await query<{ analyst_id: string }>(
+      "SELECT analyst_id FROM analyst WHERE email_address = $1",
+      [email],
+    );
+    if (rows.length === 0) {
+      console.error(`\n  No such analyst: ${email}\n`);
+      process.exit(1);
+    }
+    const analystId = Number(rows[0].analyst_id);
+
+
+    await revokeAllSessions(analystId);
+
+    try {
+      await query("DELETE FROM analyst WHERE analyst_id = $1", [analystId]);
+    } catch (err) {
+
+
+      console.error(
+        `\n  Could not delete ${email}: this account has audit history ` +
+          `(inspections, engagements, or events) that a foreign key refuses ` +
+          `to let the DELETE silently take with it. Their sessions are ` +
+          `already revoked, so they are locked out either way - this is only ` +
+          `about whether the row itself can go.\n\n  ${
+            err instanceof Error ? err.message : String(err)
+          }\n`,
+      );
+      process.exit(1);
+    }
+
+    console.log(`\n  Deleted ${email}. Sessions revoked, account removed.\n`);
     return;
   }
 
