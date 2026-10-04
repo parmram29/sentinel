@@ -29,6 +29,7 @@ import PayloadEditor from "./client/08-components/PayloadEditor";
 import FileExplorer from "./client/08-components/FileExplorer";
 import UrlScanPanel from "./client/08-components/UrlScanPanel";
 import DevicePanel from "./client/08-components/DevicePanel";
+import GitHubPanel from "./client/08-components/GitHubPanel";
 import ReportPanel from "./client/08-components/ReportPanel";
 import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPanel";
 import TerminalOverlay from "./client/08-components/TerminalOverlay";
@@ -63,7 +64,7 @@ export default function App() {
   const history = useAuditHistory();
 
   const [rightView, setRightView] = useState<"report" | "history">("report");
-  const [activeTab, setActiveTab] = useState<"payload" | "url" | "device">("payload");
+  const [activeTab, setActiveTab] = useState<"payload" | "url" | "device" | "github">("payload");
   const [showFileList, setShowFileList] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -319,7 +320,13 @@ export default function App() {
           <div className="h-[34px] shrink-0 px-3 flex items-center gap-2 bg-raised border-b border-line">
             <span className="font-mono text-[11px] text-ash truncate">
               {workspace.activePath ??
-                (tab === "url" ? "url scan" : tab === "device" ? "device / flipper" : "payload")}
+                (tab === "url"
+                  ? "url scan"
+                  : tab === "device"
+                    ? "device / flipper"
+                    : tab === "github"
+                      ? "github"
+                      : "payload")}
             </span>
           </div>
           <div className="flex-1 overflow-auto p-3">
@@ -341,10 +348,15 @@ export default function App() {
               <DevicePanel
                 available={Boolean(auth.session)}
                 onSendToAudit={(text) => {
-                  
+
                   editor.setInputCode(text);
                   setActiveTab("payload");
                 }}
+              />
+            ) : tab === "github" ? (
+              <GitHubPanel
+                available={Boolean(auth.session)}
+                githubAppSlug={config?.githubAppSlug}
               />
             ) : (
               <PayloadEditor
