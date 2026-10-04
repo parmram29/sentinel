@@ -138,6 +138,7 @@ export async function publishReview(
   commitSha: string,
   files: FileFindings[],
   changed: ChangedFile[],
+  token?: string,
 ): Promise<ReviewOutcome> {
   const changedByPath = new Map(changed.map((c) => [c.path, c.changedLines]));
 
@@ -233,9 +234,10 @@ export async function publishReview(
     commitSha,
     summaryBody(comments.length, dismissed.size, outsideDiff, certain),
     comments,
+    token,
   );
 
-  await setCommitStatus(repo, commitSha, state, description);
+  await setCommitStatus(repo, commitSha, state, description, undefined, token);
 
   return {
     posted: comments.length,

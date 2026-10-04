@@ -28,9 +28,10 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  tokenOverride?: string,
 ): Promise<T> {
-  const token = githubToken();
-  if (!token) throw new GithubError("No GITHUB_TOKEN configured.", 0);
+  const token = tokenOverride ?? githubToken();
+  if (!token) throw new GithubError("No GitHub credential configured.", 0);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS());
@@ -85,18 +86,24 @@ export async function postReview(
   commitSha: string,
   body: string,
   comments: ReviewComment[],
+  token?: string,
 ): Promise<void> {
-  await request("POST", `/repos/${repo}/pulls/${pullNumber}/reviews`, {
-    commit_id: commitSha,
-    body,
-    event: "COMMENT",
-    comments: comments.map((c) => ({
-      path: c.path,
-      line: c.line,
-      side: "RIGHT",
-      body: c.body,
-    })),
-  });
+  await request(
+    "POST",
+    `/repos/${repo}/pulls/${pullNumber}/reviews`,
+    {
+      commit_id: commitSha,
+      body,
+      event: "COMMENT",
+      comments: comments.map((c) => ({
+        path: c.path,
+        line: c.line,
+        side: "RIGHT",
+        body: c.body,
+      })),
+    },
+    token,
+  );
 }
 
 export type StatusState = "success" | "failure" | "pending" | "error";
@@ -108,23 +115,30 @@ export async function setCommitStatus(
   state: StatusState,
   description: string,
   targetUrl?: string,
+  token?: string,
 ): Promise<void> {
-  await request("POST", `/repos/${repo}/statuses/${commitSha}`, {
-    state,
-    
-    description: description.slice(0, 139),
-    context: "sentinel/audit",
-    target_url: targetUrl,
-  });
+  await request(
+    "POST",
+    `/repos/${repo}/statuses/${commitSha}`,
+    {
+      state,
+
+      description: description.slice(0, 139),
+      context: "sentinel/audit",
+      target_url: targetUrl,
+    },
+    token,
+  );
 }
 
 
 export async function pullRequestDiff(
   repo: string,
   pullNumber: number,
+  tokenOverride?: string,
 ): Promise<string> {
-  const token = githubToken();
-  if (!token) throw new GithubError("No GITHUB_TOKEN configured.", 0);
+  const token = tokenOverride ?? githubToken();
+  if (!token) throw new GithubError("No GitHub credential configured.", 0);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS());
@@ -154,8 +168,9 @@ export async function fileAtRef(
   repo: string,
   ref: string,
   path: string,
+  tokenOverride?: string,
 ): Promise<string | null> {
-  const token = githubToken();
+  const token = tokenOverride ?? githubToken();
   if (!token) return null;
 
   const controller = new AbortController();

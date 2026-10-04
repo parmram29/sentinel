@@ -7,6 +7,7 @@ import { strike } from "../03-security/reputation.js";
 import { timingSafeCompare } from "../03-security/compare.js";
 import { enqueueAudit } from "../02-data/queue.js";
 import { auditPullRequest, shouldAudit } from "../06-github/pull-request.js";
+import { removeInstallation } from "../02-data/github-installation.js";
 
 const AUDITABLE = /\.(ts|tsx|js|jsx|py|go|rb|java|cs|php|tf|yaml|yml|json|toml|sh)$/i;
 const MAX_FILES = 10;
@@ -36,14 +37,35 @@ export async function webhookRoute(req: Request, res: Response) {
     return res.status(401).json({ error: "Invalid signature." });
   }
 
-  
+
   const event = req.headers["x-github-event"] as string;
 
-  
-  
-  
-  
-  
+
+
+
+  if (event === "installation") {
+    let body: any;
+    try {
+      body = JSON.parse(req.body.toString());
+    } catch {
+      return res.status(400).json({ error: "Invalid JSON payload." });
+    }
+
+    if (body.action === "deleted") {
+      const installationId = body.installation?.id as number | undefined;
+      if (installationId) await removeInstallation(installationId).catch(() => {});
+      siem("INFO", "GITHUB_APP_UNINSTALLED", ip, rid, { installationId });
+    }
+
+
+    return res.json({ message: `Installation action '${body.action}' acknowledged.` });
+  }
+
+
+
+
+
+
   if (event === "pull_request") {
     let pr: any;
     try {
@@ -60,6 +82,8 @@ export async function webhookRoute(req: Request, res: Response) {
       repo: pr.repository?.full_name as string,
       pullNumber: pr.number as number,
       headSha: pr.pull_request?.head?.sha as string,
+
+      installationId: pr.installation?.id as number | undefined,
     };
 
     if (!detail.repo || !detail.pullNumber || !detail.headSha)
@@ -79,6 +103,18 @@ export async function webhookRoute(req: Request, res: Response) {
 
   if (event !== "push")
     return res.status(200).json({ message: `Event '${event}' acknowledged.` });
+
+  // RESUME(github-app-push-token) KNOWN
+  //   This push-event path still reads raw.githubusercontent.com directly
+  //   with the legacy single GITHUB_TOKEN (or no auth at all for public
+  //   repos), unlike the pull_request path above, which resolves a
+  //   per-installation token via installationToken() in app-auth.ts. A
+  //   multi-tenant installer whose repo is private, with only the App
+  //   installed and no legacy GITHUB_TOKEN configured, gets silent 404s
+  //   here. Threading payload.installation?.id through to an
+  //   installation-token-aware fetch would close this the same way
+  //   pull-request.ts already does - the pattern exists, it just has not
+  //   been applied to this second code path yet.
 
   let payload: any;
   try {
