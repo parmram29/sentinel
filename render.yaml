@@ -49,6 +49,8 @@ services:
         value: "1"
       - key: ENABLE_CLI_EXECUTION
         sync: false
+      - key: ENABLE_OPERATOR_SHELL
+        sync: false
 
 
       - key: DATABASE_URL
