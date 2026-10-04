@@ -15,6 +15,7 @@ export interface RuntimeConfig {
   terminalPassphrase?: string;
   
   operatorShell?: boolean;
+  githubAppSlug?: string | null;
   model?: string;
   rate?: ModelRate;
   maxOutputTokens?: number;

@@ -1,8 +1,8 @@
 
-import { Code, Cpu, Files, Globe, Loader2, ShieldAlert, Trash2, Upload } from "lucide-react";
+import { Code, Cpu, Files, Github, Globe, Loader2, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { formatUsd } from "../../lib/estimate";
 
-type Tab = "payload" | "url" | "device";
+type Tab = "payload" | "url" | "device" | "github";
 
 interface Props {
   tab: Tab;
@@ -58,6 +58,10 @@ export default function PayloadToolbar(p: Props) {
         <button onClick={() => p.setActiveTab("device")} className={tabClass("device")}>
           <Cpu className="w-4 h-4" />
           Device
+        </button>
+        <button onClick={() => p.setActiveTab("github")} className={tabClass("github")}>
+          <Github className="w-4 h-4" />
+          GitHub
         </button>
       </div>
 
