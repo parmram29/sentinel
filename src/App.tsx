@@ -5,6 +5,7 @@ import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 import { exportReport } from "./utils/exportUtils";
 import type { HistoryEntry } from "./types";
 import AuthGate from "./components/AuthGate";
+import WelcomeReveal from "./client/08-components/WelcomeReveal";
 
 import { useRuntimeConfig } from "./client/01-config/runtime";
 import { useAuthSession } from "./client/02-session/useAuthSession";
@@ -63,6 +64,7 @@ export default function App() {
   const editor = useEditor();
   const history = useAuditHistory();
 
+  const [justAuthed, setJustAuthed] = useState(false);
   const [rightView, setRightView] = useState<"report" | "history">("report");
   const [activeTab, setActiveTab] = useState<"payload" | "url" | "device" | "github">("payload");
   const [showFileList, setShowFileList] = useState(true);
@@ -149,10 +151,15 @@ export default function App() {
         onAuth={() => {
           auth.setShowLogin(false);
           auth.refresh();
+          setJustAuthed(true);
         }}
         onCancel={config.publicDemo ? () => auth.setShowLogin(false) : undefined}
       />
     );
+
+  if (justAuthed) {
+    return <WelcomeReveal onDone={() => setJustAuthed(false)} />;
+  }
 
   const isDemoVisitor = !auth.session;
   const cliAvailable = config.cliEnabled && !!auth.session;
