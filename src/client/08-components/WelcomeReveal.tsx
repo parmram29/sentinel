@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
+import jaguarSrc from "../09-brand/assets/jaguar-reveal.png";
 
 interface Props {
   onDone: () => void;
@@ -12,87 +13,21 @@ const BOOT_LINES = [
 ];
 
 const LINE_DELAY_MS = 340;
-const ROW_DELAY_MS = 26;
-const BUILD_START_MS = BOOT_LINES.length * LINE_DELAY_MS + 250;
-const WALK_FRAME_MS = 220;
+const DECODE_START_MS = BOOT_LINES.length * LINE_DELAY_MS + 250;
+const DECODE_MS = 1900;
+const PAN_MS = 3200;
+const AUTO_DISMISS_MS = DECODE_START_MS + DECODE_MS + PAN_MS + 900;
 
-// Two walk-cycle frames of a jaguar silhouette, rasterised from a hand-drawn
-// vector shape (not traced from a photo) down to block characters - the same
-// "image decoding in a terminal" look as ASCII-art tools like jp2a or chafa,
-// rather than smooth SVG line art. "E" marks the eye and is swapped for a
-// glowing amber span at render time; every other character renders flat.
-const FRAME_A = [
-  "       ▒▒                                                                           ",
-  "     ░▓▓░                                                                           ",
-  "      ▓█░                                                        ▒░  ░▒             ",
-  "      ▒█▓                                                       ░█▓░░▓█░            ",
-  "       ▓█▓░                                                ░░░ ░▓██████▓▒           ",
-  "        ░▓█▒                                            ▒▓███████████████▒          ",
-  "          ▒▓▓▒░          ░░▒▒▒▓▓▓▓▓██████████▓▓▓▓▓▒▒▒░░▓███████████████E██▒         ",
-  "            ▒▓▓█▓▒▒░░▒▓████████████████████████████████████████████▓▓▓▓▒▒▒          ",
-  "                ░░▒███████████████████████████████████████████████▓                 ",
-  "                   ░▓▓███████████████████████████████████████████▓                  ",
-  "                       ▓▓▒▓▓▓███████████████████████▓▓▒▒░▒▓█▓▓▓▒░                   ",
-  "                      ░█░     ░█▒░░░░░░░░░░░░░░░  ▒█░      ▓▒                       ",
-  "                      ▓▓       ▓▓                 ▓▓       ▒▓                       ",
-  "                      █▒       ░█░               ░█▒        ▓▒                      ",
-  "                     ▒▓         ▓▓               ▒█         ▒▓                      ",
-  "                     ░░         ░▒               ▒▒          ▒                      ",
-];
-
-const FRAME_B = [
-  "       ▒▒                                                                           ",
-  "     ░▓▓░                                                                           ",
-  "      ▓█░                                                        ▒░  ░▒             ",
-  "      ▒█▓                                                       ░█▓░░▓█░            ",
-  "       ▓█▓░                                                ░░░ ░▓██████▓▒           ",
-  "        ░▓█▒                                            ▒▓███████████████▒          ",
-  "          ▒▓▓▒░          ░░▒▒▒▓▓▓▓▓██████████▓▓▓▓▓▒▒▒░░▓███████████████E██▒         ",
-  "            ▒▓▓█▓▒▒░░▒▓████████████████████████████████████████████▓▓▓▓▒▒▒          ",
-  "                ░░▒███████████████████████████████████████████████▓                 ",
-  "                   ░▓▓███████████████████████████████████████████▓                  ",
-  "                       ▒█▓▓▓▓████████████████████████▓▒▒░▒█▓▓▓▓▒░                   ",
-  "                        ▓▓   ▓▓░░░░░░░░░░░░░░░░░    ▓▓   ▓▒                         ",
-  "                        ░█░ ░█▒                     ░█▒ ▒▓                          ",
-  "                         ▓▓ ▒▓                       ▓▓ ▓▒                          ",
-  "                         ▒▓░▓▒                       ▒█▒█                           ",
-  "                          ▒░▒░                        ▒▒░                           ",
-];
-
-const FOREST =
-  "  /\\    /\\      /\\        /\\      /\\    /\\      /\\        /\\      /\\    /\\  ";
-
-type Stage = "boot" | "build" | "walk" | "done";
-
-function renderRow(row: string, key: number) {
-  const parts = row.split("E");
-  if (parts.length === 1) {
-    return <div key={key}>{row}</div>;
-  }
-  return (
-    <div key={key}>
-      {parts.map((part, i) => (
-        <span key={i}>
-          {part}
-          {i < parts.length - 1 && (
-            <span
-              className="text-eyeshine"
-              style={{ textShadow: "0 0 6px #FFC24D, 0 0 12px #FFC24D" }}
-            >
-              @
-            </span>
-          )}
-        </span>
-      ))}
-    </div>
-  );
-}
+// The real reference photo, downsampled to 120px wide and rendered back out
+// with image-rendering: pixelated - the same technique chafa/jp2a use in a
+// real terminal (sample the photo down, then let nearest-neighbor upscaling
+// produce the blocky mosaic), just as real pixels instead of monospace glyphs.
+// See src/client/09-brand/assets/jaguar-reveal.png.
+type Stage = "boot" | "decode" | "pan" | "done";
 
 export default function WelcomeReveal({ onDone }: Props) {
   const [visibleLines, setVisibleLines] = useState(0);
   const [stage, setStage] = useState<Stage>("boot");
-  const [visibleRows, setVisibleRows] = useState(0);
-  const [frame, setFrame] = useState<typeof FRAME_A>(FRAME_A);
   const dismissed = useRef(false);
 
   const finish = () => {
@@ -106,36 +41,13 @@ export default function WelcomeReveal({ onDone }: Props) {
     BOOT_LINES.forEach((_, i) => {
       timers.push(setTimeout(() => setVisibleLines(i + 1), i * LINE_DELAY_MS));
     });
-    timers.push(setTimeout(() => setStage("build"), BUILD_START_MS));
+    timers.push(setTimeout(() => setStage("decode"), DECODE_START_MS));
+    timers.push(setTimeout(() => setStage("pan"), DECODE_START_MS + DECODE_MS));
+    timers.push(setTimeout(() => setStage("done"), DECODE_START_MS + DECODE_MS + PAN_MS));
+    timers.push(setTimeout(finish, AUTO_DISMISS_MS));
     return () => timers.forEach(clearTimeout);
+
   }, []);
-
-  useEffect(() => {
-    if (stage !== "build") return;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    FRAME_A.forEach((_, i) => {
-      timers.push(setTimeout(() => setVisibleRows(i + 1), i * ROW_DELAY_MS));
-    });
-    timers.push(
-      setTimeout(() => setStage("walk"), FRAME_A.length * ROW_DELAY_MS + 500),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [stage]);
-
-  useEffect(() => {
-    if (stage !== "walk") return;
-    const step = setInterval(() => {
-      setFrame((f) => (f === FRAME_A ? FRAME_B : FRAME_A));
-    }, WALK_FRAME_MS);
-    const done = setTimeout(() => setStage("done"), 3400);
-    const dismiss = setTimeout(finish, 4600);
-    return () => {
-      clearInterval(step);
-      clearTimeout(done);
-      clearTimeout(dismiss);
-    };
-
-  }, [stage]);
 
   useEffect(() => {
     const onKey = () => finish();
@@ -144,7 +56,8 @@ export default function WelcomeReveal({ onDone }: Props) {
 
   }, []);
 
-  const rows = stage === "build" ? FRAME_A.slice(0, visibleRows) : frame;
+  const decoded = stage === "decode" || stage === "pan" || stage === "done";
+  const panning = stage === "pan" || stage === "done";
 
   return (
     <div
@@ -159,38 +72,43 @@ export default function WelcomeReveal({ onDone }: Props) {
         ))}
       </div>
 
-      <div className="relative w-full max-w-[90vw] overflow-hidden">
+      <div
+        className="relative w-[min(90vw,520px)] overflow-hidden border border-line bg-black"
+        style={{
+          aspectRatio: "120 / 93",
+          opacity: stage === "done" ? 0 : 1,
+          transition: "opacity 600ms ease",
+        }}
+      >
+        <img
+          src={jaguarSrc}
+          alt=""
+          aria-hidden
+          className="absolute inset-0 h-full w-full select-none"
+          style={{
+            imageRendering: "pixelated",
+            clipPath: decoded ? "inset(0 0 0% 0)" : "inset(0 0 100% 0)",
+            transition: `clip-path ${DECODE_MS}ms steps(24, end)`,
+            transform: panning ? "scale(1.1) translate(-2%, -1%)" : "scale(1)",
+            transitionProperty: "clip-path, transform",
+            transitionDuration: `${DECODE_MS}ms, ${PAN_MS}ms`,
+            transitionTimingFunction: `steps(24, end), ease-in-out`,
+          }}
+        />
+
+        {}
         <div
           aria-hidden
-          className="select-none whitespace-pre font-mono text-[9px] leading-[9px] text-line-soft opacity-60"
+          className="pointer-events-none absolute inset-0"
           style={{
-            opacity: stage === "boot" ? 0 : 0.5,
-            transition: "opacity 600ms ease",
+            backgroundImage:
+              "repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)",
           }}
-        >
-          {FOREST}
-          {FOREST}
-        </div>
+        />
 
-        <pre
-          className="select-none whitespace-pre font-mono text-[7px] leading-[7px] text-eyeshine-dim sm:text-[9px] sm:leading-[9px]"
-          style={{
-            transform:
-              stage === "walk" || stage === "done"
-                ? "translateX(38vw)"
-                : "translateX(0)",
-            transition:
-              stage === "walk"
-                ? "transform 3400ms linear"
-                : stage === "done"
-                  ? "opacity 600ms ease"
-                  : "none",
-            opacity: stage === "done" ? 0 : 1,
-            marginTop: "-9px",
-          }}
-        >
-          {rows.map((row, i) => renderRow(row, i))}
-        </pre>
+        <div className="absolute bottom-1 right-1.5 font-mono text-[8px] uppercase tracking-[0.1em] text-eyeshine-dim/80">
+          {decoded ? "uplink stable" : "decoding..."}
+        </div>
       </div>
 
       <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">
