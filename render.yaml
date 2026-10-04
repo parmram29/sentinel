@@ -48,7 +48,7 @@ services:
       - key: TRUST_PROXY_HOPS
         value: "1"
       - key: ENABLE_CLI_EXECUTION
-        value: "false"
+        sync: false
 
 
       - key: DATABASE_URL
