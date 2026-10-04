@@ -2,17 +2,18 @@
 import React, { useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import KanaimaMark from "../client/09-brand/KanaimaMark";
-import { signIn } from "../lib/auth-client";
+import { signIn, signUp } from "../lib/auth-client";
 import { useRuntimeConfig } from "../client/01-config/runtime";
 import { useCaptcha } from "../client/02-session/useCaptcha";
 
 interface AuthGateProps {
   onAuth: () => void;
-  
+
   onCancel?: () => void;
 }
 
 export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -31,16 +32,20 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
     setError(null);
 
     try {
-      
-      
-      
+
+
+
       const token = await captcha.execute();
-      await signIn(email, password, token);
+      if (mode === "signup") {
+        await signUp(email, password, token);
+      } else {
+        await signIn(email, password, token);
+      }
       onAuth();
     } catch (err) {
       
       
-      setError(err instanceof Error ? err.message : "Sign in failed.");
+      setError(err instanceof Error ? err.message : mode === "signup" ? "Sign up failed." : "Sign in failed.");
     } finally {
       setIsLoading(false);
     }
@@ -62,9 +67,21 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
         </div>
 
         <div className="rounded-lg border border-line bg-surface p-6">
-          <h2 className="text-xs font-mono uppercase tracking-widest text-ash mb-6">
-            Operator Login
-          </h2>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-xs font-mono uppercase tracking-widest text-ash">
+              {mode === "signup" ? "Create Account" : "Operator Login"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setMode((m) => (m === "login" ? "signup" : "login"));
+                setError(null);
+              }}
+              className="text-[10px] font-mono uppercase tracking-wider text-eyeshine-dim hover:text-eyeshine transition-colors"
+            >
+              {mode === "signup" ? "Have an account? Log in" : "New here? Sign up"}
+            </button>
+          </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
@@ -89,9 +106,15 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                minLength={mode === "signup" ? 12 : undefined}
                 className="w-full px-3 py-2.5 bg-ground border border-line rounded font-mono text-sm text-bone focus:outline-none focus:border-eyeshine-dim"
                 placeholder="********"
               />
+              {mode === "signup" && (
+                <p className="text-[10px] font-mono text-muted">
+                  At least 12 characters - a long ordinary phrase beats a short complicated one.
+                </p>
+              )}
             </div>
 
             {error && (
@@ -110,14 +133,15 @@ export default function AuthGate({ onAuth, onCancel }: AuthGateProps) {
               className="flex items-center justify-center gap-2 px-4 py-2.5 bg-eyeshine hover:bg-eyeshine-dim disabled:bg-raised disabled:text-muted text-ground font-mono text-xs uppercase tracking-wider font-semibold rounded transition-colors"
             >
               {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              Login
+              {mode === "signup" ? "Create account" : "Login"}
             </button>
           </form>
 
           <div className="mt-4 pt-4 border-t border-line text-center">
             <p className="text-[11px] font-mono text-muted leading-relaxed">
-              Accounts are created by the instance operator. There is no
-              self-registration.
+              {mode === "signup"
+                ? "New accounts start as a reviewer. Full operator access (command execution, larger audits) is granted separately."
+                : "No account yet? Click \"Sign up\" above - it only takes a few seconds."}
             </p>
           </div>
         </div>

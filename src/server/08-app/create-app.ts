@@ -37,7 +37,7 @@ import {
   historyRoute,
   searchRoute,
 } from "../07-routes/history.js";
-import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
+import { loginRoute, logoutRoute, meRoute, signupRoute } from "../07-routes/auth.js";
 import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
 import { startAuditWorker } from "../06-ai/worker.js";
 import { eventsRoute } from "../07-routes/events.js";
@@ -193,6 +193,12 @@ export async function createApp() {
     rateLimit(execMax, execWindow),
     requireHuman("login"),
     loginRoute,
+  );
+  app.post(
+    "/api/auth/signup",
+    rateLimit(execMax, execWindow),
+    requireHuman("signup"),
+    signupRoute,
   );
   app.post("/api/auth/logout", logoutRoute);
   app.get("/api/auth/me", meRoute);
