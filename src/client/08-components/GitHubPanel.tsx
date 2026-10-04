@@ -85,7 +85,7 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
             className="flex items-center gap-2 h-9 px-4 bg-eyeshine hover:bg-eyeshine-dim text-ground font-bold uppercase tracking-[0.1em] text-[11px] transition-colors"
           >
             <Github className="h-3.5 w-3.5" />
-            Connect a repo
+            {installations && installations.length > 0 ? "Connect another account" : "Connect a repo"}
           </a>
         ) : (
           <span className="text-muted">
@@ -130,6 +130,14 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
                 <span className="text-[10px] text-muted">
                   connected {new Date(inst.installedAt).toLocaleDateString()}
                 </span>
+                <a
+                  href={`https://github.com/settings/installations/${inst.installationId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center h-6 px-2 border border-line text-muted hover:border-eyeshine-dim hover:text-eyeshine text-[10px] uppercase tracking-wider transition-colors"
+                >
+                  Manage repos
+                </a>
               </div>
             ))
           )}
