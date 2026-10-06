@@ -22,6 +22,12 @@ describe("C1.2 route resolution", () => {
     expect(routeFor("/privacy")).toBe("privacy");
   });
 
+  it("finds the admin overview", () => {
+    // Gated to operators by App.tsx, not by this function - routeFor only
+    // resolves the path, same as /privacy.
+    expect(routeFor("/admin")).toBe("admin");
+  });
+
   it("forgives a trailing slash and a capital letter", () => {
     // Somebody typing /Privacy/ has not made a mistake worth a 404, and a
     // link with a trailing slash is the same page by every convention the
@@ -29,11 +35,12 @@ describe("C1.2 route resolution", () => {
     expect(routeFor("/privacy/")).toBe("privacy");
     expect(routeFor("/Privacy")).toBe("privacy");
     expect(routeFor("/PRIVACY/")).toBe("privacy");
+    expect(routeFor("/Admin/")).toBe("admin");
   });
 
   it("calls everything else unknown", () => {
     expect(routeFor("/dashbord")).toBe("unknown");
-    expect(routeFor("/admin")).toBe("unknown");
+    expect(routeFor("/administrator")).toBe("unknown");
     expect(routeFor("/privacy-policy")).toBe("unknown");
     expect(routeFor("/a/b/c")).toBe("unknown");
   });

@@ -21,6 +21,7 @@ import { useCliRunner } from "./client/06-tools/useCliRunner";
 import { LoadingScreen } from "./client/07-screens/GateScreens";
 import Privacy from "./client/07-screens/Privacy";
 import NotFound from "./client/07-screens/NotFound";
+import AdminDashboard from "./client/07-screens/AdminDashboard";
 import { navigate, routeFor, type Route } from "./client/01-config/route";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
@@ -161,6 +162,11 @@ export default function App() {
     return <WelcomeReveal onDone={() => setJustAuthed(false)} />;
   }
 
+  if (route === "admin") {
+    if (!config.isOperator) return <NotFound path="/admin" onBack={goHome} />;
+    return <AdminDashboard onBack={goHome} />;
+  }
+
   const isDemoVisitor = !auth.session;
   const cliAvailable = config.cliEnabled && !!auth.session;
   
@@ -201,6 +207,11 @@ export default function App() {
         onPrivacy={() => {
           navigate("/privacy");
           setRoute("privacy");
+        }}
+        isOperator={config.isOperator}
+        onAdmin={() => {
+          navigate("/admin");
+          setRoute("admin");
         }}
         historyCount={history.history.length}
         rightView={rightView}

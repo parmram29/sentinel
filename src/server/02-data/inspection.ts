@@ -526,3 +526,50 @@ export async function weaknessCategories(): Promise<
     criticalCount: Number(r.crit),
   }));
 }
+
+
+export interface LedgerStageHealth {
+  stage: string;
+  ran: number;
+  off: number;
+  skipped: number;
+  failed: number;
+}
+
+// Answers the question inspection_step (200) exists to answer cheaply: how
+// often, over the window, did each pipeline stage actually run versus sit
+// off or fail - a report with zero dependency findings reads very
+// differently once this shows "off" 40 times in a row for that stage.
+export async function ledgerStageHealth(
+  days: number,
+): Promise<LedgerStageHealth[]> {
+  if (!hasDatabase()) return [];
+
+  const rows = await query_<{
+    stage: string;
+    outcome: string;
+    n: string;
+  }>(
+    `SELECT s.stage, s.outcome, count(*)::text AS n
+       FROM inspection_step AS s
+       JOIN inspection       AS i ON i.inspection_id = s.inspection_id
+      WHERE i.started_at >= now() - ($1 || ' days')::interval
+      GROUP BY s.stage, s.outcome`,
+    [days],
+  );
+
+  const byStage = new Map<string, LedgerStageHealth>();
+  for (const r of rows) {
+    const entry =
+      byStage.get(r.stage) ??
+      byStage
+        .set(r.stage, { stage: r.stage, ran: 0, off: 0, skipped: 0, failed: 0 })
+        .get(r.stage)!;
+    const n = Number(r.n);
+    if (r.outcome === "ran") entry.ran += n;
+    else if (r.outcome === "off") entry.off += n;
+    else if (r.outcome === "skipped") entry.skipped += n;
+    else if (r.outcome === "failed") entry.failed += n;
+  }
+  return [...byStage.values()].sort((a, b) => a.stage.localeCompare(b.stage));
+}

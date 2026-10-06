@@ -1,16 +1,18 @@
 
 import { useEffect, useRef, useState } from "react";
-import { History, LogOut, Menu, ShieldHalf, UserRound } from "lucide-react";
+import { Gauge, History, LogOut, Menu, ShieldHalf, UserRound } from "lucide-react";
 import { KanaimaLockup } from "../09-brand/KanaimaMark";
 
 interface Props {
-  
+
   terminalOpen: boolean;
   onToggleTerminal: () => void;
   isDemoVisitor: boolean;
   userEmail?: string;
-  
+
   onPrivacy: () => void;
+  isOperator: boolean;
+  onAdmin: () => void;
   historyCount: number;
   rightView: "report" | "history";
   onToggleHistory: () => void;
@@ -35,6 +37,8 @@ export default function AppHeader({
   isDemoVisitor,
   userEmail,
   onPrivacy,
+  isOperator,
+  onAdmin,
   historyCount,
   rightView,
   onToggleHistory,
@@ -129,6 +133,20 @@ export default function AppHeader({
                     <span className="text-eyeshine-dim">{historyCount}</span>
                   )}
                 </button>
+
+                {isOperator && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onAdmin();
+                      setMenuOpen(false);
+                    }}
+                    className={MENU_ITEM}
+                  >
+                    <Gauge className="h-3.5 w-3.5" aria-hidden />
+                    <span className="flex-1">Admin</span>
+                  </button>
+                )}
 
                 <a
                   role="menuitem"

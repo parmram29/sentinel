@@ -29,6 +29,7 @@ import { urlScanRoute } from "../07-routes/url-scan.js";
 import { executeRoute } from "../07-routes/execute.js";
 import { scanRoute } from "../07-routes/scan.js";
 import { hostAuditRoute } from "../07-routes/host.audit.js";
+import { adminOverviewRoute } from "../07-routes/admin.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
@@ -243,6 +244,16 @@ export async function createApp() {
     auditLimiter,
     requireScopeOrSession("audit:read"),
     historyItemRoute,
+  );
+
+
+
+  app.get(
+    "/api/admin/overview",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    adminOverviewRoute,
   );
 
   
