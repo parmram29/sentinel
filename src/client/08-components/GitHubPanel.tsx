@@ -1,12 +1,47 @@
 
 import { useEffect, useState } from "react";
-import { Github, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  ExternalLink,
+  Github,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Wrench,
+} from "lucide-react";
 
 interface Installation {
   installationId: number;
   accountLogin: string;
   installedAt: string;
 }
+
+interface Repo {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  installationId: number;
+  accountLogin: string;
+}
+
+interface Remediation {
+  package: string;
+  ecosystem: "npm" | "PyPI";
+  currentVersion: string;
+  fixedVersion: string;
+  transitive: boolean;
+  advisoryId: string;
+  sourceFile: string;
+}
+
+interface ScanResult {
+  checkedFiles: string[];
+  findingCount: number;
+  remediations: Remediation[];
+}
+
+type RemediationOutcome =
+  | { ok: true; pr: { number: number; htmlUrl: string }; branch: string }
+  | { ok: false; reason: string };
 
 interface Props {
   available: boolean;
@@ -31,19 +66,32 @@ function setupBanner(): { kind: "success" | "error"; text: string } | null {
   }
 }
 
+function remediationKey(repo: string, r: Remediation): string {
+  return `${repo}::${r.package}::${r.fixedVersion}`;
+}
+
 export default function GitHubPanel({ available, githubAppSlug }: Props) {
   const [installations, setInstallations] = useState<Installation[] | null>(null);
+  const [repos, setRepos] = useState<Repo[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [banner] = useState(setupBanner);
+
+  const [scanning, setScanning] = useState<Record<string, boolean>>({});
+  const [scanResults, setScanResults] = useState<Record<string, ScanResult | { error: string }>>({});
+  const [remediating, setRemediating] = useState<Record<string, boolean>>({});
+  const [remediationOutcomes, setRemediationOutcomes] = useState<
+    Record<string, RemediationOutcome>
+  >({});
 
   async function load() {
     setLoading(true);
     try {
-      const res = await fetch("/api/github/installations", { credentials: "same-origin" });
-      if (res.ok) {
-        const body = await res.json();
-        setInstallations(body.installations ?? []);
-      }
+      const [instRes, repoRes] = await Promise.all([
+        fetch("/api/github/installations", { credentials: "same-origin" }),
+        fetch("/api/github/repos", { credentials: "same-origin" }),
+      ]);
+      if (instRes.ok) setInstallations((await instRes.json()).installations ?? []);
+      if (repoRes.ok) setRepos((await repoRes.json()).repos ?? []);
     } finally {
       setLoading(false);
     }
@@ -53,6 +101,66 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
     if (available) void load();
 
   }, [available]);
+
+  async function scanRepo(repo: Repo) {
+    setScanning((s) => ({ ...s, [repo.fullName]: true }));
+    try {
+      const res = await fetch("/api/github/dependency-scan", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installationId: repo.installationId,
+          repo: repo.fullName,
+          ref: repo.defaultBranch,
+        }),
+      });
+      const body = await res.json();
+      setScanResults((s) => ({
+        ...s,
+        [repo.fullName]: res.ok
+          ? {
+              checkedFiles: body.checkedFiles,
+              findingCount: body.findings.length,
+              remediations: body.remediations,
+            }
+          : { error: body.error ?? "Scan failed." },
+      }));
+    } catch {
+      setScanResults((s) => ({
+        ...s,
+        [repo.fullName]: { error: "Could not reach Sentinel's server." },
+      }));
+    } finally {
+      setScanning((s) => ({ ...s, [repo.fullName]: false }));
+    }
+  }
+
+  async function generateFix(repo: Repo, remediation: Remediation) {
+    const key = remediationKey(repo.fullName, remediation);
+    setRemediating((s) => ({ ...s, [key]: true }));
+    try {
+      const res = await fetch("/api/github/remediate", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installationId: repo.installationId,
+          repo: repo.fullName,
+          remediation,
+        }),
+      });
+      const body = await res.json();
+      setRemediationOutcomes((s) => ({ ...s, [key]: body }));
+    } catch {
+      setRemediationOutcomes((s) => ({
+        ...s,
+        [key]: { ok: false, reason: "Could not reach Sentinel's server." },
+      }));
+    } finally {
+      setRemediating((s) => ({ ...s, [key]: false }));
+    }
+  }
 
   if (!available) {
     return (
@@ -145,12 +253,127 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
       </section>
 
       {}
+      {repos && repos.length > 0 && (
+        <section>
+          <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-muted">
+            Repos - scan and treat
+          </div>
+          <div className="flex flex-col gap-2">
+            {repos.map((repo) => {
+              const result = scanResults[repo.fullName];
+              return (
+                <div key={repo.fullName} className="border border-line bg-ground">
+                  <div className="flex items-center gap-2 px-3 py-1.5">
+                    <Github className="h-3.5 w-3.5 shrink-0 text-eyeshine-dim" />
+                    <span className="flex-1 truncate text-bone">{repo.fullName}</span>
+                    <span className="text-[10px] text-muted">{repo.defaultBranch}</span>
+                    <button
+                      onClick={() => void scanRepo(repo)}
+                      disabled={scanning[repo.fullName]}
+                      className="flex items-center gap-1.5 h-6 px-2.5 border border-line text-muted hover:border-eyeshine-dim hover:text-eyeshine disabled:opacity-40 text-[10px] uppercase tracking-wider transition-colors"
+                    >
+                      {scanning[repo.fullName] ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="h-3 w-3" />
+                      )}
+                      Scan dependencies
+                    </button>
+                  </div>
+
+                  {result && "error" in result && (
+                    <div className="border-t border-line px-3 py-2 text-[11px] text-[var(--color-gravity-0)]">
+                      {result.error}
+                    </div>
+                  )}
+
+                  {result && !("error" in result) && (
+                    <div className="border-t border-line px-3 py-2">
+                      {result.checkedFiles.length === 0 ? (
+                        <p className="text-[11px] text-muted">
+                          No package-lock.json or requirements.txt at the root of{" "}
+                          {repo.defaultBranch}.
+                        </p>
+                      ) : result.remediations.length === 0 ? (
+                        <p className="text-[11px] text-muted">
+                          Checked {result.checkedFiles.join(", ")} - nothing with a known fix.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-1.5">
+                          {result.remediations.map((rem) => {
+                            const key = remediationKey(repo.fullName, rem);
+                            const outcome = remediationOutcomes[key];
+                            return (
+                              <div
+                                key={key}
+                                className="flex flex-wrap items-center gap-2 border border-line-soft bg-raised/40 px-2.5 py-1.5"
+                              >
+                                <span className="text-bone">{rem.package}</span>
+                                <span className="text-[10px] text-muted">
+                                  {rem.currentVersion} {"->"} {rem.fixedVersion}
+                                </span>
+                                <span className="text-[10px] text-eyeshine-dim">
+                                  {rem.advisoryId}
+                                </span>
+                                <span className="flex-1" />
+
+                                {outcome?.ok ? (
+                                  <a
+                                    href={outcome.pr.htmlUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center gap-1.5 h-6 px-2.5 border border-eyeshine-dim text-eyeshine text-[10px] uppercase tracking-wider transition-colors"
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    PR #{outcome.pr.number}
+                                  </a>
+                                ) : rem.transitive ? (
+                                  <span className="text-[10px] text-muted">
+                                    transitive - cannot auto-fix
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() => void generateFix(repo, rem)}
+                                    disabled={remediating[key]}
+                                    className="flex items-center gap-1.5 h-6 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground disabled:opacity-40 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                                  >
+                                    {remediating[key] ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Wrench className="h-3 w-3" />
+                                    )}
+                                    Generate fix PR
+                                  </button>
+                                )}
+
+                                {outcome && "reason" in outcome && (
+                                  <p className="w-full text-[10px] text-[var(--color-gravity-0)]">
+                                    {outcome.reason}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {}
       <div className="border border-line bg-raised/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
         <span className="text-ash">How this works.</span> Connecting installs Sentinel's
         GitHub App on the repos you pick - no access token to manage. Every pull request
         opened against a connected repo gets audited automatically: findings post as a
         real PR review comment, and the commit status reflects whether anything blocking
-        was found.
+        was found. "Scan dependencies" checks a repo's current lockfile against known
+        advisories on request, and "Generate fix PR" opens a real pull request bumping
+        the vulnerable package - diagnosis and treatment, not just the former.
       </div>
     </div>
   );
