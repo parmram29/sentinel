@@ -30,6 +30,11 @@ import { executeRoute } from "../07-routes/execute.js";
 import { scanRoute } from "../07-routes/scan.js";
 import { hostAuditRoute } from "../07-routes/host.audit.js";
 import { adminOverviewRoute } from "../07-routes/admin.js";
+import {
+  githubReposRoute,
+  dependencyScanRoute,
+  remediateRoute,
+} from "../07-routes/github-remediate.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
@@ -298,6 +303,30 @@ export async function createApp() {
     rejectBearer,
     requireOperator,
     hostAuditRoute,
+  );
+
+
+
+  app.get(
+    "/api/github/repos",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    githubReposRoute,
+  );
+  app.post(
+    "/api/github/dependency-scan",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    dependencyScanRoute,
+  );
+  app.post(
+    "/api/github/remediate",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    remediateRoute,
   );
 
   
