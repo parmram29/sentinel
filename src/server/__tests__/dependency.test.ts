@@ -255,6 +255,24 @@ describe("3.11 advisories", () => {
     expect(findings[0].remediation).toContain("4.17.19");
   });
 
+  it("carries the same fix as structured data, not just prose", async () => {
+    // 7.15 (auto-remediation PRs) acts on this field directly rather than
+    // parsing "Upgrade lodash to 4.17.19" back out of the finding text.
+    const { scanDependencies } = await loadScanner();
+    const { remediations } = await scanDependencies("package-lock.json", lock);
+
+    expect(remediations).toEqual([
+      {
+        package: "lodash",
+        ecosystem: "npm",
+        currentVersion: "4.17.15",
+        fixedVersion: "4.17.19",
+        transitive: false,
+        advisoryId: "CVE-2020-8203",
+      },
+    ]);
+  });
+
   it("says nothing about the packages with no advisories", async () => {
     const { scanDependencies } = await loadScanner();
     const { findings, checked } = await scanDependencies("package-lock.json", lock);

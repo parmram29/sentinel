@@ -4,7 +4,7 @@ import type { Finding } from "../../types.js";
 import { reportSeverity, scoreVector, type CvssScore } from "../../lib/cvss.js";
 import { kevEntryFor } from "./kev.js";
 import { nvdEnabled, nvdVector } from "./nvd.js";
-import { parseLockfile, type Dependency } from "./lockfile.js";
+import { parseLockfile, type Dependency, type Ecosystem } from "./lockfile.js";
 
 const OSV_URL = () => envStr("OSV_BASE_URL", "https://api.osv.dev");
 
@@ -204,9 +204,23 @@ export async function classifyAdvisory(vuln: OsvVuln): Promise<AdvisoryAssessmen
   return { id, fixed, severity, kev, scoreLine, kevLine };
 }
 
+// What a finding's remediation prose says ("upgrade lodash to 4.17.21") as
+// data a program can act on, for 06-github/remediate.ts (7.15). Kept
+// separate from Finding rather than widening it, because every other
+// caller of scanDependencies has no use for this and no reason to carry it.
+export interface DependencyRemediation {
+  package: string;
+  ecosystem: Ecosystem;
+  currentVersion: string;
+  fixedVersion: string;
+  transitive: boolean;
+  advisoryId: string;
+}
+
 export interface DependencyScanResult {
   findings: Finding[];
-  
+  remediations: DependencyRemediation[];
+
   checked: number;
   skipped: Array<{ raw: string; reason: string }>;
 }
@@ -216,7 +230,12 @@ export async function scanDependencies(
   filename: string,
   source: string,
 ): Promise<DependencyScanResult> {
-  const empty: DependencyScanResult = { findings: [], checked: 0, skipped: [] };
+  const empty: DependencyScanResult = {
+    findings: [],
+    remediations: [],
+    checked: 0,
+    skipped: [],
+  };
   if (!DEPENDENCY_SCAN) return empty;
 
   const parsed = parseLockfile(filename, source);
@@ -235,6 +254,7 @@ export async function scanDependencies(
   }
 
   const findings: Finding[] = [];
+  const remediations: DependencyRemediation[] = [];
 
   for (const dep of parsed.dependencies) {
     const vulns = advisories.get(`${dep.name}@${dep.version}`);
@@ -245,10 +265,21 @@ export async function scanDependencies(
         ? `It is a transitive dependency, so nothing in your manifest asked for it directly.`
         : `It is a direct dependency.`;
 
-      
-      
+
+
       const { id, fixed, severity, kev, scoreLine, kevLine } =
         await classifyAdvisory(vuln);
+
+      if (fixed) {
+        remediations.push({
+          package: dep.name,
+          ecosystem: dep.ecosystem,
+          currentVersion: dep.version,
+          fixedVersion: fixed,
+          transitive: dep.transitive,
+          advisoryId: id,
+        });
+      }
 
       findings.push({
         finding: `${dep.name} ${dep.version} is affected by ${id}. ${vuln.summary ?? "See the advisory for details."}${scoreLine}${kevLine} ${where}`,
@@ -276,5 +307,10 @@ export async function scanDependencies(
     }
   }
 
-  return { findings, checked: parsed.dependencies.length, skipped: parsed.skipped };
+  return {
+    findings,
+    remediations,
+    checked: parsed.dependencies.length,
+    skipped: parsed.skipped,
+  };
 }
