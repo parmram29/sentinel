@@ -312,20 +312,35 @@ export default function AdminDashboard({ onBack }: { onBack: () => void }) {
                 <p className="font-mono text-xs text-muted">Nothing recorded yet.</p>
               ) : (
                 <div className="flex flex-col divide-y divide-line-soft">
-                  {data.events.map((e, i) => (
-                    <div key={i} className="flex items-center justify-between py-2 font-mono text-[11px]">
-                      <div className="flex items-center gap-3">
-                        <span className="text-muted">
-                          {new Date(e.ts).toLocaleString()}
-                        </span>
-                        <span style={{ color: SEVERITY_COLOR[e.severity] ?? undefined }}>
-                          {e.severity}
-                        </span>
-                        <span className="text-ash">{e.event}</span>
+                  {data.events.map((e, i) => {
+                    const attack =
+                      typeof e.details?.attack === "string" ? e.details.attack : null;
+                    return (
+                      <div key={i} className="flex items-center justify-between py-2 font-mono text-[11px]">
+                        <div className="flex items-center gap-3">
+                          <span className="text-muted">
+                            {new Date(e.ts).toLocaleString()}
+                          </span>
+                          <span style={{ color: SEVERITY_COLOR[e.severity] ?? undefined }}>
+                            {e.severity}
+                          </span>
+                          <span className="text-ash">{e.event}</span>
+                          {attack && (
+                            <a
+                              href={`https://attack.mitre.org/techniques/${attack.replace(".", "/")}/`}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="text-muted underline"
+                              title="MITRE ATT&CK technique"
+                            >
+                              ATT&amp;CK {attack}
+                            </a>
+                          )}
+                        </div>
+                        <span className="text-muted">{e.ip}</span>
                       </div>
-                      <span className="text-muted">{e.ip}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </Card>
