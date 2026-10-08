@@ -29,8 +29,12 @@
  *      for a multi-instance deployment - see the note above tokenCache).
  */
 import crypto from "crypto";
+import { envStr } from "../01-config/env.js";
 
-const API = "https://api.github.com";
+// Overridable the same way client.ts's own API() is, for the same reason:
+// a test can point this at a real local server standing in for GitHub
+// instead of either hitting the network or mocking fetch.
+const API = () => envStr("GITHUB_API_URL", "https://api.github.com");
 
 export function hasGithubApp(): boolean {
   return Boolean(process.env.GITHUB_APP_ID && process.env.GITHUB_APP_PRIVATE_KEY);
@@ -95,7 +99,7 @@ export async function installationToken(installationId: number): Promise<string>
     return cached.token;
   }
 
-  const res = await fetch(`${API}/app/installations/${installationId}/access_tokens`, {
+  const res = await fetch(`${API()}/app/installations/${installationId}/access_tokens`, {
     method: "POST",
     headers: {
       accept: "application/vnd.github+json",

@@ -8,6 +8,8 @@ import { timingSafeCompare } from "../03-security/compare.js";
 import { enqueueAudit } from "../02-data/queue.js";
 import { auditPullRequest, shouldAudit } from "../06-github/pull-request.js";
 import { removeInstallation } from "../02-data/github-installation.js";
+import { fileAtRef, hasGithub } from "../06-github/client.js";
+import { hasGithubApp, installationToken } from "../06-github/app-auth.js";
 
 const AUDITABLE = /\.(ts|tsx|js|jsx|py|go|rb|java|cs|php|tf|yaml|yml|json|toml|sh)$/i;
 const MAX_FILES = 10;
@@ -104,18 +106,6 @@ export async function webhookRoute(req: Request, res: Response) {
   if (event !== "push")
     return res.status(200).json({ message: `Event '${event}' acknowledged.` });
 
-  // RESUME(github-app-push-token) KNOWN
-  //   This push-event path still reads raw.githubusercontent.com directly
-  //   with the legacy single GITHUB_TOKEN (or no auth at all for public
-  //   repos), unlike the pull_request path above, which resolves a
-  //   per-installation token via installationToken() in app-auth.ts. A
-  //   multi-tenant installer whose repo is private, with only the App
-  //   installed and no legacy GITHUB_TOKEN configured, gets silent 404s
-  //   here. Threading payload.installation?.id through to an
-  //   installation-token-aware fetch would close this the same way
-  //   pull-request.ts already does - the pattern exists, it just has not
-  //   been applied to this second code path yet.
-
   let payload: any;
   try {
     payload = JSON.parse(req.body.toString());
@@ -127,8 +117,9 @@ export async function webhookRoute(req: Request, res: Response) {
   const branch = (payload.ref as string)?.replace("refs/heads/", "");
   const commitSha = payload.after;
   const pusher = payload.pusher?.name ?? "unknown";
+  const installationId = payload.installation?.id as number | undefined;
 
-  
+
   const changedFiles = new Set<string>();
   for (const commit of payload.commits ?? [])
     [...(commit.added ?? []), ...(commit.modified ?? [])].forEach((f: string) =>
@@ -142,27 +133,43 @@ export async function webhookRoute(req: Request, res: Response) {
   if (filesToAudit.length === 0)
     return res.json({ message: "No auditable files.", branch, pusher });
 
-  
-  const headers: Record<string, string> = { "User-Agent": "Sentinel-Lite/2.0" };
-  if (process.env.GITHUB_TOKEN)
-    headers["Authorization"] = `Bearer ${process.env.GITHUB_TOKEN}`;
+  // Same credential resolution as auditPullRequest in 06-github/pull-request.ts:
+  // an installation on the payload gets a per-installation token, so a
+  // multi-tenant installer's PRIVATE repo is readable with only the App
+  // installed and no legacy GITHUB_TOKEN configured - this path used to call
+  // raw.githubusercontent.com directly with GITHUB_TOKEN only (or no auth at
+  // all), which 404s silently on exactly that repo.
+  const usingApp = installationId !== undefined && hasGithubApp();
+  if (!usingApp && !hasGithub()) {
+    siem("WARN", "WEBHOOK_AUDIT_SKIPPED", ip, rid, {
+      repo,
+      reason: "no GitHub credential, so there is nowhere to read the files from",
+    });
+    return res.json({ message: "No GitHub credential configured.", branch, pusher });
+  }
 
-  
-  
-  
-  
+  let token: string | undefined;
+  if (usingApp) {
+    try {
+      token = await installationToken(installationId!);
+    } catch (err) {
+      siem("HIGH", "WEBHOOK_AUDIT_FAILED", ip, rid, {
+        repo,
+        reason: "could not mint installation token",
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return res.json({ message: "Could not authenticate to GitHub." });
+    }
+  }
+
+  // fileAtRef (06-github/client.ts), not a hand-rolled raw.githubusercontent.com
+  // fetch: it already carries the Contents-API auth, timeout and error
+  // handling the pull_request path above relies on, and an installation
+  // token is only valid against the API host, not the raw content host.
   const fileContents: Array<{ path: string; body: string }> = [];
   for (const file of filesToAudit) {
-    try {
-      const r = await fetch(
-        `https://raw.githubusercontent.com/${repo}/${commitSha}/${file}`,
-        { headers },
-      );
-      if (r.ok)
-        fileContents.push({ path: file, body: (await r.text()).slice(0, FILE_CAP) });
-    } catch {
-      
-    }
+    const body = await fileAtRef(repo, commitSha, file, token);
+    if (body !== null) fileContents.push({ path: file, body: body.slice(0, FILE_CAP) });
   }
 
   if (fileContents.length === 0)
