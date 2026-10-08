@@ -71,19 +71,48 @@ draft PR if none is open.
 
 ## Current state
 
-- 913 tests (165 need a database and skip without `DATABASE_URL`).
-- Phase 9 (host audit) is complete: facts, posture, packages, the host
-  detector (3.19) and the `/api/host/audit` route (7.13). Phases 10-12 are
-  planned; see `docs/RESUME.md` and the task list.
-- **SIEM Phase 1 is fully closed.** Ingestion (syslog receiver, parsers,
-  `POST /api/events`, the canonical `event` table from migration 210) existed
-  for a while with no way to read any of it back - not a dashboard, not an
-  API. 7.16 closed that: `queryEvents`/`eventByRef` in `03-ingest/event.ts`,
-  `GET /api/events/log[/:ref]`, and a filterable section in the admin
-  dashboard. Click an actor or source IP in it and the list re-filters to
-  that entity - cheap pivoting, not a separate feature. Phase 2 (correlation
-  rules - "N failed logins from one IP in T minutes" as an actual fired
-  alert, not just a visible pattern) is the next planned piece.
+- 920 tests (172 need a database and skip without `DATABASE_URL`) - 919
+  passed / 1 skipped the first time this session actually ran the whole
+  suite against a real local Postgres instead of trusting `describe.skip`.
+  That run earned its keep: it surfaced two real bugs (below) that lint,
+  typecheck, and a no-`DATABASE_URL` test run had all been reporting as
+  green. If something DB-related looks subtly wrong and the usual checks
+  all pass, that is a reason to doubt the checks, not the bug report - spin
+  up Postgres locally and run the integration suite for real before
+  assuming the code is fine.
+- **SIEM Phase 1 and Phase 2 are both closed.** Ingestion (syslog receiver,
+  parsers, `POST /api/events`, the canonical `event` table from migration
+  210) existed for a while with no way to read any of it back - not a
+  dashboard, not an API. 7.16 closed that: `queryEvents`/`eventByRef` in
+  `03-ingest/event.ts`, `GET /api/events/log[/:ref]`, and a filterable
+  section in the admin dashboard. Click an actor or source IP in it and the
+  list re-filters to that entity - cheap pivoting, not a separate feature.
+  7.17 (`03-ingest/correlate.ts`) closed Phase 2: brute-force detection
+  (5 auth failures for one actor or source IP in 5 minutes, HIGH) and
+  LOGIN_AFTER_BRUTE_FORCE (a success right after such a streak, CRITICAL -
+  the attack appears to have worked, not just been attempted), fired
+  through `guard_event` via `runCorrelationPass`, called fire-and-forget
+  from `ingestEvents`. Its dedupe logic shipped as a SELECT-then-INSERT and
+  the first real-database run of its own test caught a genuine race -
+  two correlation passes landing close together could both see "not fired
+  yet" and both insert. Fixed with `INSERT ... WHERE NOT EXISTS` serialized
+  by `pg_advisory_xact_lock` on `(signal, entity)`, transaction-scoped so
+  it self-releases at commit. No dedicated alert table; no third rule
+  planned until real traffic asks for one.
+- **`isOperatorEmail`/`requireOperator` in `05-auth/access.ts` read
+  `ALLOWED_OPERATORS` fresh on every call - it is a function, not a `Set`
+  computed once at module load.** That same real-database run turned every
+  operator-gated route test into a 403, including files run completely
+  alone. The old code built the Set once at import time; ES module imports
+  evaluate before the importing file's own top-level statements do, so a
+  test's `process.env.ALLOWED_OPERATORS = "..."` line - even written above
+  its own imports for a human reading top to bottom - actually ran after
+  `access.ts` had already read the env var empty. If you see a surprise 403
+  in a test that sets this env var, this is almost certainly not that bug
+  anymore, but check that the allowlist actually includes every account the
+  test authenticates as - `github-remediate.integration.test.ts`'s outsider
+  account was missing from it for exactly this reason and nothing caught it
+  until this run.
 - **Operator admin overview** (7.14, `/admin`, operator-only, in the header
   menu): budget remaining, detector health per pipeline stage over 7 days
   (ran/off/skipped/failed, per `inspection_step`/200), recent inspections,
