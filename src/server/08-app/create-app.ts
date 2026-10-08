@@ -35,6 +35,7 @@ import {
   dependencyScanRoute,
   remediateRoute,
 } from "../07-routes/github-remediate.js";
+import { eventLogRoute, eventLogItemRoute } from "../07-routes/event-log.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
@@ -327,6 +328,23 @@ export async function createApp() {
     rejectBearer,
     requireOperator,
     remediateRoute,
+  );
+
+
+
+  app.get(
+    "/api/events/log",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    eventLogRoute,
+  );
+  app.get(
+    "/api/events/log/:ref",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    eventLogItemRoute,
   );
 
   

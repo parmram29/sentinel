@@ -1,6 +1,6 @@
 
 import type { PoolClient } from "pg";
-import { hasDatabase, transaction } from "../02-data/pool.js";
+import { hasDatabase, query, transaction } from "../02-data/pool.js";
 
 
 export const EVENT_CLASSES = [
@@ -195,4 +195,172 @@ export async function ingestEvents(
   });
 
   return { accepted: accepted.length, rejected, refs };
+}
+
+
+// ===========================================================================
+//  THE READ PATH (7.16) - the half of Phase 1 that ingestion alone isn't
+// ===========================================================================
+//
+//  Events have been flowing in through ingestEvents (syslog receiver,
+//  POST /api/events) since migration 210, with no way to see any of them
+//  again - not a dashboard, not an API, nothing. This is that path. Every
+//  filter below exists because migration 210 built an index for it
+//  (ix_event_time, ix_event_class_time, ix_event_src_ip, ix_event_actor,
+//  ix_event_message_search) - there is no filter here the table cannot
+//  already serve cheaply.
+
+export interface EventQuery {
+  limit: number;
+  offset: number;
+  tenantId?: number | null;
+  eventClass?: EventClass;
+  actor?: string;
+  srcIp?: string;
+  q?: string;
+}
+
+export interface EventRow {
+  ref: string;
+  occurredAt: string;
+  receivedAt: string;
+  sourceType: string;
+  sourceName: string;
+  class: string;
+  activity: string;
+  actor: string | null;
+  target: string | null;
+  srcIp: string | null;
+  dstIp: string | null;
+  outcome: string | null;
+  severity: number;
+  message: string | null;
+}
+
+function rowToEvent(r: {
+  public_ref: string;
+  occurred_at: Date;
+  received_at: Date;
+  source_type: string;
+  source_name: string;
+  class: string;
+  activity: string;
+  actor: string | null;
+  target: string | null;
+  src_ip: string | null;
+  dst_ip: string | null;
+  outcome: string | null;
+  severity: number;
+  message: string | null;
+}): EventRow {
+  return {
+    ref: r.public_ref,
+    occurredAt: r.occurred_at.toISOString(),
+    receivedAt: r.received_at.toISOString(),
+    sourceType: r.source_type,
+    sourceName: r.source_name,
+    class: r.class,
+    activity: r.activity,
+    actor: r.actor,
+    target: r.target,
+    srcIp: r.src_ip,
+    dstIp: r.dst_ip,
+    outcome: r.outcome,
+    severity: r.severity,
+    message: r.message,
+  };
+}
+
+
+export async function queryEvents(
+  opts: EventQuery,
+): Promise<{ total: number; items: EventRow[] }> {
+  if (!hasDatabase()) return { total: 0, items: [] };
+
+  const params = [
+    opts.tenantId ?? null,
+    opts.eventClass ?? null,
+    opts.actor ?? null,
+    opts.srcIp ?? null,
+    opts.q ?? null,
+  ];
+
+  const where = `
+     WHERE ($1::bigint IS NULL OR tenant_id = $1)
+       AND ($2::text   IS NULL OR class = $2)
+       AND ($3::text   IS NULL OR actor = $3)
+       AND ($4::inet   IS NULL OR src_ip = $4)
+       AND ($5::text   IS NULL OR message_search @@ websearch_to_tsquery('english', $5))`;
+
+  const totalRows = await query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM event ${where}`,
+    params,
+  );
+
+  const rows = await query<{
+    public_ref: string;
+    occurred_at: Date;
+    received_at: Date;
+    source_type: string;
+    source_name: string;
+    class: string;
+    activity: string;
+    actor: string | null;
+    target: string | null;
+    src_ip: string | null;
+    dst_ip: string | null;
+    outcome: string | null;
+    severity: number;
+    message: string | null;
+  }>(
+    `SELECT public_ref, occurred_at, received_at, source_type, source_name,
+            class, activity, actor, target, src_ip::text, dst_ip::text,
+            outcome, severity, message
+       FROM event
+       ${where}
+      ORDER BY occurred_at DESC
+      LIMIT $6 OFFSET $7`,
+    [...params, opts.limit, opts.offset],
+  );
+
+  return {
+    total: Number(totalRows[0]?.n ?? 0),
+    items: rows.map(rowToEvent),
+  };
+}
+
+
+export async function eventByRef(
+  ref: string,
+): Promise<(EventRow & { raw: Record<string, unknown> }) | null> {
+  if (!hasDatabase()) return null;
+  if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
+
+  const rows = await query<{
+    public_ref: string;
+    occurred_at: Date;
+    received_at: Date;
+    source_type: string;
+    source_name: string;
+    class: string;
+    activity: string;
+    actor: string | null;
+    target: string | null;
+    src_ip: string | null;
+    dst_ip: string | null;
+    outcome: string | null;
+    severity: number;
+    message: string | null;
+    raw: Record<string, unknown>;
+  }>(
+    `SELECT public_ref, occurred_at, received_at, source_type, source_name,
+            class, activity, actor, target, src_ip::text, dst_ip::text,
+            outcome, severity, message, raw
+       FROM event
+      WHERE public_ref = $1`,
+    [ref],
+  );
+  if (rows.length === 0) return null;
+
+  return { ...rowToEvent(rows[0]), raw: rows[0].raw ?? {} };
 }
