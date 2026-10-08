@@ -1,6 +1,7 @@
 
 import type { PoolClient } from "pg";
 import { hasDatabase, query, transaction } from "../02-data/pool.js";
+import { runCorrelationPass } from "./correlate.js";
 
 
 export const EVENT_CLASSES = [
@@ -192,6 +193,19 @@ export async function ingestEvents(
       out.push(row.rows[0].public_ref);
     }
     return out;
+  });
+
+  // Fire-and-forget, deliberately: correlation is detection running on top
+  // of storage that already succeeded, not a condition of it. Awaiting it
+  // here would let a slow correlation query (or a bug in one) make
+  // ingestion itself time out. A rule that never gets to run is a missed
+  // alert; a syslog sender backpressured by a slow collector is dropped
+  // events, which is worse.
+  void runCorrelationPass(accepted).catch((err) => {
+    console.error(
+      "[correlate] pass failed, ingestion itself still succeeded:",
+      err instanceof Error ? err.message : err,
+    );
   });
 
   return { accepted: accepted.length, rejected, refs };
