@@ -311,6 +311,10 @@ export async function queryEvents(
     params,
   );
 
+  // host(src_ip), not src_ip::text: casting inet straight to text keeps a
+  // "/32" suffix on every address ("203.0.113.7/32"), which 03-ingest/
+  // correlate.ts hit directly while wiring the same column to the
+  // detect.ts rule engine. host() strips the mask back to a plain address.
   const rows = await query<{
     public_ref: string;
     occurred_at: Date;
@@ -328,7 +332,7 @@ export async function queryEvents(
     message: string | null;
   }>(
     `SELECT public_ref, occurred_at, received_at, source_type, source_name,
-            class, activity, actor, target, src_ip::text, dst_ip::text,
+            class, activity, actor, target, host(src_ip) AS src_ip, host(dst_ip) AS dst_ip,
             outcome, severity, message
        FROM event
        ${where}
@@ -368,7 +372,7 @@ export async function eventByRef(
     raw: Record<string, unknown>;
   }>(
     `SELECT public_ref, occurred_at, received_at, source_type, source_name,
-            class, activity, actor, target, src_ip::text, dst_ip::text,
+            class, activity, actor, target, host(src_ip) AS src_ip, host(dst_ip) AS dst_ip,
             outcome, severity, message, raw
        FROM event
       WHERE public_ref = $1`,
