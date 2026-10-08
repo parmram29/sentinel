@@ -72,6 +72,22 @@ export const RULES: DetectionRule[] = [
     windowMinutes: 5,
   },
   {
+    // Same pattern as ssh-brute-force, grouped by account instead of
+    // address - the two catch different shapes of the same attack: one
+    // source trying many accounts (srcIp) versus one account being tried
+    // from many sources, or through a rotating-IP botnet (actor). A rule
+    // engine that only had one of these would miss the other.
+    id: "ssh-brute-force-by-actor",
+    title: "SSH brute force: repeated failed logins against one account",
+    severity: 1,
+    attack: "T1110",
+    kind: "threshold",
+    match: { class: "authentication", activity: "failed-login" },
+    groupBy: "actor",
+    count: 5,
+    windowMinutes: 5,
+  },
+  {
     id: "web-probe",
     title: "Web scanning: many rejected requests from one source",
     severity: 2,
@@ -93,7 +109,7 @@ export const RULES: DetectionRule[] = [
 ];
 
 
-const MAX_SAMPLE_REFS = 20;
+export const MAX_SAMPLE_REFS = 20;
 
 
 export function matchesEvent(e: EventRow, m: EventMatch): boolean {

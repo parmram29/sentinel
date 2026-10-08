@@ -9,7 +9,12 @@
     "The clean cases (expected: []) are the valuable half. A rule that fires on a",
     "brute-force burst but also fires on four failures, or merges two IPs, is a",
     "tripwire, not a detector. Those below-threshold and cross-entity cases are",
-    "what separate the two.",
+    "what separate the two. The same applies across the two threshold rules that",
+    "share one shape but group differently - ssh-brute-force (by address) and",
+    "ssh-brute-force-by-actor (by account): a burst that crosses one rule's",
+    "threshold often legitimately crosses the other's too (same account, one",
+    "address), and a case that is clean for one is not automatically clean for",
+    "both.",
     "A burst: count events for one srcIp/actor, starting at startSec past a fixed",
     "base, spaced everySec apart. window is 5 minutes for every threshold rule."
   ],
@@ -21,7 +26,8 @@
         { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 5, "startSec": 0, "everySec": 10 }
       ],
       "expected": [
-        { "rule": "ssh-brute-force", "entity": "203.0.113.7", "attack": "T1110", "note": "5 failures >= threshold of 5 inside the 5-minute window" }
+        { "rule": "ssh-brute-force", "entity": "203.0.113.7", "attack": "T1110", "note": "5 failures >= threshold of 5 inside the 5-minute window" },
+        { "rule": "ssh-brute-force-by-actor", "entity": "root", "attack": "T1110", "note": "the same 5 failures all hit one account too - both views legitimately fire" }
       ]
     },
     {
@@ -31,7 +37,8 @@
         { "srcIp": "203.0.113.9", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 5, "startSec": 0, "everySec": 75 }
       ],
       "expected": [
-        { "rule": "ssh-brute-force", "entity": "203.0.113.9", "attack": "T1110", "note": "0..300s is a 300s span, equal to the window, not beyond it" }
+        { "rule": "ssh-brute-force", "entity": "203.0.113.9", "attack": "T1110", "note": "0..300s is a 300s span, equal to the window, not beyond it" },
+        { "rule": "ssh-brute-force-by-actor", "entity": "root", "attack": "T1110", "note": "same window-edge timing applies to the account view" }
       ]
     },
     {
@@ -43,7 +50,8 @@
       ],
       "expected": [
         { "rule": "ssh-brute-force", "entity": "203.0.113.7", "attack": "T1110", "note": "each address is grouped on its own" },
-        { "rule": "ssh-brute-force", "entity": "198.51.100.9", "attack": "T1110", "note": "grouping never merges two sources" }
+        { "rule": "ssh-brute-force", "entity": "198.51.100.9", "attack": "T1110", "note": "grouping never merges two sources" },
+        { "rule": "ssh-brute-force-by-actor", "entity": "root", "attack": "T1110", "note": "both bursts share one account - the actor view correctly sees a single brute force spread across two addresses, where the address view sees two separate ones" }
       ]
     },
     {
@@ -83,11 +91,22 @@
       "expected": []
     },
     {
-      "name": "clean-two-ips-under-threshold",
-      "title": "Two addresses each below the threshold must not be merged",
+      "name": "ssh-brute-force-by-actor-across-ips",
+      "title": "Two addresses each below the address threshold, but one account over it",
       "bursts": [
         { "srcIp": "203.0.113.7", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 3, "startSec": 0, "everySec": 5 },
         { "srcIp": "198.51.100.9", "class": "authentication", "activity": "failed-login", "actor": "root", "outcome": "failure", "count": 3, "startSec": 0, "everySec": 5 }
+      ],
+      "expected": [
+        { "rule": "ssh-brute-force-by-actor", "entity": "root", "attack": "T1110", "note": "3+3=6 failures against one account, spread across two addresses specifically to stay under either address's own threshold - exactly the evasion ssh-brute-force-by-actor exists to catch" }
+      ]
+    },
+    {
+      "name": "clean-two-actors-under-threshold",
+      "title": "Two accounts each below the account threshold, from their own addresses",
+      "bursts": [
+        { "srcIp": "203.0.113.91", "class": "authentication", "activity": "failed-login", "actor": "alice", "outcome": "failure", "count": 3, "startSec": 0, "everySec": 5 },
+        { "srcIp": "203.0.113.92", "class": "authentication", "activity": "failed-login", "actor": "bob", "outcome": "failure", "count": 3, "startSec": 0, "everySec": 5 }
       ],
       "expected": []
     },
