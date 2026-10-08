@@ -71,9 +71,27 @@ draft PR if none is open.
 
 ## Current state
 
-- 922 tests (172 need a database and skip without `DATABASE_URL`) - 921
+- 943 tests (172 need a database and skip without `DATABASE_URL`) - 942
   passed / 1 skipped, run against a real local Postgres rather than
   trusting `describe.skip`.
+- **Two RESUME markers closed: `secret-in-argv` and `github-app-push-token`.**
+  `secret.ts` has a third detection tier now, alongside published-issuer and
+  high-entropy: a `user:password` pair passed to curl's `-u`/`--user`
+  (anchored on the flag, not the colon, so a bare `host:port` or a
+  `make: Entering directory` log line never comes close - and it still has
+  to clear the same entropy/ignore-list gates tier 2 uses). Scores 1.0
+  precision/recall against the real labelled corpus now, up from the
+  97.3% recall the marker recorded. `webhook.ts`'s push-event path reads
+  file contents through `fileAtRef` with a per-installation token when the
+  payload names one (same resolution `pull-request.ts` already did),
+  instead of a hand-rolled `raw.githubusercontent.com` fetch with only the
+  legacy `GITHUB_TOKEN` - closing the silent-404-on-a-private-repo gap for
+  a multi-tenant installer. Neither `app-auth.ts` nor `webhook.ts` had any
+  test coverage before this; both do now (`app-auth.test.ts`,
+  `webhook.test.ts`), including making `app-auth.ts`'s API base URL
+  respect `GITHUB_API_URL` the same way `client.ts`'s already did, which is
+  what let `installationToken` be tested against a real local server
+  instead of the real GitHub API for the first time.
   That run earned its keep: it surfaced two real bugs (below) that lint,
   typecheck, and a no-`DATABASE_URL` test run had all been reporting as
   green. If something DB-related looks subtly wrong and the usual checks
