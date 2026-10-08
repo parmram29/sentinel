@@ -13,7 +13,7 @@ decided about.
 |---|---|---|
 | **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 8 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 6 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -192,36 +192,3 @@ and the nmap structural test runs green - the parser matches genuine
 output, not just the synthetic sample. nikto-real.txt is still a
 PLACEHOLDER; drop a real `nikto -host ...` capture in and its structural
 test activates too. See eval/scan-fixtures/README.md.
-
-### secret-in-argv
-
-`src/server/03-detect/secret.ts:179`
-
-A credential passed as a command argument is missed:
-
-    curl -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" https://...
-
-Both tiers need an anchor this has none of - no issuer prefix, and no
-assignment to a secret-sounding name for the entropy tier to hang on.
-eval/corpus/backup-cron.sh is labelled and LEFT FAILING on purpose, so
-recall reads 97.3% rather than 100%.
-
-Fixing it means a third rule shape matching user:password inside an
-argument. Do that against the 43 clean cases: the risk is flagging
-every host:port pair and every "make: entry" in a log line, and the
-clean half of the corpus is what will tell you.
-
-### github-app-push-token
-
-`src/server/07-routes/webhook.ts:107`
-
-This push-event path still reads raw.githubusercontent.com directly
-with the legacy single GITHUB_TOKEN (or no auth at all for public
-repos), unlike the pull_request path above, which resolves a
-per-installation token via installationToken() in app-auth.ts. A
-multi-tenant installer whose repo is private, with only the App
-installed and no legacy GITHUB_TOKEN configured, gets silent 404s
-here. Threading payload.installation?.id through to an
-installation-token-aware fetch would close this the same way
-pull-request.ts already does - the pattern exists, it just has not
-been applied to this second code path yet.

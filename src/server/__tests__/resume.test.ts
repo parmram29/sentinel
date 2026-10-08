@@ -75,7 +75,15 @@ describe("phase 11 the markers are usable a month from now", () => {
     expect(ids).toContain("rulepack-effect");
     expect(ids).toContain("multi-tenant-identity");
     expect(ids).toContain("multi-tenant-ledger");
-    expect(ids).toContain("secret-in-argv");
+    expect(ids).toContain("scan-fixtures");
+
+    // secret-in-argv and github-app-push-token were resolved (a third
+    // detection tier in secret.ts; installation-token threading in
+    // webhook.ts's push path) - gone, not just renamed, is the proof the
+    // fix actually removed the marker rather than leaving it to rot next
+    // to code that no longer matches what it describes.
+    expect(ids).not.toContain("secret-in-argv");
+    expect(ids).not.toContain("github-app-push-token");
   });
 
   it("gives every marker a unique id", async () => {
