@@ -71,9 +71,9 @@ draft PR if none is open.
 
 ## Current state
 
-- 920 tests (172 need a database and skip without `DATABASE_URL`) - 919
-  passed / 1 skipped the first time this session actually ran the whole
-  suite against a real local Postgres instead of trusting `describe.skip`.
+- 922 tests (172 need a database and skip without `DATABASE_URL`) - 921
+  passed / 1 skipped, run against a real local Postgres rather than
+  trusting `describe.skip`.
   That run earned its keep: it surfaced two real bugs (below) that lint,
   typecheck, and a no-`DATABASE_URL` test run had all been reporting as
   green. If something DB-related looks subtly wrong and the usual checks
@@ -87,8 +87,7 @@ draft PR if none is open.
   `03-ingest/event.ts`, `GET /api/events/log[/:ref]`, and a filterable
   section in the admin dashboard. Click an actor or source IP in it and the
   list re-filters to that entity - cheap pivoting, not a separate feature.
-  7.17 (`03-ingest/correlate.ts`) closed Phase 2: brute-force detection
-  (5 auth failures for one actor or source IP in 5 minutes, HIGH) and
+  7.17 (`03-ingest/correlate.ts`) closed Phase 2: brute-force detection and
   LOGIN_AFTER_BRUTE_FORCE (a success right after such a streak, CRITICAL -
   the attack appears to have worked, not just been attempted), fired
   through `guard_event` via `runCorrelationPass`, called fire-and-forget
@@ -97,8 +96,38 @@ draft PR if none is open.
   two correlation passes landing close together could both see "not fired
   yet" and both insert. Fixed with `INSERT ... WHERE NOT EXISTS` serialized
   by `pg_advisory_xact_lock` on `(signal, entity)`, transaction-scoped so
-  it self-releases at commit. No dedicated alert table; no third rule
-  planned until real traffic asks for one.
+  it self-releases at commit.
+- **MITRE ATT&CK tagging turned out to already be half-built, and
+  correlate.ts had accidentally duplicated it.** `03-ingest/detect.ts` -
+  built earlier in this project, the kind of thing that can fall out of
+  view across a long session's own context compaction - already had a
+  declarative rule table (`RULES`) where every rule carries a real ATT&CK
+  technique id, wired to an on-demand `GET /api/detections`, with its own
+  tests and a labelled eval corpus (`eval/detect-corpus.json`, EVAL 4). It
+  had no UI and nothing ran it automatically. Meanwhile correlate.ts's
+  brute-force check above was independently built this session, with no
+  ATT&CK tags, covering the same "5 failures in 5 minutes" ground with its
+  own separately-maintained threshold - two detectors that would have
+  silently drifted apart over time. Consolidated: correlate.ts now runs
+  detect.ts's `RULES`/`matchesEvent`/`runDetections` directly instead of
+  hand-written counting logic, so the live/automatic/persisted path and
+  the on-demand path can never disagree about what counts as a match.
+  Added a fourth rule, `ssh-brute-force-by-actor` (groups by account
+  instead of address - catches one account hit from many addresses, which
+  the address-grouped rule alone would miss), and wired `web-probe`
+  (T1595) and `root-direct-login` (T1078.003) - previously on-demand
+  only - into the live path too. `guard_event.detail.attack` now carries
+  the technique id on every correlation hit, surfaced in the admin
+  dashboard's "Recent security events" card as a link to
+  attack.mitre.org. LOGIN_AFTER_BRUTE_FORCE stays its own bespoke check
+  (tagged T1078) - it is a streak-then-single shape that detect.ts's
+  single/threshold taxonomy does not describe, not worth forcing in.
+  Chasing this down also surfaced a real, independent bug: `src_ip::text`
+  keeps a Postgres `/32` suffix on every address; `host(src_ip)` does not.
+  detect.ts already used `host()`; correlate.ts's new code did not
+  (fixed), and neither did the 7.16 read path in `event.ts` - the admin
+  dashboard's "Ingested log events" list has been showing addresses with a
+  trailing `/32` since 7.16 shipped (fixed here too).
 - **`isOperatorEmail`/`requireOperator` in `05-auth/access.ts` read
   `ALLOWED_OPERATORS` fresh on every call - it is a function, not a `Set`
   computed once at module load.** That same real-database run turned every
