@@ -300,4 +300,54 @@ describe("3.9 gaps found by growing the corpus", () => {
     expect(scanForSecrets(`DB_PASSWORD = process.env.DB_PASSWORD;`)).toHaveLength(0);
     expect(scanForSecrets(`APP_SECRET = "\${process.env.APP_SECRET}";`)).toHaveLength(0);
   });
+
+  it("RESUME(secret-in-argv): finds a password passed to curl -u", () => {
+    // eval/corpus/backup-cron.sh's labelled case, inline. Neither earlier
+    // tier had an anchor for this: no issuer prefix, and no secret-sounding
+    // name for the entropy tier to hang on - only the -u flag says the
+    // value beside it is a credential at all.
+    const found = scanForSecrets(
+      `curl -sS --fail -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" -T dump.sql.gz https://archive.internal.acme/`,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].confidence).toBe("probable");
+    expect(found[0].cwe).toBe("CWE-798");
+    expect(found[0].affectedCode).toContain("archive:");
+  });
+
+  it("does not mistake a host:port for a -u credential", () => {
+    // The adversarial case the fix was explicitly warned against: anything
+    // resembling word:word should not fire just because a URL elsewhere on
+    // the line happens to carry a port.
+    expect(
+      scanForSecrets(`curl -s http://example.com:8080/health`),
+    ).toHaveLength(0);
+  });
+
+  it("does not mistake a log line's colon for a -u credential", () => {
+    expect(scanForSecrets(`echo "make: Entering directory '/srv/app'"`)).toHaveLength(0);
+  });
+
+  it("does not flag -u with a bare username and no colon", () => {
+    // curl then prompts for the password interactively - nothing literal to
+    // find, and the pattern requires a colon to even consider a match.
+    expect(scanForSecrets(`curl -u archiveuser https://archive.internal.acme/`)).toHaveLength(0);
+  });
+
+  it("does not flag an obvious placeholder passed to -u", () => {
+    expect(scanForSecrets(`curl -u "admin:changeme" https://host/`)).toHaveLength(0);
+    expect(scanForSecrets(`curl -u "test:test1234" https://host/`)).toHaveLength(0);
+  });
+
+  it("the --user long form is recognised the same way as -u", () => {
+    expect(
+      scanForSecrets(`curl --user "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" https://host/`),
+    ).toHaveLength(1);
+  });
+
+  it("does not mistake --user-agent for the --user flag", () => {
+    expect(
+      scanForSecrets(`curl --user-agent "Mozilla/5.0:test-agent-string" https://host/`),
+    ).toHaveLength(0);
+  });
 });
