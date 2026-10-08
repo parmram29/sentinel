@@ -17,12 +17,21 @@ import {
 } from "../06-ai/budget.js";
 
 
-export const ALLOWED_OPERATORS = new Set(
-  envList("ALLOWED_OPERATORS", "").map((e) => e.toLowerCase()),
-);
+// A function, not a Set computed once at module load: this module is only
+// ever imported once per process in production, so the two read the same
+// either way there - but a once-only read is wrong for anything that sets
+// ALLOWED_OPERATORS at test time, since ES module imports are evaluated
+// before the importing file's own top-level statements run. A test file
+// that does process.env.ALLOWED_OPERATORS = "..." textually above its
+// imports still loses the race: this module (pulled in transitively through
+// one of those imports) would already have read the env var, and read it
+// empty. Re-reading on every call sidesteps the ordering question entirely.
+export function allowedOperators(): Set<string> {
+  return new Set(envList("ALLOWED_OPERATORS", "").map((e) => e.toLowerCase()));
+}
 
 export function isOperatorEmail(email: string | undefined | null): boolean {
-  return Boolean(email && ALLOWED_OPERATORS.has(email.toLowerCase()));
+  return Boolean(email && allowedOperators().has(email.toLowerCase()));
 }
 
 

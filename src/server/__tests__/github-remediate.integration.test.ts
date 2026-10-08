@@ -15,7 +15,11 @@
  *   code path at all - which is also why they are cheap and reliable to
  *   test without that machinery.
  */
-process.env.ALLOWED_OPERATORS = "ghrem-test-operator@example.test";
+// Both emails: the outsider is a real operator too (passes requireOperator),
+// just one who has not connected a GitHub installation of their own - see
+// the comment above recordInstallation below. Only this allowlist was
+// missing that distinction; ALLOWED_OPERATORS is not a stand-in for it.
+process.env.ALLOWED_OPERATORS = "ghrem-test-operator@example.test,ghrem-test-outsider@example.test";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import express from "express";

@@ -3,10 +3,12 @@
  *
  * Needs a real database; skipped when DATABASE_URL is unset.
  *
- * ALLOWED_OPERATORS is read once, at module load, by 05-auth/access.ts - so
- * it is set here before that module (or anything importing it) is touched.
- * Vitest gives every test file its own module graph, which is what makes
- * this safe rather than a race with every other integration file.
+ * ALLOWED_OPERATORS is set here, before the imports below, for a human
+ * reading top to bottom - but 05-auth/access.ts reads it fresh on every
+ * call rather than once at module load, which is the part actually making
+ * this safe. ES module imports evaluate before the importing file's own
+ * top-level statements do, so a one-time read in access.ts would see this
+ * line as not having run yet, no matter where it sits in this file.
  */
 process.env.ALLOWED_OPERATORS = "admin-test-operator@example.test";
 
