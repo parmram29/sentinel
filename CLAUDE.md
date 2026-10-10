@@ -174,10 +174,11 @@ draft PR if none is open.
   the manifest, never the lockfile (a lockfile's resolved tree needs a real
   package-manager install to stay correct); three operator-only routes
   re-check installation ownership on every call, before any GitHub
-  credential is minted. **Needs the GitHub App's Contents permission flipped
-  to Read and write** (still read-only as of this writing) before it can
-  actually open a PR - operator-only setting, not something committed code
-  can do. PR #58 covers 7.14 and 7.15; a security review of the new
+  credential is minted. **The GitHub App's Contents permission has been
+  flipped to Read and write** (Mark confirmed this directly in GitHub's
+  UI) - the remaining step toward an actual end-to-end PR is re-testing
+  live against a real repo (`npm run github:check`), not a further code
+  or settings change. PR #58 covers 7.14 and 7.15; a security review of the new
   GitHub-write surface found no high-confidence vulnerabilities (two
   candidate findings were independently verified and ruled out - see the
   PR body for both).
