@@ -1,7 +1,36 @@
-# Multi-tenancy: not built, and what it would take
+# Multi-tenancy: being built, in phases
 
-**Status: deliberately not implemented.** This note exists so the reasoning
-survives, and so the work is not started from scratch if it is ever wanted.
+**Status: in progress, Mark's explicit call.** The reasoning below is kept
+as written - it is why the build is going in careful, separately-committed
+phases rather than all at once, not a historical curiosity. Asked directly
+whether to build this for real after reading this note, Mark chose to
+override its own recommendation ("Why it was not done", below) and build
+it, with both payment models from point 6 rather than picking one.
+
+## Phase status
+
+1. **Tenant table, tenant-scoped fingerprinting - done.** `tenant`, keyed on
+   GitHub's numeric user id (point 1 below); `tenant_id` on
+   `weakness_identity`/`inspection`, the composite unique index created
+   before the old constraint was dropped (points 2-3 below). Closed
+   `RESUME(multi-tenant-identity)` in `02-data/fingerprint.ts`. Found and
+   fixed an unrelated, pre-existing bug along the way: `fingerprintOf()`'s
+   `.join(" ")` had been joining on a literal NUL byte since the file's
+   first commit, invisible to every tool that displayed it as a space;
+   `scripts/recompute-fingerprints.ts` re-derives every stored value for
+   real rather than accepting a silent triage-history reset.
+2. **Tenant budget scope (point 4), both payment models (point 6) - next.**
+   `RESUME(multi-tenant-ledger)` in `06-ai/budget-store.ts` stays open until
+   this lands.
+3. **Tenant identity: GitHub OAuth sign-in - pending.** Distinct from the
+   existing GitHub App installation flow, which authenticates the App, not
+   a person.
+4. **Bring-your-own encrypted key - pending.** Needs the application-level
+   encryption key this codebase does not have yet (point 6).
+5. **Wiring into the real audit route, history, triage - pending.**
+6. **Account deletion, `CASCADE`/`RESTRICT` in practice (point 5) -
+   pending**, though the schema decision is already made.
+7. **Client UI - pending.**
 
 ## The question that led here
 

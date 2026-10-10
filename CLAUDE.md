@@ -71,9 +71,45 @@ draft PR if none is open.
 
 ## Current state
 
-- 947 tests (172 need a database and skip without `DATABASE_URL`) - 946
-  passed / 1 skipped, run against a real local Postgres rather than
-  trusting `describe.skip`.
+- 953 tests (177 need a database and skip without `DATABASE_URL`) - 776
+  pass without one. **Not yet run against a real Postgres this round** -
+  this cloud session's sandbox blocked provisioning DB credentials here
+  (twice, for different reasons; not worked around). Run
+  `npx vitest run` with `DATABASE_URL` set for real before trusting the
+  new tenant-scoping tests below past "compiles and the pure-function
+  half passes."
+- **Multi-tenancy phase 1 (schema foundation) is done:
+  `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
+  used to contain nothing about who owns the code, so two tenants with
+  byte-identical vulnerable lines collided on one identity row - one
+  dismissing it would silently hide it from the other. Already true
+  today between strangers on the public demo, not just a future risk:
+  `auditRoute` persists an inspection row whenever a database is
+  configured, `PUBLIC_DEMO` or not. `db/migrations/250_tenant.sql` adds
+  a `tenant` table keyed on GitHub's numeric user id (not login - logins
+  get renamed and reused); `260_tenant_scoping.sql` adds `tenant_id` to
+  `weakness_identity`/`inspection` (`ON DELETE CASCADE`) and replaces
+  `uq_weakness_identity_fp` with a composite `(tenant_id, fingerprint)`
+  index using `NULLS NOT DISTINCT`, created before the old constraint is
+  dropped so there is never a window with no uniqueness guarantee.
+  `fingerprintOf()` now salts by tenant, but only when one is present -
+  a NULL-tenant fingerprint is unchanged, so the feature alone needed no
+  recompute. **A separate, pre-existing bug surfaced while editing that
+  exact function: `.join(" ")` had been joining on a literal NUL byte
+  instead of a space since the file's first commit** - invisible to
+  every editor and to tsc/eslint (a NUL is a legal JS string character),
+  real enough that git diffed the file as binary. Never corrupted
+  anything, but every stored fingerprint used that separator, so fixing
+  it (done now, Mark's call: fix and recompute rather than leave it or
+  accept a silent history reset) moves all of them at once -
+  `scripts/recompute-fingerprints.ts` re-derives each one for real from
+  its own recorded fields, dry-run by default. Deferred to phase 2:
+  `RESUME(multi-tenant-ledger)` (budget), tenant OAuth sign-in, and the
+  bring-your-own-key path - see `docs/design-notes/multi-tenancy.md` for
+  the full seven-phase plan Mark approved (both payment models: a
+  tenant's own budget slice funded by the operator's key, or a
+  tenant-supplied encrypted key - his explicit choice over the doc's own
+  original "do not build this" recommendation).
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
