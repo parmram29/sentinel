@@ -52,6 +52,7 @@ import { eventsIngestRoute } from "../07-routes/events.ingest.js";
 import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
 import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
+import { tenantGithubLoginRoute, tenantGithubCallbackRoute } from "../07-routes/tenant-auth.js";
 
 export async function createApp() {
   const app = express();
@@ -362,6 +363,9 @@ export async function createApp() {
 
   app.get("/api/github/setup", githubSetupRoute);
   app.get("/api/github/installations", githubInstallationsRoute);
+
+  app.get("/api/tenant/github/login", tenantGithubLoginRoute);
+  app.get("/api/tenant/github/callback", tenantGithubCallbackRoute);
 
   
   
