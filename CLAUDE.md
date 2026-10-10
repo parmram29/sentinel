@@ -71,9 +71,24 @@ draft PR if none is open.
 
 ## Current state
 
-- 943 tests (172 need a database and skip without `DATABASE_URL`) - 942
+- 947 tests (172 need a database and skip without `DATABASE_URL`) - 946
   passed / 1 skipped, run against a real local Postgres rather than
   trusting `describe.skip`.
+- **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
+  moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
+  `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
+  since nobody had built a corpus of hosts with known open ports. Mark set
+  up Docker on his Kali box specifically for this, stood up Redis,
+  PostgreSQL, memcached and Apache in containers, and scanned each with
+  real `nmap -sT -sV` - `eval/scanner-corpus.json` holds the real captured
+  XML, not synthetic fixtures (stronger evidence than the host corpus's
+  synthetic sshd_config text, honestly noted there as a real limitation).
+  Scored 4 of 4, Wilson lower bound 0.510 (`src/eval/scanner-corpus.ts`,
+  EVAL 6). A test pins `DETECTOR_EVIDENCE.scanner` to the corpus result,
+  the same discipline `host-evidence` already has - grow
+  `eval/scanner-corpus.json` (more services, more clean cases) to raise
+  the bound further; `RESUME(scanner-evidence)` stays open for exactly
+  that, now in the KNOWN tier rather than BLOCKED.
 - **Two RESUME markers closed: `secret-in-argv` and `github-app-push-token`.**
   `secret.ts` has a third detection tier now, alongside published-issuer and
   high-entropy: a `user:password` pair passed to curl's `-u`/`--user`
