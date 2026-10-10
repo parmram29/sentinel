@@ -71,13 +71,13 @@ draft PR if none is open.
 
 ## Current state
 
-- 961 tests (185 need a database and skip without `DATABASE_URL`) - 776
+- 973 tests (189 need a database and skip without `DATABASE_URL`) - 784
   pass without one. **Not yet run against a real Postgres this round** -
   this cloud session's sandbox blocked provisioning DB credentials here
   (twice, for different reasons; not worked around). Run
   `npx vitest run` with `DATABASE_URL` set for real before trusting the
-  new tenant-scoping and tenant-budget tests below past "compiles and the
-  pure-function half passes."
+  new tenant-scoping, tenant-budget, and tenant-auth tests below past
+  "compiles and the parts that never touch the database pass for real."
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
@@ -130,10 +130,42 @@ draft PR if none is open.
   control, since it is not the operator's money. New tests cover both
   branches and re-prove the original concurrent-hold race safety against
   the new `tenant_id` predicate specifically.
-- Both multi-tenancy schema phases are closed; still pending per
-  `docs/design-notes/multi-tenancy.md`'s seven-phase plan: tenant OAuth
-  sign-in, the bring-your-own-key storage/wiring, the real audit-route
-  wiring, account deletion, and client UI.
+- **Multi-tenancy phase 3 (tenant GitHub OAuth sign-in) is done.** A
+  tenant is a person with no Sentinel session yet, not an operator
+  linking an existing one to a GitHub App installation (that is
+  `github-setup.ts`, unchanged) - so this is a second, independent
+  identity system, deliberately not sharing a line of code with
+  `session.ts`/`access_grant`: `db/migrations/280_tenant_access_grant.sql`
+  mirrors `access_grant` (060) but FK'd to `tenant_id` with `ON DELETE
+  CASCADE` (a dangling credential for a gone tenant has no value and real
+  danger, the same reasoning `access_grant` itself gives); `05-auth/
+  tenant-session.ts` mirrors `session.ts` with its own cookie
+  (`sentinel_tenant_session`) so an operator who also tries the public
+  demo never has one sign-in silently clear the other; `requireTenant` in
+  `access.ts` sits alongside `requireOperator`, never replacing it.
+  `07-routes/tenant-auth.ts` is the actual OAuth round trip - reuses the
+  existing GitHub App's own Client ID/Secret (no second App registration;
+  `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET` now in `.env.example`
+  beside `GITHUB_APP_ID`), never passes `redirect_uri` (the App's
+  configured Callback URL is used instead, same "configure it once in
+  GitHub's UI" convention `githubSetupRoute`'s Setup URL already
+  follows), and - the one genuinely non-obvious detail - the CSRF state
+  cookie is `SameSite=Lax`, not `Strict` like every other cookie here,
+  because the callback arrives as a cross-site redirect FROM github.com
+  and a `Strict` cookie would not survive that, failing every sign-in's
+  own CSRF check. A tenant found `deleted_at`-tombstoned on sign-in is
+  turned back (`?tenant_auth=pending_deletion`), not silently reactivated
+  - only a deliberate operator archival step (a later phase) clears that.
+  New `GITHUB_WEB_URL` env override (beside the existing `GITHUB_API_URL`)
+  made the whole flow testable against a real local server standing in
+  for both `github.com` and `api.github.com` - `tenant-auth.test.ts`
+  covers the full round trip, including a real CSRF-mismatch rejection
+  and the pending-deletion turn-back, DB-gated tests skipping cleanly
+  without `DATABASE_URL` the same as everywhere else.
+- Multi-tenancy phases 1-3 are closed; still pending per
+  `docs/design-notes/multi-tenancy.md`'s seven-phase plan: the
+  bring-your-own-key storage/wiring, the real audit-route wiring, account
+  deletion, and client UI.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)

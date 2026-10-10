@@ -26,9 +26,13 @@ it, with both payment models from point 6 rather than picking one.
    decided by the caller in `acquireBudget()` rather than by anything in
    the schema. Closed `RESUME(multi-tenant-ledger)` in
    `06-ai/budget-store.ts`.
-3. **Tenant identity: GitHub OAuth sign-in - pending.** Distinct from the
-   existing GitHub App installation flow, which authenticates the App, not
-   a person.
+3. **Tenant identity: GitHub OAuth sign-in - done.** A second, independent
+   identity system (`tenant_access_grant`, `05-auth/tenant-session.ts`,
+   its own `sentinel_tenant_session` cookie, `requireTenant`) deliberately
+   sharing no code with the operator's - distinct from the existing
+   GitHub App installation flow, which authenticates the App, not a
+   person. Reuses the App's own Client ID/Secret rather than registering
+   a second OAuth App.
 4. **Bring-your-own encrypted key - pending.** Needs the application-level
    encryption key this codebase does not have yet (point 6).
 5. **Wiring into the real audit route, history, triage - pending.**
