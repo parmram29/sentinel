@@ -19,9 +19,13 @@ it, with both payment models from point 6 rather than picking one.
    first commit, invisible to every tool that displayed it as a space;
    `scripts/recompute-fingerprints.ts` re-derives every stored value for
    real rather than accepting a silent triage-history reset.
-2. **Tenant budget scope (point 4), both payment models (point 6) - next.**
-   `RESUME(multi-tenant-ledger)` in `06-ai/budget-store.ts` stays open until
-   this lands.
+2. **Tenant budget scope (point 4), both payment models (point 6) -
+   done.** `tenant_id` on `spend_window`, `RESTRICT` not `CASCADE` (billing
+   history is dealt with deliberately, never cascaded away); a
+   `tenant_monthly` scope used two different ways depending on who pays,
+   decided by the caller in `acquireBudget()` rather than by anything in
+   the schema. Closed `RESUME(multi-tenant-ledger)` in
+   `06-ai/budget-store.ts`.
 3. **Tenant identity: GitHub OAuth sign-in - pending.** Distinct from the
    existing GitHub App installation flow, which authenticates the App, not
    a person.
