@@ -26,14 +26,19 @@ async function sight(input: {
   summary?: string;
   gravity?: string;
   gravityOrder?: number;
+  tenantId?: number | null;
 }) {
   const fp = fingerprintOf(input);
   return transaction(async (client) => {
     const res = await client.query<{ weakness_identity_id: string }>(
       `INSERT INTO weakness_identity
-         (fingerprint, category, gravity, gravity_order, source_label)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT ON CONSTRAINT uq_weakness_identity_fp DO UPDATE
+         (fingerprint, category, gravity, gravity_order, source_label, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
+
+       -- Column list, not ON CONFLICT ON CONSTRAINT: migration 260 replaced
+       -- uq_weakness_identity_fp with the composite uq_weakness_identity_fp_tenant
+       -- index, matching 02-data/inspection.ts's upsertIdentity().
+       ON CONFLICT (tenant_id, fingerprint) DO UPDATE
           SET last_seen_at  = now()
             , sightings     = weakness_identity.sightings + 1
             , gravity       = EXCLUDED.gravity
@@ -45,10 +50,21 @@ async function sight(input: {
         input.gravity ?? "HIGH",
         input.gravityOrder ?? 1,
         input.sourceLabel ?? null,
+        input.tenantId ?? null,
       ],
     );
     return Number(res.rows[0].weakness_identity_id);
   });
+}
+
+/** A minimal tenant row, so weakness_identity.tenant_id has something to reference. */
+async function makeTenant(githubUserId: number): Promise<number> {
+  const res = await query<{ tenant_id: string }>(
+    `INSERT INTO tenant (github_user_id, github_login) VALUES ($1, $2)
+     RETURNING tenant_id`,
+    [githubUserId, `tenant-${githubUserId}`],
+  );
+  return Number(res[0].tenant_id);
 }
 
 RUN("2.6 fingerprints are stable across cosmetic change", () => {
@@ -249,10 +265,139 @@ RUN("2.6 concurrent audits of the same file", () => {
   });
 });
 
+RUN("2.6 multi-tenant identity (migration 260)", () => {
+  beforeEach(async () => {
+    // tenant CASCADEs to weakness_identity's tenant_id FK, so one TRUNCATE
+    // clears both without a foreign-key violation from stale rows.
+    await query("TRUNCATE weakness_identity, tenant RESTART IDENTITY CASCADE");
+  });
+
+  it("gives two tenants with byte-identical code two different identities", async () => {
+    const finding = {
+      category: "SQL Injection",
+      offendingCode: 'db.query("SELECT * FROM users WHERE id = " + id)',
+      sourceLabel: "src/db.js",
+    };
+
+    const alice = await makeTenant(1001);
+    const bob = await makeTenant(1002);
+
+    const aliceId = await sight({ ...finding, tenantId: alice });
+    const bobId = await sight({ ...finding, tenantId: bob });
+
+    // Not a coincidence of row order: if this were the same identity, the
+    // second sight() would have updated the first row instead of inserting
+    // a second one.
+    expect(bobId).not.toBe(aliceId);
+
+    const count = await query<{ n: string }>(
+      "SELECT count(*) AS n FROM weakness_identity",
+    );
+    expect(Number(count[0].n)).toBe(2);
+  });
+
+  it("does not let one tenant's dismissal silently hide another tenant's identical finding", async () => {
+    // This is the exact failure the design doc warns about: two unrelated
+    // people with the same vulnerable line, one false_positive swallowing
+    // both.
+    const finding = {
+      category: "Hardcoded Secret",
+      offendingCode: "const demoKey = 'not-a-real-key'",
+      sourceLabel: "src/fixtures/demo.ts",
+    };
+
+    const alice = await makeTenant(2001);
+    const bob = await makeTenant(2002);
+
+    const aliceId = await sight({ ...finding, tenantId: alice });
+    const bobId = await sight({ ...finding, tenantId: bob });
+
+    await query(
+      `UPDATE weakness_identity
+          SET triage = 'false_positive', triaged_at = now(), triage_note = 'alice says this is fine'
+        WHERE weakness_identity_id = $1`,
+      [aliceId],
+    );
+
+    // Both get audited again. Alice's code has not changed - it stays
+    // dismissed. Bob's identical-looking code was never looked at by
+    // anyone, and must still show up as open.
+    await sight({ ...finding, tenantId: alice });
+    await sight({ ...finding, tenantId: bob });
+
+    const rows = await query<{ weakness_identity_id: string; triage: string; sightings: number }>(
+      "SELECT weakness_identity_id, triage, sightings FROM weakness_identity ORDER BY weakness_identity_id",
+    );
+    const byId = new Map(rows.map((r) => [Number(r.weakness_identity_id), r]));
+
+    expect(byId.get(aliceId)!.triage).toBe("false_positive");
+    expect(byId.get(aliceId)!.sightings).toBe(2);
+    expect(byId.get(bobId)!.triage).toBe("open");
+    expect(byId.get(bobId)!.sightings).toBe(2);
+  });
+
+  it("keeps a NULL-tenant (self-hosted) sighting merging with itself, same as before multi-tenancy", async () => {
+    const finding = {
+      category: "SQL Injection",
+      offendingCode: "db.query(sql + id)",
+      sourceLabel: "src/api/users.ts",
+    };
+
+    const first = await sight(finding); // tenantId omitted -> NULL
+    const second = await sight(finding);
+
+    expect(second).toBe(first);
+    const count = await query<{ n: string }>(
+      "SELECT count(*) AS n FROM weakness_identity",
+    );
+    expect(Number(count[0].n)).toBe(1);
+  });
+});
+
 describe("2.6 the short form", () => {
   it("is 12 hex characters, and is never used as the identity", () => {
     const fp = fingerprintOf({ category: "X", offendingCode: "y" });
     expect(fp).toHaveLength(32); // 256 bits is what the database keys on
     expect(fingerprintShort(fp)).toMatch(/^[0-9a-f]{12}$/);
+  });
+});
+
+describe("2.6 the tenant field is purely additive", () => {
+  it("produces the identical hash whether tenantId is omitted or explicitly null", () => {
+    const base = {
+      category: "SQL Injection",
+      offendingCode: "db.query(sql + id)",
+      sourceLabel: "src/api/users.ts",
+    };
+    expect(fingerprintOf(base).equals(fingerprintOf({ ...base, tenantId: null }))).toBe(true);
+  });
+
+  it("gives two different tenants two different hashes for the identical input", () => {
+    const base = {
+      category: "SQL Injection",
+      offendingCode: "db.query(sql + id)",
+      sourceLabel: "src/api/users.ts",
+    };
+    const noTenant = fingerprintOf(base);
+    const tenant1 = fingerprintOf({ ...base, tenantId: 1 });
+    const tenant2 = fingerprintOf({ ...base, tenantId: 2 });
+
+    expect(tenant1.equals(noTenant)).toBe(false);
+    expect(tenant2.equals(noTenant)).toBe(false);
+    expect(tenant1.equals(tenant2)).toBe(false);
+  });
+
+  it("pins the exact digest for a known input, so a second invisible separator byte cannot slip in again", () => {
+    // fingerprint.ts's .join(" ") used to join on a literal NUL byte instead
+    // of a space - same visual appearance, different bytes, undetectable by
+    // reading the source. A relationship test (a==b, a!=b) cannot catch
+    // that class of bug, because any consistent separator passes those.
+    // This pins the actual value, computed independently with Node's own
+    // crypto against the known material string "sentinel-v1 x  y" (two
+    // spaces: normalisePath(undefined) contributes an empty element).
+    const fp = fingerprintOf({ category: "x", offendingCode: "y" });
+    expect(fp.toString("hex")).toBe(
+      "42a4fcd96a97a7d68d666a3c15feecb7508f399d4722f96288f3ddbb09cf9db6",
+    );
   });
 });

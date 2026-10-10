@@ -31,7 +31,8 @@
     "refs": "tsx scripts/references.ts",
     "kev": "tsx scripts/kev.ts",
     "reach": "tsx scripts/reach.ts",
-    "github:check": "tsx scripts/github-check.ts"
+    "github:check": "tsx scripts/github-check.ts",
+    "recompute-fingerprints": "tsx scripts/recompute-fingerprints.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.51.0",

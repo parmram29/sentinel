@@ -40,6 +40,11 @@ export function contentDigest(payload: string): Buffer {
 export interface RecordInspection {
   engagementRef?: string | null;
   analystId?: number | null;
+
+  // The signed-in tenant this inspection belongs to, or null for an
+  // operator/self-hosted run. See 02-data/fingerprint.ts - this is the
+  // field that keeps two tenants' identical findings from colliding.
+  tenantId?: number | null;
   payload: string;
   sourceLabel?: string | null;
   provider: string;
@@ -101,16 +106,17 @@ export async function recordInspection(
       public_ref: string;
     }>(
       `INSERT INTO inspection
-         (engagement_id, analyst_id, content_digest, content_bytes, source_label,
-          provider, model_name, reply_route, run_state, verdict, clean_result,
-          tokens_sent, tokens_returned, cost_usd, advice, jurisdiction,
-          action_required, finished_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'succeeded', $9, $10, $11, $12, $13,
-               $14, $15, $16, now())
+         (engagement_id, analyst_id, tenant_id, content_digest, content_bytes,
+          source_label, provider, model_name, reply_route, run_state, verdict,
+          clean_result, tokens_sent, tokens_returned, cost_usd, advice,
+          jurisdiction, action_required, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'succeeded', $10, $11, $12, $13,
+               $14, $15, $16, $17, now())
        RETURNING inspection_id, public_ref`,
       [
         engagementId,
         input.analystId ?? null,
+        input.tenantId ?? null,
         contentDigest(input.payload),
         Buffer.byteLength(input.payload, "utf8"),
         input.sourceLabel ?? null,
@@ -122,8 +128,8 @@ export async function recordInspection(
         input.tokensSent,
         input.tokensReturned,
         input.costUsd,
-        
-        
+
+
         input.report.seniorDeveloperTips ?? null,
         input.report.managementSummary?.legalJurisdiction ?? null,
         input.report.managementSummary?.executiveActionRequired ?? null,
@@ -144,11 +150,13 @@ export async function recordInspection(
           offendingCode: f.affectedCode,
           sourceLabel: input.sourceLabel,
           summary: f.finding,
+          tenantId: input.tenantId,
         }),
         category,
         gravity: gravity(f.severity),
         gravityOrder: gravityOrder(f.severity),
         sourceLabel: input.sourceLabel ?? null,
+        tenantId: input.tenantId ?? null,
       });
 
       await client.query(
@@ -207,13 +215,21 @@ async function upsertIdentity(
     gravity: string;
     gravityOrder: number;
     sourceLabel: string | null;
+    tenantId: number | null;
   },
 ): Promise<number> {
   const res = await client.query<{ weakness_identity_id: string }>(
     `INSERT INTO weakness_identity
-       (fingerprint, category, gravity, gravity_order, source_label)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT ON CONSTRAINT uq_weakness_identity_fp DO UPDATE
+       (fingerprint, category, gravity, gravity_order, source_label, tenant_id)
+     VALUES ($1, $2, $3, $4, $5, $6)
+
+     -- Column list, not ON CONFLICT ON CONSTRAINT: migration 260 replaced
+     -- uq_weakness_identity_fp with uq_weakness_identity_fp_tenant, a plain
+     -- UNIQUE INDEX rather than a named constraint. ON CONFLICT (columns)
+     -- infers whichever unique index matches - including one declared
+     -- NULLS NOT DISTINCT - so this still merges correctly for both a
+     -- tenant's own repeat sighting and a NULL-tenant one.
+     ON CONFLICT (tenant_id, fingerprint) DO UPDATE
         SET last_seen_at  = now()
           , sightings     = weakness_identity.sightings + 1
           , gravity       = EXCLUDED.gravity
@@ -225,6 +241,7 @@ async function upsertIdentity(
       input.gravity,
       input.gravityOrder,
       input.sourceLabel,
+      input.tenantId,
     ],
   );
 
@@ -259,9 +276,15 @@ async function resolveEngagement(
 export async function cachedInspection(
   payload: string,
   model: string,
+  tenantId: number | null = null,
 ): Promise<{ publicRef: string; report: AuditResult } | null> {
   if (!hasDatabase()) return null;
 
+  // tenant_id is part of the lookup, not just the write path: without it, a
+  // cache hit could hand one tenant another tenant's publicRef/advice for
+  // byte-identical content - unlikely to leak anything the requester didn't
+  // already have (it's their own submitted payload), but the response
+  // would be attributed to the wrong inspection, which is wrong on its own.
   const rows = await query_<{
     inspection_id: string;
     public_ref: string;
@@ -277,8 +300,9 @@ export async function cachedInspection(
       WHERE content_digest = $1
         AND model_name = $2
         AND run_state = 'succeeded'
+        AND tenant_id IS NOT DISTINCT FROM $3
       LIMIT 1`,
-    [contentDigest(payload), model],
+    [contentDigest(payload), model, tenantId],
   );
   if (rows.length === 0) return null;
 
