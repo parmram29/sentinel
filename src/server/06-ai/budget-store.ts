@@ -3,19 +3,32 @@
  *  6.3  THE DURABLE BUDGET - hold, charge, release
  * ===========================================================================
  *
- *  RESUME(multi-tenant-ledger) PARKED
- *    The ceiling here is ONE ceiling, for the operator who owns the API key.
- *    With more than one tenant that becomes a question this file cannot
- *    answer on its own: does each tenant bring a key, or does the operator
- *    pay and meter them separately? The first needs key storage per tenant;
- *    the second needs a per-tenant window beside the global one, and the
- *    hold/charge pair has to respect both or a tenant can spend the whole
- *    month.
+ *  MULTI-TENANT LEDGER (formerly RESUME(multi-tenant-ledger), now closed)
+ *    The ceiling used to be ONE ceiling, for the operator who owns the API
+ *    key - correct for one tenant and wrong the moment there is a second,
+ *    who could spend the whole month's budget alone. Was paired with
+ *    RESUME(multi-tenant-identity) in 2.6, closed first: fingerprintOf()
+ *    salts by tenant, so two tenants no longer collide on one
+ *    weakness_identity row.
  *
- *    Was paired with RESUME(multi-tenant-identity) in 2.6, now closed:
- *    fingerprintOf() salts by tenant, so two tenants no longer collide on
- *    one weakness_identity row. This marker is the half of that pairing
- *    still open - identity is solved, the ledger is not.
+ *    Closed by adding a third scope, 'tenant_monthly' (migration 270),
+ *    used two different ways depending on who pays - decided by the
+ *    caller in 06-ai/budget.ts, not by anything here:
+ *
+ *      per-tenant quota    the operator's key pays. acquireBudget() holds
+ *                          BOTH service_monthly AND tenant_monthly - the
+ *                          operator's global ceiling still has to hold, or
+ *                          a tenant could still exhaust the whole month.
+ *      bring-your-own-key  the tenant's key pays. acquireBudget() skips
+ *                          service_monthly/public_daily entirely and holds
+ *                          only tenant_monthly, which becomes a rate-limit
+ *                          guard rather than a cost control.
+ *
+ *    holdSpend/chargeSpend/releaseSpend below already took scope as a
+ *    plain parameter, so the hold/charge/release lifecycle itself needed
+ *    no change - only a tenantId to thread through the WHERE clause that
+ *    picks which window, and the uq_spend_window_period_tenant constraint
+ *    (270) that keeps two tenants' windows from colliding.
  *
  *  THE BUG THIS FILE EXISTS TO CLOSE
  *    The in-memory governor (6.2) does three things in a row:
@@ -73,9 +86,10 @@ import { hasDatabase, query, transaction } from "../02-data/pool.js";
 import {
   MONTHLY_BUDGET_USD,
   PUBLIC_DAILY_BUDGET_USD,
+  TENANT_MONTHLY_BUDGET_USD,
 } from "../01-config/limits.js";
 
-export type SpendScope = "public_daily" | "service_monthly";
+export type SpendScope = "public_daily" | "service_monthly" | "tenant_monthly";
 
 
 export interface BudgetHold {
@@ -91,38 +105,62 @@ export function periodLabel(scope: SpendScope, at = new Date()): string {
 }
 
 function ceilingFor(scope: SpendScope): number {
-  return scope === "public_daily" ? PUBLIC_DAILY_BUDGET_USD : MONTHLY_BUDGET_USD;
+  if (scope === "public_daily") return PUBLIC_DAILY_BUDGET_USD;
+  if (scope === "tenant_monthly") return TENANT_MONTHLY_BUDGET_USD;
+  return MONTHLY_BUDGET_USD;
 }
 
 
-async function ensureWindow(scope: SpendScope): Promise<void> {
+async function ensureWindow(
+  scope: SpendScope,
+  tenantId: number | null,
+  ceilingOverrideUsd?: number,
+): Promise<void> {
   await query(
-    `INSERT INTO spend_window (scope, period_label, ceiling_usd)
-     VALUES ($1, $2, $3)
-     ON CONFLICT ON CONSTRAINT uq_spend_window_period DO NOTHING`,
-    [scope, periodLabel(scope), ceilingFor(scope)],
+    `INSERT INTO spend_window (scope, period_label, tenant_id, ceiling_usd)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT ON CONSTRAINT uq_spend_window_period_tenant DO NOTHING`,
+    [scope, periodLabel(scope), tenantId, ceilingOverrideUsd ?? ceilingFor(scope)],
   );
 }
 
 
+export interface HoldOptions {
+  // null/omitted for public_daily and service_monthly, which are never
+  // tenant-scoped. Required in practice for tenant_monthly - the CHECK in
+  // 270 refuses a tenant_monthly row with no tenant either way.
+  tenantId?: number | null;
+
+  // The caller's choice of ceiling for a window not seen before (270's
+  // tenant_monthly is used two different ways - see budget.ts). Ignored
+  // once the window already exists: ensureWindow only ever INSERTs, never
+  // UPDATEs a ceiling, so an operator who raised one by hand is never
+  // overwritten - same guarantee the "periods open themselves" tests
+  // already pin for public_daily/service_monthly.
+  ceilingUsd?: number;
+}
+
 export async function holdSpend(
   scope: SpendScope,
   amountUsd: number,
+  options: HoldOptions = {},
 ): Promise<BudgetHold | null> {
-  await ensureWindow(scope);
+  const tenantId = options.tenantId ?? null;
+  await ensureWindow(scope, tenantId, options.ceilingUsd);
 
   return transaction(async (client) => {
     const held = await client.query<{ spend_window_id: string }>(
       `UPDATE spend_window
-          SET held_usd = held_usd + $3
+          SET held_usd = held_usd + $4
         WHERE scope        = $1
           AND period_label = $2
-          AND held_usd + charged_usd + $3 <= ceiling_usd
+          AND tenant_id IS NOT DISTINCT FROM $3
+          AND held_usd + charged_usd + $4 <= ceiling_usd
       RETURNING spend_window_id`,
-      [scope, periodLabel(scope), amountUsd],
+      [scope, periodLabel(scope), tenantId, amountUsd],
     );
 
-    
+
     if (held.rowCount === 0) return null;
 
     const windowId = Number(held.rows[0].spend_window_id);
@@ -184,14 +222,22 @@ export async function releaseSpend(hold: BudgetHold): Promise<void> {
 }
 
 
-export async function remainingUsd(scope: SpendScope): Promise<number> {
+export async function remainingUsd(
+  scope: SpendScope,
+  tenantId: number | null = null,
+): Promise<number> {
   if (!hasDatabase()) return ceilingFor(scope);
-  await ensureWindow(scope);
+  await ensureWindow(scope, tenantId);
+
+  // tenant_id has to be in the WHERE, not just the ON CONFLICT above: once
+  // more than one tenant_monthly row can exist for the same period, "scope
+  // and period alone" matches all of them and rows[0] would arbitrarily
+  // pick one tenant's figure to report as another's.
   const rows = await query<{ available_usd: string }>(
     `SELECT available_usd
        FROM spend_position
-      WHERE scope = $1 AND period_label = $2`,
-    [scope, periodLabel(scope)],
+      WHERE scope = $1 AND period_label = $2 AND tenant_id IS NOT DISTINCT FROM $3`,
+    [scope, periodLabel(scope), tenantId],
   );
   return Number(rows[0]?.available_usd ?? 0);
 }
