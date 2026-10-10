@@ -12,7 +12,7 @@ decided about.
 | | | |
 |---|---|---|
 | **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
-| **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
+| **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
@@ -75,23 +75,6 @@ outcome, not a failure. Needs a provider key.
 
 ## PARKED
 
-### multi-tenant-identity
-
-`src/server/02-data/fingerprint.ts:11`
-
-THE FINGERPRINT CONTAINS NOTHING ABOUT WHO OWNS THE CODE. That is
-correct for one operator and wrong the moment there are two: the same
-vulnerable line in two people's repositories produces one identity, so
-one of them dismissing it silently hides it from the other.
-
-This is the single reason multi-tenancy is not built. Closing it means
-a tenant dimension in the hash here AND in uq_weakness_identity_fp
-(migration 180), which changes every stored fingerprint - so it needs a
-migration that recomputes them, not a column default.
-
-See docs/design-notes/multi-tenancy.md before starting. Do not add the
-tenant column alone and assume it is done.
-
 ### host-apt-osv
 
 `src/server/03-detect/host/packages.ts:25`
@@ -115,8 +98,10 @@ the second needs a per-tenant window beside the global one, and the
 hold/charge pair has to respect both or a tenant can spend the whole
 month.
 
-Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
-doing without the other.
+Was paired with RESUME(multi-tenant-identity) in 2.6, now closed:
+fingerprintOf() salts by tenant, so two tenants no longer collide on
+one weakness_identity row. This marker is the half of that pairing
+still open - identity is solved, the ledger is not.
 
 ## KNOWN
 
