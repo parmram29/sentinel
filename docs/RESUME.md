@@ -12,7 +12,7 @@ decided about.
 | | | |
 |---|---|---|
 | **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
-| **PARKED** | 2 | Deliberately not built. The reasoning is recorded and the work is real. |
+| **PARKED** | 1 | Deliberately not built. The reasoning is recorded and the work is real. |
 | **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
@@ -85,23 +85,6 @@ a pinned release ("Debian:12"), because that is how OSV keys its Debian
 advisories. Neither is available locally without guessing, and a guess
 here would report vulnerabilities against the wrong package. Revisit if a
 dependable binary-to-source map and release pin become available.
-
-### multi-tenant-ledger
-
-`src/server/06-ai/budget-store.ts:6`
-
-The ceiling here is ONE ceiling, for the operator who owns the API key.
-With more than one tenant that becomes a question this file cannot
-answer on its own: does each tenant bring a key, or does the operator
-pay and meter them separately? The first needs key storage per tenant;
-the second needs a per-tenant window beside the global one, and the
-hold/charge pair has to respect both or a tenant can spend the whole
-month.
-
-Was paired with RESUME(multi-tenant-identity) in 2.6, now closed:
-fingerprintOf() salts by tenant, so two tenants no longer collide on
-one weakness_identity row. This marker is the half of that pairing
-still open - identity is solved, the ledger is not.
 
 ## KNOWN
 
