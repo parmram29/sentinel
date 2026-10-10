@@ -13,7 +13,7 @@ import { securityHeaders } from "../04-http/headers.js";
 import { corsMiddleware } from "../04-http/cors.js";
 import { ipGuard, uaGuard } from "../04-http/guards.js";
 import { rateLimit } from "../04-http/rate-limit.js";
-import { allowAnalysis, requireOperator } from "../05-auth/access.js";
+import { allowAnalysis, requireOperator, requireTenant } from "../05-auth/access.js";
 import { requireHuman, requireHumanIfPublic } from "../03-security/captcha.js";
 import {
   bearerAuth,
@@ -53,6 +53,7 @@ import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
 import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
 import { tenantGithubLoginRoute, tenantGithubCallbackRoute } from "../07-routes/tenant-auth.js";
+import { setTenantKeyRoute, clearTenantKeyRoute } from "../07-routes/tenant-settings.js";
 
 export async function createApp() {
   const app = express();
@@ -366,6 +367,9 @@ export async function createApp() {
 
   app.get("/api/tenant/github/login", tenantGithubLoginRoute);
   app.get("/api/tenant/github/callback", tenantGithubCallbackRoute);
+
+  app.post("/api/tenant/key", requireTenant, setTenantKeyRoute);
+  app.delete("/api/tenant/key", requireTenant, clearTenantKeyRoute);
 
   
   
