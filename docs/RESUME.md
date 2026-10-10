@@ -11,9 +11,9 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 6 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -57,15 +57,6 @@ needs, so the round trip has to be timestamped on the Flipper itself
 sent over USB. That firmware patch is proposed, NOT built or flashed,
 in docs/flipper-v1-signal-intelligence.md - it needs the real device to
 verify, which this development environment does not have.
-
-### scanner-evidence
-
-`src/lib/risk.ts:36`
-
-Needs a corpus of hosts with known open ports - a handful of
-containers with fixed services would do it, and would make this
-number real. Until then it is a placeholder that only measurement
-can raise.
 
 ### rulepack-effect
 
@@ -150,9 +141,18 @@ something a real assessment should cite needs the same rigor
 rules.ts already requires for its rule pack - authoritative
 references only - not a growing pile of blog posts.
 
+### scanner-evidence
+
+`src/lib/risk.ts:38`
+
+Five cases, one of them clean, is a start - grow
+eval/scanner-corpus.json (more services, more clean cases: a
+filtered port, a non-sensitive port like 443) to raise the bound.
+Do not hand-edit the counts below - a test pins them to the corpus.
+
 ### host-evidence
 
-`src/lib/risk.ts:61`
+`src/lib/risk.ts:63`
 
 The corpus is synthetic (CIS-anchored HostFacts, not live machines) and
 small, so the lower bound is conservative. Grow it, or add real
@@ -162,7 +162,7 @@ to the corpus.
 
 ### model-evidence
 
-`src/lib/risk.ts:70`
+`src/lib/risk.ts:72`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with
@@ -174,7 +174,7 @@ crossover note in the file header and the test that pins it.
 
 ### corroboration-corpus
 
-`src/lib/risk.ts:323`
+`src/lib/risk.ts:325`
 
 The only thing that could justify the multiplier is a purpose-built
 multi-detector corpus - a host with ports a scan also sees, a dependency
