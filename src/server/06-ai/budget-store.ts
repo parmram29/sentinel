@@ -12,8 +12,10 @@
  *    hold/charge pair has to respect both or a tenant can spend the whole
  *    month.
  *
- *    Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
- *    doing without the other.
+ *    Was paired with RESUME(multi-tenant-identity) in 2.6, now closed:
+ *    fingerprintOf() salts by tenant, so two tenants no longer collide on
+ *    one weakness_identity row. This marker is the half of that pairing
+ *    still open - identity is solved, the ledger is not.
  *
  *  THE BUG THIS FILE EXISTS TO CLOSE
  *    The in-memory governor (6.2) does three things in a row:

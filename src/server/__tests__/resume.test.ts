@@ -38,9 +38,9 @@ describe("phase 11 a marker stops where it should", () => {
     //   would fail again.
     const markers = await collect();
 
-    const fingerprint = markers.find((m) => m.id === "multi-tenant-identity")!;
-    expect(fingerprint.body.join(" ")).not.toContain(
-      "HARDEST SMALL PROBLEM",
+    const ledger = markers.find((m) => m.id === "multi-tenant-ledger")!;
+    expect(ledger.body.join(" ")).not.toContain(
+      "THE BUG THIS FILE EXISTS TO CLOSE",
     );
 
     const rules = markers.find((m) => m.id === "rulepack-effect")!;
@@ -73,7 +73,6 @@ describe("phase 11 the markers are usable a month from now", () => {
     // deletes one marker and adds another, which is the case worth catching.
     expect(ids).toContain("model-evidence");
     expect(ids).toContain("rulepack-effect");
-    expect(ids).toContain("multi-tenant-identity");
     expect(ids).toContain("multi-tenant-ledger");
     expect(ids).toContain("scan-fixtures");
 
@@ -81,9 +80,12 @@ describe("phase 11 the markers are usable a month from now", () => {
     // detection tier in secret.ts; installation-token threading in
     // webhook.ts's push path) - gone, not just renamed, is the proof the
     // fix actually removed the marker rather than leaving it to rot next
-    // to code that no longer matches what it describes.
+    // to code that no longer matches what it describes. multi-tenant-identity
+    // joined them this phase: fingerprintOf() now salts by tenant, closing
+    // the collision multi-tenant-ledger's own text used to point at.
     expect(ids).not.toContain("secret-in-argv");
     expect(ids).not.toContain("github-app-push-token");
+    expect(ids).not.toContain("multi-tenant-identity");
   });
 
   it("gives every marker a unique id", async () => {
