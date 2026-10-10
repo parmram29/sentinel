@@ -33,8 +33,14 @@ it, with both payment models from point 6 rather than picking one.
    GitHub App installation flow, which authenticates the App, not a
    person. Reuses the App's own Client ID/Secret rather than registering
    a second OAuth App.
-4. **Bring-your-own encrypted key - pending.** Needs the application-level
-   encryption key this codebase does not have yet (point 6).
+4. **Bring-your-own encrypted key - done.** AES-256-GCM under a new
+   `TENANT_KEY_ENCRYPTION_KEY`, the application-level encryption key
+   point 6 called for. `anthropicClientWith`/`qwenClientWith` in
+   `providers.ts` build a fresh, non-memoized client per call - the
+   existing `anthropicClient()`/`qwenClient()` are singletons keyed on
+   the operator's own key, which would have let one tenant's client leak
+   into another's concurrent audit. `POST`/`DELETE /api/tenant/key` set
+   or clear it; never wired into the real audit route yet (phase 5).
 5. **Wiring into the real audit route, history, triage - pending.**
 6. **Account deletion, `CASCADE`/`RESTRICT` in practice (point 5) -
    pending**, though the schema decision is already made.
