@@ -1,4 +1,6 @@
 
+import type Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import {
   SYSTEM_INSTRUCTION,
   AUDIT_RESPONSE_SCHEMA,
@@ -208,8 +210,16 @@ export async function runAudit(
   payload: string,
   model: string,
   maxTokens: number,
-  
+
   sourceLabel?: string | null,
+
+  // A bring-your-own-key tenant's own client, already constructed
+  // (providers.ts's anthropicClientWith/qwenClientWith) by whoever
+  // decrypted their key - this function never sees the key itself, only
+  // a client already authenticated with it. Absent for every operator
+  // and per-tenant-quota call, which is why it defaults to undefined
+  // and every existing caller is unaffected.
+  tenantClient?: Anthropic | OpenAI,
 ): Promise<AuditOutcome> {
   const userMessage = `Audit the following payload:\n\n${payload}`;
   const isQwen = providerFor(model) === "qwen";
@@ -243,13 +253,30 @@ export async function runAudit(
     });
   }
 
-  if (isQwen && !qwenClient())
-    throw new Error(`No QWEN_API_KEY configured for model "${model}".`);
-  if (!isQwen && !anthropicClient())
-    throw new Error(`No ANTHROPIC_API_KEY configured for model "${model}".`);
+  // tenantClient, when present, is ALREADY the right shape for isQwen -
+  // callers only ever pass one constructed via the matching providers.ts
+  // helper for this exact model's provider. Falling back to the shared
+  // client is the operator/per-tenant-quota path, unchanged from before
+  // this parameter existed.
+  const client = tenantClient ?? (isQwen ? qwenClient() : anthropicClient());
+  if (!client) {
+    throw new Error(
+      isQwen
+        ? `No QWEN_API_KEY configured for model "${model}".`
+        : `No ANTHROPIC_API_KEY configured for model "${model}".`,
+    );
+  }
 
-  const toolCall = isQwen ? qwenToolCall : anthropicToolCall;
-  const jsonMode = isQwen ? qwenJsonMode : anthropicJsonMode;
+  const toolCall = isQwen
+    ? (m: string, mt: number, um: string, r?: string) =>
+        qwenToolCall(client as OpenAI, m, mt, um, r)
+    : (m: string, mt: number, um: string, r?: string) =>
+        anthropicToolCall(client as Anthropic, m, mt, um, r);
+  const jsonMode = isQwen
+    ? (m: string, mt: number, um: string, r?: string) =>
+        qwenJsonMode(client as OpenAI, m, mt, um, r)
+    : (m: string, mt: number, um: string, r?: string) =>
+        anthropicJsonMode(client as Anthropic, m, mt, um, r);
 
   let outcome: AuditOutcome;
 
@@ -409,12 +436,13 @@ function merge(report: unknown, secrets: Finding[]): unknown {
 
 
 async function qwenToolCall(
+  client: OpenAI,
   model: string,
   maxTokens: number,
   userMessage: string,
   rules = "",
 ): Promise<AuditOutcome> {
-  const resp = await qwenClient()!.chat.completions.create({
+  const resp = await client.chat.completions.create({
     model,
     max_tokens: maxTokens,
     messages: [
@@ -543,12 +571,13 @@ async function qwenToolCall(
 }
 
 async function qwenJsonMode(
+  client: OpenAI,
   model: string,
   maxTokens: number,
   userMessage: string,
   rules = "",
 ): Promise<AuditOutcome> {
-  const resp = await qwenClient()!.chat.completions.create({
+  const resp = await client.chat.completions.create({
     model,
     max_tokens: maxTokens,
     response_format: { type: "json_object" },
@@ -578,12 +607,13 @@ async function qwenJsonMode(
 
 
 async function anthropicToolCall(
+  client: Anthropic,
   model: string,
   maxTokens: number,
   userMessage: string,
   rules = "",
 ): Promise<AuditOutcome> {
-  const resp = await anthropicClient()!.messages.create({
+  const resp = await client.messages.create({
     model,
     max_tokens: maxTokens,
     system: SYSTEM_INSTRUCTION + rules,
@@ -608,12 +638,13 @@ async function anthropicToolCall(
 }
 
 async function anthropicJsonMode(
+  client: Anthropic,
   model: string,
   maxTokens: number,
   userMessage: string,
   rules = "",
 ): Promise<AuditOutcome> {
-  const resp = await anthropicClient()!.messages.create({
+  const resp = await client.messages.create({
     model,
     max_tokens: maxTokens,
     system: `${SYSTEM_INSTRUCTION}${rules}\n\n${JSON_MODE_INSTRUCTION}`,
