@@ -71,13 +71,13 @@ draft PR if none is open.
 
 ## Current state
 
-- 953 tests (177 need a database and skip without `DATABASE_URL`) - 776
+- 961 tests (185 need a database and skip without `DATABASE_URL`) - 776
   pass without one. **Not yet run against a real Postgres this round** -
   this cloud session's sandbox blocked provisioning DB credentials here
   (twice, for different reasons; not worked around). Run
   `npx vitest run` with `DATABASE_URL` set for real before trusting the
-  new tenant-scoping tests below past "compiles and the pure-function
-  half passes."
+  new tenant-scoping and tenant-budget tests below past "compiles and the
+  pure-function half passes."
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
@@ -103,13 +103,37 @@ draft PR if none is open.
   it (done now, Mark's call: fix and recompute rather than leave it or
   accept a silent history reset) moves all of them at once -
   `scripts/recompute-fingerprints.ts` re-derives each one for real from
-  its own recorded fields, dry-run by default. Deferred to phase 2:
-  `RESUME(multi-tenant-ledger)` (budget), tenant OAuth sign-in, and the
-  bring-your-own-key path - see `docs/design-notes/multi-tenancy.md` for
-  the full seven-phase plan Mark approved (both payment models: a
-  tenant's own budget slice funded by the operator's key, or a
-  tenant-supplied encrypted key - his explicit choice over the doc's own
-  original "do not build this" recommendation).
+  its own recorded fields, dry-run by default.
+- **Multi-tenancy phase 2 (budget) is done: `RESUME(multi-tenant-ledger)`
+  closed.** `spend_window` had one `service_monthly` row - the whole
+  service's ceiling. A tenant needs their own slice beside it, and the
+  two payment models Mark chose ("both, tenant's choice") need that slice
+  to mean different things: a per-tenant quota where the operator's key
+  still pays (the global ceiling must ALSO hold, or a tenant could spend
+  the whole month alone), versus bring-your-own-key where the tenant's
+  key pays and the operator's ceiling is never touched at all.
+  `db/migrations/270_tenant_budget.sql` adds `tenant_id` to
+  `spend_window` (`ON DELETE RESTRICT` - billing history is never
+  cascaded away, unlike 260's findings), widens the scope `CHECK` to add
+  `'tenant_monthly'`, adds a `CHECK` that a `tenant_monthly` row names a
+  tenant and every other scope does not, and - same create-before-drop
+  ordering as 260 - replaces `uq_spend_window_period` with a composite
+  `(scope, period_label, tenant_id)` constraint before dropping the old
+  one. `budget-store.ts`'s `holdSpend`/`chargeSpend`/`releaseSpend`
+  already took `scope` as a plain parameter, so the lifecycle itself did
+  not change - only a `tenantId` threaded through, and `remainingUsd` now
+  takes one too (it was silently wrong for any scope with more than one
+  tenant row, picking an arbitrary one). `budget.ts`'s `acquireBudget`
+  gained a third branch: a per-tenant-quota call holds `service_monthly`
+  AND `tenant_monthly`; a bring-your-own-key call holds only
+  `tenant_monthly`, whose ceiling there is a rate-limit guard, not a cost
+  control, since it is not the operator's money. New tests cover both
+  branches and re-prove the original concurrent-hold race safety against
+  the new `tenant_id` predicate specifically.
+- Both multi-tenancy schema phases are closed; still pending per
+  `docs/design-notes/multi-tenancy.md`'s seven-phase plan: tenant OAuth
+  sign-in, the bring-your-own-key storage/wiring, the real audit-route
+  wiring, account deletion, and client UI.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
