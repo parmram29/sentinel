@@ -4,6 +4,7 @@ import { siem } from "../02-observability/siem.js";
 import { getIP, getRid } from "../04-http/request.js";
 import { envList } from "../01-config/env.js";
 import { resolveSession, sessionTokenFrom } from "./session.js";
+import { resolveTenantSession, tenantSessionTokenFrom } from "./tenant-session.js";
 import { hasDatabase } from "../02-data/pool.js";
 import {
   PUBLIC_DEMO,
@@ -129,5 +130,40 @@ export async function allowAnalysis(
 
   req.user = (user ?? null) as never;
   req.isPublic = true;
+  next();
+}
+
+
+
+
+// A TENANT, NOT AN OPERATOR - see tenant-session.ts's header for why this
+// resolves through a completely separate cookie/table rather than sharing
+// resolveUser's. Never call isOperatorEmail/requireOperator on a tenant's
+// identity, or the reverse: the two must stay unable to answer for each
+// other even by accident.
+export async function resolveTenant(
+  req: Request,
+): Promise<{ tenantId: number; githubLogin: string } | null> {
+  if (!hasDatabase()) return null;
+  const token = tenantSessionTokenFrom(req);
+  if (!token) return null;
+  const identity = await resolveTenantSession(token);
+  return identity
+    ? { tenantId: identity.tenantId, githubLogin: identity.githubLogin }
+    : null;
+}
+
+
+export async function requireTenant(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  const tenant = await resolveTenant(req);
+  if (!tenant) {
+    return res.status(401).json({ error: "Sign in with GitHub to continue." });
+  }
+
+  req.tenant = tenant as never;
   next();
 }
