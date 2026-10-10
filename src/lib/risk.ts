@@ -19,26 +19,28 @@ export const DETECTOR_EVIDENCE: Record<
   
   
   dependency: { correct: 1, reported: 1 },
-  // NETWORK SCANNERS (3.14), AND THE HUMILITY IS THE POINT.
+  // NETWORK SCANNERS (3.14), NOW MEASURED.
   //
-  //   An open port is mechanically observed - a TCP handshake completed - so
-  //   the instinct is to rate it as highly as the secret detector. It is not
-  //   rated that way, because reliability here is measured on the same scale
-  //   as everything else: against a labelled corpus, which this detector has
-  //   never been run against. There is no corpus of hosts with known-correct
-  //   answers, and building one is real work rather than an afternoon.
+  //   An open port is mechanically observed - a TCP handshake completed - but
+  //   "mechanical" is not "reliable" until it is measured, and the
+  //   placeholder here (1 of 1, lower bound 0.207) said exactly that, the
+  //   same way the dependency detector's did before OSV was measured and the
+  //   host detector's did before the CIS-anchored corpus.
   //
-  //   So it claims one confirmed case, a lower bound of 0.207, exactly like
-  //   the dependency detector did before OSV was measured. A scanner finding
-  //   therefore starts BELOW a measured model finding, which is the right
-  //   default for something whose accuracy nobody has established.
+  //   MEASURED: 4 of 4 on a 5-case corpus (eval/scanner-corpus.json), Wilson
+  //   lower bound 0.510. Unlike the host corpus's synthetic fixtures, every
+  //   case here is a REAL nmap -sT -sV capture against a real Docker
+  //   container running a real, fixed service (Redis, PostgreSQL, memcached,
+  //   Apache) - the ground truth is simply which service was deliberately
+  //   started before the scan ran. The clean case is a real closed port,
+  //   not an invented one.
   //
-  //   RESUME(scanner-evidence) BLOCKED
-  //     Needs a corpus of hosts with known open ports - a handful of
-  //     containers with fixed services would do it, and would make this
-  //     number real. Until then it is a placeholder that only measurement
-  //     can raise.
-  scanner: { correct: 1, reported: 1 },
+  //   RESUME(scanner-evidence) KNOWN
+  //     Five cases, one of them clean, is a start - grow
+  //     eval/scanner-corpus.json (more services, more clean cases: a
+  //     filtered port, a non-sensitive port like 443) to raise the bound.
+  //     Do not hand-edit the counts below - a test pins them to the corpus.
+  scanner: { correct: 4, reported: 4 },
   // THE HOST DETECTOR (3.17), NOW MEASURED.
   //
   //   Its observations are the most mechanical in the product - a file mode, a
