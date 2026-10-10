@@ -38,9 +38,9 @@ describe("phase 11 a marker stops where it should", () => {
     //   would fail again.
     const markers = await collect();
 
-    const ledger = markers.find((m) => m.id === "multi-tenant-ledger")!;
-    expect(ledger.body.join(" ")).not.toContain(
-      "THE BUG THIS FILE EXISTS TO CLOSE",
+    const osv = markers.find((m) => m.id === "host-apt-osv")!;
+    expect(osv.body.join(" ")).not.toContain(
+      "THE SAME PRIVACY CONSENT AS THE LOCKFILE SCAN",
     );
 
     const rules = markers.find((m) => m.id === "rulepack-effect")!;
@@ -73,7 +73,7 @@ describe("phase 11 the markers are usable a month from now", () => {
     // deletes one marker and adds another, which is the case worth catching.
     expect(ids).toContain("model-evidence");
     expect(ids).toContain("rulepack-effect");
-    expect(ids).toContain("multi-tenant-ledger");
+    expect(ids).toContain("host-apt-osv");
     expect(ids).toContain("scan-fixtures");
 
     // secret-in-argv and github-app-push-token were resolved (a third
@@ -81,11 +81,13 @@ describe("phase 11 the markers are usable a month from now", () => {
     // webhook.ts's push path) - gone, not just renamed, is the proof the
     // fix actually removed the marker rather than leaving it to rot next
     // to code that no longer matches what it describes. multi-tenant-identity
-    // joined them this phase: fingerprintOf() now salts by tenant, closing
-    // the collision multi-tenant-ledger's own text used to point at.
+    // and multi-tenant-ledger joined them across the two phases that closed
+    // them: fingerprintOf() salts by tenant, and acquireBudget() holds a
+    // real per-tenant window alongside (or instead of) the operator's own.
     expect(ids).not.toContain("secret-in-argv");
     expect(ids).not.toContain("github-app-push-token");
     expect(ids).not.toContain("multi-tenant-identity");
+    expect(ids).not.toContain("multi-tenant-ledger");
   });
 
   it("gives every marker a unique id", async () => {

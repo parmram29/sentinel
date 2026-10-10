@@ -14,6 +14,7 @@ import {
   releaseSpend,
   remainingUsd,
 } from "../06-ai/budget-store.js";
+import { acquireBudget, settleBudget, abandonBudget } from "../06-ai/budget.js";
 import { closeDatabase, hasDatabase, query } from "../02-data/pool.js";
 
 const live = hasDatabase();
@@ -28,6 +29,34 @@ async function windowWithCeiling(ceiling: number) {
      VALUES ('service_monthly', $1, $2)`,
     [periodLabel("service_monthly"), ceiling],
   );
+}
+
+/** A minimal tenant row, so spend_window.tenant_id has something to reference. */
+async function makeTenant(githubUserId: number): Promise<number> {
+  const res = await query<{ tenant_id: string }>(
+    `INSERT INTO tenant (github_user_id, github_login) VALUES ($1, $2)
+     RETURNING tenant_id`,
+    [githubUserId, `tenant-${githubUserId}`],
+  );
+  return Number(res[0].tenant_id);
+}
+
+async function tenantWindowRow(tenantId: number) {
+  const rows = await query<{
+    held_usd: string;
+    charged_usd: string;
+    ceiling_usd: string;
+  }>(
+    `SELECT held_usd, charged_usd, ceiling_usd
+       FROM spend_window
+      WHERE scope = 'tenant_monthly' AND tenant_id = $1 AND period_label = $2`,
+    [tenantId, periodLabel("tenant_monthly")],
+  );
+  return {
+    held: Number(rows[0].held_usd),
+    charged: Number(rows[0].charged_usd),
+    ceiling: Number(rows[0].ceiling_usd),
+  };
 }
 
 async function windowRow() {
@@ -205,5 +234,141 @@ describeDb("6.3 periods open themselves", () => {
     );
     await holdSpend("service_monthly", 0.01);
     expect((await windowRow()).ceiling).toBe(99);
+  });
+});
+
+describeDb("6.3 tenant_monthly: two tenants, two windows (migration 270)", () => {
+  beforeEach(async () => {
+    // CASCADE here is TRUNCATE's own table-discovery, not the FK's ON
+    // DELETE action - spend_window.tenant_id is RESTRICT for exactly this
+    // reason (270), but TRUNCATE CASCADE truncates the whole dependency
+    // closure together regardless of what each FK's row-level action is.
+    await query("TRUNCATE spend_entry, spend_window, tenant RESTART IDENTITY CASCADE");
+  });
+
+  it("gives two tenants independent windows in the same period", async () => {
+    const alice = await makeTenant(3001);
+    const bob = await makeTenant(3002);
+
+    const aliceHold = await holdSpend("tenant_monthly", 0.3, { tenantId: alice, ceilingUsd: 1 });
+    const bobHold = await holdSpend("tenant_monthly", 0.9, { tenantId: bob, ceilingUsd: 1 });
+
+    expect(aliceHold).not.toBeNull();
+    expect(bobHold).not.toBeNull();
+    expect(bobHold!.windowId).not.toBe(aliceHold!.windowId);
+
+    // Bob holding 0.9 against HIS OWN $1 ceiling must not affect Alice's
+    // window at all - if they shared one row, this would push her held
+    // total to 1.2, over her own much smaller claim.
+    expect((await tenantWindowRow(alice)).held).toBeCloseTo(0.3, 6);
+    expect((await tenantWindowRow(bob)).held).toBeCloseTo(0.9, 6);
+  });
+
+  it("refuses a tenant's claim against their own ceiling, independent of the other tenant's", async () => {
+    const alice = await makeTenant(3003);
+    const bob = await makeTenant(3004);
+
+    await holdSpend("tenant_monthly", 0.9, { tenantId: alice, ceilingUsd: 1 });
+    // Bob has spent nothing yet, so his identical-shaped claim must
+    // succeed even though Alice is nearly at her own ceiling.
+    expect(await holdSpend("tenant_monthly", 0.9, { tenantId: bob, ceilingUsd: 1 })).not.toBeNull();
+    // Alice, now asking for more than her remaining 0.1, is refused.
+    expect(await holdSpend("tenant_monthly", 0.5, { tenantId: alice, ceilingUsd: 1 })).toBeNull();
+  });
+
+  it("admits exactly ten $0.10 claims against one tenant's $1.00 ceiling", async () => {
+    // The same race budget-store.ts's header documents for service_monthly,
+    // proved again for the WHERE clause's new tenant_id predicate - adding
+    // a column to the match condition must not reopen the race it closes.
+    const alice = await makeTenant(3005);
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        holdSpend("tenant_monthly", 0.1, { tenantId: alice, ceilingUsd: 1 }),
+      ),
+    );
+
+    expect(results.filter((r) => r !== null)).toHaveLength(10);
+    expect(results.filter((r) => r === null)).toHaveLength(10);
+    expect((await tenantWindowRow(alice)).held).toBeCloseTo(1, 6);
+  });
+
+  it("remainingUsd reports one tenant's figure, not a mix of two", async () => {
+    const alice = await makeTenant(3006);
+    const bob = await makeTenant(3007);
+
+    await holdSpend("tenant_monthly", 0.6, { tenantId: alice, ceilingUsd: 1 });
+    await holdSpend("tenant_monthly", 0.1, { tenantId: bob, ceilingUsd: 1 });
+
+    expect(await remainingUsd("tenant_monthly", alice)).toBeCloseTo(0.4, 6);
+    expect(await remainingUsd("tenant_monthly", bob)).toBeCloseTo(0.9, 6);
+  });
+});
+
+describeDb("6.3 acquireBudget: per-tenant quota and bring-your-own-key", () => {
+  beforeEach(async () => {
+    await query("TRUNCATE spend_entry, spend_window, tenant RESTART IDENTITY CASCADE");
+    await windowWithCeiling(10);
+  });
+
+  it("a per-tenant-quota call holds the operator's ceiling AND the tenant's own", async () => {
+    const tenantId = await makeTenant(4001);
+    const acquired = await acquireBudget(500, 1000, false, { tenantId, usesOwnKey: false });
+
+    expect(acquired).not.toBeNull();
+    // Both ceilings were actually touched - not just "a hold object exists
+    // for each", but a real row in spend_window moved for both.
+    expect(acquired!.holds.map((h) => h.scope).sort()).toEqual(
+      ["service_monthly", "tenant_monthly"].sort(),
+    );
+    expect((await windowRow()).held).toBeCloseTo(acquired!.worstCase, 6);
+    expect((await tenantWindowRow(tenantId)).held).toBeCloseTo(acquired!.worstCase, 6);
+
+    await abandonBudget(acquired!);
+  });
+
+  it("a bring-your-own-key call never touches the operator's ceiling", async () => {
+    const tenantId = await makeTenant(4002);
+    const acquired = await acquireBudget(500, 1000, false, { tenantId, usesOwnKey: true });
+
+    expect(acquired).not.toBeNull();
+    expect(acquired!.holds.map((h) => h.scope)).toEqual(["tenant_monthly"]);
+    // The operator's service_monthly window was never even created by this
+    // call - not just "unchanged", genuinely untouched.
+    const rows = await query(
+      "SELECT 1 FROM spend_window WHERE scope = 'service_monthly' AND held_usd > 0",
+    );
+    expect(rows).toHaveLength(0);
+    expect((await tenantWindowRow(tenantId)).held).toBeCloseTo(acquired!.worstCase, 6);
+
+    await abandonBudget(acquired!);
+  });
+
+  it("a per-tenant-quota call is refused when the TENANT's own slice is exhausted, even with room left in the operator's ceiling", async () => {
+    const tenantId = await makeTenant(4003);
+    // Burn the tenant's own $2 default quota directly, leaving the
+    // operator's much larger $10 test ceiling untouched.
+    const burn = await holdSpend("tenant_monthly", 2, { tenantId, ceilingUsd: 2 });
+    expect(burn).not.toBeNull();
+
+    const acquired = await acquireBudget(500, 1000, false, { tenantId, usesOwnKey: false });
+    expect(acquired).toBeNull();
+
+    // And the attempt must not have left a dangling service_monthly hold
+    // behind - refused means refused, not "half-charged".
+    expect((await windowRow()).held).toBeCloseTo(0, 6);
+  });
+
+  it("settleBudget charges both the operator's and the tenant's window for a quota call", async () => {
+    const tenantId = await makeTenant(4004);
+    const acquired = await acquireBudget(500, 1000, false, { tenantId, usesOwnKey: false });
+    await settleBudget(acquired!, acquired!.model, { input_tokens: 100, output_tokens: 50 });
+
+    const operatorWindow = await windowRow();
+    const tenantWindow = await tenantWindowRow(tenantId);
+    expect(operatorWindow.held).toBeCloseTo(0, 6);
+    expect(tenantWindow.held).toBeCloseTo(0, 6);
+    expect(operatorWindow.charged).toBeGreaterThan(0);
+    expect(tenantWindow.charged).toBeGreaterThan(0);
+    expect(operatorWindow.charged).toBeCloseTo(tenantWindow.charged, 6);
   });
 });
