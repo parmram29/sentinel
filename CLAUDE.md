@@ -71,13 +71,14 @@ draft PR if none is open.
 
 ## Current state
 
-- 973 tests (189 need a database and skip without `DATABASE_URL`) - 784
+- 989 tests (194 need a database and skip without `DATABASE_URL`) - 795
   pass without one. **Not yet run against a real Postgres this round** -
   this cloud session's sandbox blocked provisioning DB credentials here
   (twice, for different reasons; not worked around). Run
   `npx vitest run` with `DATABASE_URL` set for real before trusting the
-  new tenant-scoping, tenant-budget, and tenant-auth tests below past
-  "compiles and the parts that never touch the database pass for real."
+  new tenant-scoping, tenant-budget, tenant-auth, and tenant-key tests
+  below past "compiles and the parts that never touch the database pass
+  for real."
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
@@ -162,10 +163,39 @@ draft PR if none is open.
   covers the full round trip, including a real CSRF-mismatch rejection
   and the pending-deletion turn-back, DB-gated tests skipping cleanly
   without `DATABASE_URL` the same as everywhere else.
-- Multi-tenancy phases 1-3 are closed; still pending per
-  `docs/design-notes/multi-tenancy.md`'s seven-phase plan: the
-  bring-your-own-key storage/wiring, the real audit-route wiring, account
-  deletion, and client UI.
+- **Multi-tenancy phase 4 (bring-your-own-key storage and wiring) is
+  done.** The first secret in this codebase that must be recoverable,
+  not hashed - a provider key has to be sent to the provider in full on
+  every call, unlike a password or session token. `db/migrations/
+  290_tenant_provider_key.sql` adds nullable `provider`/`encrypted_key`/
+  `key_added_at` to `tenant`; `05-auth/tenant-keys.ts` is AES-256-GCM
+  (AEAD, so a tampered row fails loudly instead of decrypting into
+  garbage sent to a provider as someone's key), packed as one `bytea`
+  (iv + authTag + ciphertext together, so the three can never update out
+  of sync), under a new `TENANT_KEY_ENCRYPTION_KEY`. `POST`/`DELETE
+  /api/tenant/key` (`07-routes/tenant-settings.ts`, behind
+  `requireTenant`) set or clear it - the response never echoes the key
+  back, not even on the request that just set it.
+  The wiring that actually wanted care: `anthropicClient()`/`qwenClient()`
+  in `providers.ts` are memoized singletons keyed on the OPERATOR's env
+  var - caching a tenant's client there would mean the next call with no
+  tenant gets a client still authenticated as that tenant, and two
+  tenants' audits running concurrently would race over whose key wins
+  the cache. New `anthropicClientWith`/`qwenClientWith` construct a fresh
+  client every call instead, and `runAudit()` gained an optional
+  `tenantClient` parameter - absent for every existing caller, which is
+  why none of them needed to change. A new test proves two tenants'
+  audits running at the same time each reach the provider under their
+  own key, not a mix of the two - the concurrency case that would have
+  silently failed with the memoized clients. Not yet wired into the real
+  `/api/audit` route (that is phase 5: deciding, per request, whether a
+  signed-in tenant has a stored key and threading it all the way from
+  the route through `acquireBudget`'s `usesOwnKey` flag to this
+  parameter) - phase 4 only had to make that wiring possible, not yet
+  load-bearing.
+- Multi-tenancy phases 1-4 are closed; still pending per
+  `docs/design-notes/multi-tenancy.md`'s seven-phase plan: the real
+  audit-route wiring, account deletion, and client UI.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
