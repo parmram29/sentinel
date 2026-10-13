@@ -356,6 +356,14 @@ export async function inspectionHistory(
   analystId: number | null,
   limit: number,
   offset = 0,
+
+  // Separate from analystId, not folded into one "owner" parameter: the
+  // operator-facing route (historyRoute) always passes analystId=null to
+  // mean "show everything", while a tenant's own history has to mean
+  // "show ONLY mine" - the two callers want opposite defaults from the
+  // same kind of filter, which a shared parameter could not express
+  // without one of them having to pass a value that looks like a lie.
+  tenantId: number | null = null,
 ): Promise<{
   total: number;
   items: Array<{
@@ -373,8 +381,9 @@ export async function inspectionHistory(
     `SELECT count(*)::text AS n
        FROM inspection
       WHERE run_state = 'succeeded'
-        AND ($1::bigint IS NULL OR analyst_id = $1)`,
-    [analystId],
+        AND ($1::bigint IS NULL OR analyst_id = $1)
+        AND ($2::bigint IS NULL OR tenant_id  = $2)`,
+    [analystId, tenantId],
   );
 
   const rows = await query_<{
@@ -399,10 +408,11 @@ export async function inspectionHistory(
        LEFT JOIN weakness AS w ON w.inspection_id = i.inspection_id
       WHERE i.run_state = 'succeeded'
         AND ($1::bigint IS NULL OR i.analyst_id = $1)
+        AND ($4::bigint IS NULL OR i.tenant_id  = $4)
       GROUP BY i.inspection_id
       ORDER BY i.started_at DESC
       LIMIT $2 OFFSET $3`,
-    [analystId, limit, offset],
+    [analystId, limit, offset, tenantId],
   );
 
   return {

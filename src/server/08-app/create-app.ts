@@ -43,6 +43,7 @@ import {
   historyItemRoute,
   historyRoute,
   searchRoute,
+  tenantHistoryRoute,
 } from "../07-routes/history.js";
 import { loginRoute, logoutRoute, meRoute, signupRoute } from "../07-routes/auth.js";
 import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
@@ -54,6 +55,7 @@ import { healthRoute } from "../07-routes/health.js";
 import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
 import { tenantGithubLoginRoute, tenantGithubCallbackRoute } from "../07-routes/tenant-auth.js";
 import { setTenantKeyRoute, clearTenantKeyRoute } from "../07-routes/tenant-settings.js";
+import { tenantTriageRoute } from "../07-routes/tenant-triage.js";
 
 export async function createApp() {
   const app = express();
@@ -370,6 +372,9 @@ export async function createApp() {
 
   app.post("/api/tenant/key", requireTenant, setTenantKeyRoute);
   app.delete("/api/tenant/key", requireTenant, clearTenantKeyRoute);
+
+  app.get("/api/tenant/history", auditLimiter, requireTenant, tenantHistoryRoute);
+  app.patch("/api/tenant/weakness/:id/triage", requireTenant, tenantTriageRoute);
 
   
   

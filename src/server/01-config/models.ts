@@ -69,6 +69,18 @@ export const PUBLIC_MODEL = envStr("PUBLIC_MODEL", defaults.public);
 export const OPERATOR_MODEL = envStr("AUDIT_MODEL", defaults.operator);
 
 
+// A bring-your-own-key tenant's provider decides the model outright -
+// there is no cost ladder to walk (06-ai/ladder.ts's MODEL_LADDER is
+// filtered by the OPERATOR's own configured keys, which has nothing to
+// do with which provider a tenant brought a key for, and the ladder's
+// whole purpose - downgrading to protect the operator's budget - has no
+// meaning when the tenant is paying). The "operator" tier default, not
+// "public": a BYOK tenant is not an anonymous visitor.
+export function defaultModelFor(provider: "anthropic" | "qwen"): string {
+  return MODEL_DEFAULTS[provider].operator;
+}
+
+
 
 
 

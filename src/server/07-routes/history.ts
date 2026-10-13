@@ -56,6 +56,34 @@ export async function historyRoute(req: Request, res: Response) {
   });
 }
 
+// A tenant's own history, never the operator-facing "everything" view
+// historyRoute gives: analystId stays null (an operator didn't ask for
+// this), tenantId is the signed-in tenant and nothing else - req.tenant
+// is only ever present here because requireTenant already resolved it.
+export async function tenantHistoryRoute(req: Request, res: Response) {
+  if (!hasDatabase()) {
+    return res.json({
+      total: 0,
+      items: [],
+      available: false,
+      note: "Server-side history requires DATABASE_URL.",
+    });
+  }
+
+  const limit = readLimit(req.query.limit);
+  const offset = readOffset(req.query.offset);
+  const page = await inspectionHistory(null, limit, offset, req.tenant!.tenantId);
+
+  res.json({
+    ...page,
+    available: true,
+    limit,
+    offset,
+    hasMore: offset + page.items.length < page.total,
+    nextOffset: offset + page.items.length,
+  });
+}
+
 export async function historyItemRoute(req: Request, res: Response) {
   if (!hasDatabase()) {
     return res.status(404).json({ error: "Server-side history is not enabled." });
