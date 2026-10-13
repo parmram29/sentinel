@@ -13,7 +13,7 @@ decided about.
 |---|---|---|
 | **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
 | **PARKED** | 1 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
+| **KNOWN** | 8 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -160,3 +160,18 @@ and the nmap structural test runs green - the parser matches genuine
 output, not just the synthetic sample. nikto-real.txt is still a
 PLACEHOLDER; drop a real `nikto -host ...` capture in and its structural
 test activates too. See eval/scan-fixtures/README.md.
+
+### tenant-triage-attribution
+
+`src/server/07-routes/tenant-triage.ts:36`
+
+triaged_by (180) is a bigint FOREIGN KEY to analyst(analyst_id) -
+there is no column that can name WHICH tenant made a triage
+decision, only which analyst. This route leaves triaged_by NULL
+rather than invent a value or widen the column's meaning. The
+audit trail still answers "was this dismissed" and "when", just
+not "by which of this tenant's own collaborators" - there is only
+one tenant per account today, so that question has no second
+answer to lose yet. Revisit if a tenant ever has more than one
+identity acting on its behalf (a team, not a single GitHub login) -
+until then, widening triaged_by's meaning would be speculative.
