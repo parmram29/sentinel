@@ -54,7 +54,11 @@ import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
 import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
 import { tenantGithubLoginRoute, tenantGithubCallbackRoute } from "../07-routes/tenant-auth.js";
-import { setTenantKeyRoute, clearTenantKeyRoute } from "../07-routes/tenant-settings.js";
+import {
+  setTenantKeyRoute,
+  clearTenantKeyRoute,
+  deleteTenantAccountRoute,
+} from "../07-routes/tenant-settings.js";
 import { tenantTriageRoute } from "../07-routes/tenant-triage.js";
 
 export async function createApp() {
@@ -375,6 +379,7 @@ export async function createApp() {
 
   app.get("/api/tenant/history", auditLimiter, requireTenant, tenantHistoryRoute);
   app.patch("/api/tenant/weakness/:id/triage", requireTenant, tenantTriageRoute);
+  app.delete("/api/tenant/account", requireTenant, deleteTenantAccountRoute);
 
   
   
