@@ -35,9 +35,6 @@
  *    means signed out immediately, not "deletion silently did nothing."
  *
  *  EDIT THIS FILE WHEN
- *    - a status endpoint is needed (which provider, configured when) for
- *      a settings screen - not built yet, no caller needs it before the
- *      client UI phase does.
  *    - the archival tool for a tenant's billing history is built - this
  *      route only detects that it is needed, it does not perform it.
  */
@@ -51,6 +48,26 @@ const MAX_KEY_LENGTH = 500;
 
 function isSecureRequest(req: Request): boolean {
   return req.secure || req.protocol === "https";
+}
+
+// What the settings screen needs to render without ever asking for the
+// key itself back - see the header comment for why that's never an
+// option. "configured" is derived from provider rather than stored as
+// its own column: the two can never disagree.
+export async function tenantKeyStatusRoute(req: Request, res: Response) {
+  const tenantId = req.tenant!.tenantId;
+
+  const rows = await query<{ provider: string | null; key_added_at: string | null }>(
+    "SELECT provider, key_added_at FROM tenant WHERE tenant_id = $1",
+    [tenantId],
+  );
+  const row = rows[0];
+
+  res.json({
+    provider: row?.provider ?? null,
+    configured: Boolean(row?.provider),
+    keyAddedAt: row?.key_added_at ?? null,
+  });
 }
 
 export async function setTenantKeyRoute(req: Request, res: Response) {

@@ -333,11 +333,19 @@ export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
     remedy: string;
     offending_code: string | null;
     remedy_steps: string[] | null;
+    weakness_identity_id: string;
+    triage: string | null;
   }>(
-    `SELECT gravity, category, summary, remedy, offending_code, remedy_steps
-       FROM weakness
-      WHERE inspection_id = $1
-      ORDER BY gravity_order, position_in_run`,
+    // Joined to weakness_identity for weakness_identity_id/triage, not
+    // just selected off weakness - a tenant's own history/triage screen
+    // (7.7) needs both to let them act on a specific finding, and neither
+    // existed on this read path before that screen needed them.
+    `SELECT w.gravity, w.category, w.summary, w.remedy, w.offending_code, w.remedy_steps,
+            w.weakness_identity_id, wi.triage
+       FROM weakness          AS w
+       JOIN weakness_identity AS wi ON wi.weakness_identity_id = w.weakness_identity_id
+      WHERE w.inspection_id = $1
+      ORDER BY w.gravity_order, w.position_in_run`,
     [inspectionId],
   );
 
@@ -348,6 +356,8 @@ export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
     remediation: r.remedy,
     affectedCode: r.offending_code ?? undefined,
     detailedSteps: r.remedy_steps ?? undefined,
+    weaknessIdentityId: Number(r.weakness_identity_id),
+    triage: r.triage,
   }));
 }
 
@@ -433,6 +443,12 @@ export async function inspectionHistory(
 
 export async function inspectionByRef(
   ref: string,
+
+  // Same reasoning as inspectionHistory's tenantId parameter: the
+  // operator-facing historyItemRoute always passes null (no filter, every
+  // inspection is reachable), while the tenant-facing route must refuse a
+  // ref that is not theirs - 404, not a leak of another tenant's report.
+  tenantId: number | null = null,
 ): Promise<{ ref: string; report: AuditResult } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
 
@@ -448,8 +464,9 @@ export async function inspectionByRef(
     `SELECT inspection_id, public_ref, verdict, clean_result,
             advice, jurisdiction, action_required
        FROM inspection
-      WHERE public_ref = $1`,
-    [ref],
+      WHERE public_ref = $1
+        AND ($2::bigint IS NULL OR tenant_id = $2)`,
+    [ref, tenantId],
   );
   if (rows.length === 0) return null;
 

@@ -11,7 +11,11 @@ import type { Server } from "node:http";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { requireTenant } from "../05-auth/access.js";
-import { setTenantKeyRoute, clearTenantKeyRoute } from "../07-routes/tenant-settings.js";
+import {
+  tenantKeyStatusRoute,
+  setTenantKeyRoute,
+  clearTenantKeyRoute,
+} from "../07-routes/tenant-settings.js";
 import { issueTenantSession, tenantSessionCookie } from "../05-auth/tenant-session.js";
 import { decryptApiKey } from "../05-auth/tenant-keys.js";
 import { hasDatabase, query } from "../02-data/pool.js";
@@ -26,6 +30,7 @@ let base: string;
 beforeAll(async () => {
   app = express();
   app.use(express.json());
+  app.get("/api/tenant/key", requireTenant, tenantKeyStatusRoute);
   app.post("/api/tenant/key", requireTenant, setTenantKeyRoute);
   app.delete("/api/tenant/key", requireTenant, clearTenantKeyRoute);
   server = app.listen(0, "127.0.0.1");
@@ -153,5 +158,28 @@ describeDb("tenant key routes - with a signed-in tenant", () => {
       "SELECT provider FROM tenant WHERE github_user_id = 5006",
     );
     expect(bobRow[0].provider).toBeNull();
+  });
+
+  it("reports not configured before any key is set", async () => {
+    const cookie = await makeTenantCookie(5007);
+    const res = await fetch(`${base}/api/tenant/key`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ provider: null, configured: false, keyAddedAt: null });
+  });
+
+  it("reports provider and configured, but never the key itself, once one is set", async () => {
+    const cookie = await makeTenantCookie(5008);
+    await fetch(`${base}/api/tenant/key`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ provider: "anthropic", apiKey: "sk-ant-status-check" }),
+    });
+
+    const res = await fetch(`${base}/api/tenant/key`, { headers: { cookie } });
+    const body = await res.json();
+    expect(body.provider).toBe("anthropic");
+    expect(body.configured).toBe(true);
+    expect(body.keyAddedAt).not.toBeNull();
+    expect(JSON.stringify(body)).not.toContain("sk-ant-status-check");
   });
 });

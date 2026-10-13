@@ -22,9 +22,17 @@ export interface Finding {
   
   knownExploited?: boolean;
 
-  
+
   detector?: Detector;
   confidence?: Confidence;
+
+  // Only populated when a finding is read back from a stored inspection
+  // (inspection.ts's weaknessesFor) - absent on a freshly-generated audit
+  // report, which has no weakness_identity row yet at the point this type
+  // is first built. Lets a tenant's own history/triage screen act on a
+  // specific finding without a second round trip to look its id up.
+  weaknessIdentityId?: number;
+  triage?: string | null;
 }
 
 export interface ManagementSummary {

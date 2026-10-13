@@ -91,8 +91,27 @@ export async function historyItemRoute(req: Request, res: Response) {
 
   const found = await inspectionByRef(req.params.ref);
   if (!found) {
-    
-    
+
+
+    return res.status(404).json({ error: "No such inspection." });
+  }
+
+  res.json({ ref: found.ref, ...found.report });
+}
+
+// A tenant's own inspection detail, scoped the same way tenantHistoryRoute
+// is - a ref that exists but belongs to someone else reads as 404, same
+// as tenantTriageRoute's reasoning for not distinguishing "wrong id" from
+// "someone else's id". Each finding in the report carries
+// weaknessIdentityId/triage (inspection.ts's weaknessesFor), which is what
+// lets the client's history screen offer a triage control per finding.
+export async function tenantHistoryItemRoute(req: Request, res: Response) {
+  if (!hasDatabase()) {
+    return res.status(404).json({ error: "Server-side history is not enabled." });
+  }
+
+  const found = await inspectionByRef(req.params.ref, req.tenant!.tenantId);
+  if (!found) {
     return res.status(404).json({ error: "No such inspection." });
   }
 

@@ -44,6 +44,7 @@ import {
   historyRoute,
   searchRoute,
   tenantHistoryRoute,
+  tenantHistoryItemRoute,
 } from "../07-routes/history.js";
 import { loginRoute, logoutRoute, meRoute, signupRoute } from "../07-routes/auth.js";
 import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
@@ -53,8 +54,14 @@ import { eventsIngestRoute } from "../07-routes/events.ingest.js";
 import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
 import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
-import { tenantGithubLoginRoute, tenantGithubCallbackRoute } from "../07-routes/tenant-auth.js";
 import {
+  tenantGithubLoginRoute,
+  tenantGithubCallbackRoute,
+  tenantMeRoute,
+  tenantLogoutRoute,
+} from "../07-routes/tenant-auth.js";
+import {
+  tenantKeyStatusRoute,
   setTenantKeyRoute,
   clearTenantKeyRoute,
   deleteTenantAccountRoute,
@@ -373,11 +380,15 @@ export async function createApp() {
 
   app.get("/api/tenant/github/login", tenantGithubLoginRoute);
   app.get("/api/tenant/github/callback", tenantGithubCallbackRoute);
+  app.get("/api/tenant/me", tenantMeRoute);
+  app.post("/api/tenant/logout", tenantLogoutRoute);
 
+  app.get("/api/tenant/key", requireTenant, tenantKeyStatusRoute);
   app.post("/api/tenant/key", requireTenant, setTenantKeyRoute);
   app.delete("/api/tenant/key", requireTenant, clearTenantKeyRoute);
 
   app.get("/api/tenant/history", auditLimiter, requireTenant, tenantHistoryRoute);
+  app.get("/api/tenant/history/:ref", auditLimiter, requireTenant, tenantHistoryItemRoute);
   app.patch("/api/tenant/weakness/:id/triage", requireTenant, tenantTriageRoute);
   app.delete("/api/tenant/account", requireTenant, deleteTenantAccountRoute);
 
