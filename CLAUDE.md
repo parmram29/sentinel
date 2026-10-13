@@ -71,14 +71,14 @@ draft PR if none is open.
 
 ## Current state
 
-- 989 tests (194 need a database and skip without `DATABASE_URL`) - 795
+- 998 tests (203 need a database and skip without `DATABASE_URL`) - 795
   pass without one. **Not yet run against a real Postgres this round** -
   this cloud session's sandbox blocked provisioning DB credentials here
   (twice, for different reasons; not worked around). Run
   `npx vitest run` with `DATABASE_URL` set for real before trusting the
-  new tenant-scoping, tenant-budget, tenant-auth, and tenant-key tests
-  below past "compiles and the parts that never touch the database pass
-  for real."
+  new tenant-scoping, tenant-budget, tenant-auth, tenant-key, and
+  tenant-audit-wiring tests below past "compiles and the parts that
+  never touch the database pass for real."
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
@@ -193,9 +193,59 @@ draft PR if none is open.
   the route through `acquireBudget`'s `usesOwnKey` flag to this
   parameter) - phase 4 only had to make that wiring possible, not yet
   load-bearing.
-- Multi-tenancy phases 1-4 are closed; still pending per
-  `docs/design-notes/multi-tenancy.md`'s seven-phase plan: the real
-  audit-route wiring, account deletion, and client UI.
+- **Multi-tenancy phase 5 (wiring into the real audit path) is done.**
+  Composing phases 1-4, mostly - but composing them surfaced two real
+  gaps neither prior phase could have caught alone.
+  First: `allowAnalysis` (`05-auth/access.ts`) only ever recognised an
+  operator or an anonymous `PUBLIC_DEMO` visitor - a signed-in tenant is
+  neither, and needed a third lane, checked before the `PUBLIC_DEMO` gate
+  so a tenant is let through even when that flag is off.
+  Second, and the real design gap: phase 2's `acquireBudget` picked its
+  model by walking `MODEL_LADDER` regardless of who was asking -
+  harmless for a per-tenant-quota call (the operator's own ladder is
+  exactly right there), wrong for bring-your-own-key, because
+  `MODEL_LADDER` is filtered by the OPERATOR's configured keys
+  (`01-config/ladder.ts`), which says nothing about which provider a
+  tenant brought a key for. A deployment where the operator only set
+  `QWEN_API_KEY` would have had zero models in the ladder for an
+  Anthropic BYOK tenant. Fixed by giving BYOK its own path entirely: a
+  new `defaultModelFor(provider)` (`01-config/models.ts`, reusing the
+  existing per-provider `MODEL_DEFAULTS`) picks the model outright, no
+  ladder, no downgrade loop - the loop exists to protect the operator's
+  budget by trying something cheaper, which has no meaning when the
+  tenant is paying. `TenantBudget` became a discriminated union
+  (`{usesOwnKey: false}` vs `{usesOwnKey: true, provider}`) specifically
+  so a BYOK call cannot omit the provider that decision depends on.
+  `audit.ts`'s route now resolves a tenant's stored key once per
+  request (`tenantProviderKey`, new in `05-auth/tenant-keys.ts`) and
+  reuses that one answer for both the budget decision and the
+  `runAudit` call - asking twice risked two different answers if the
+  key changed in between. `recordMonthlySpend` is skipped for a BYOK
+  call specifically, since that counter backs the admin dashboard's
+  "operator spent" figure and a tenant's own spend is not the operator's
+  to report. `cachedInspection`/`recordInspection` both carry `tenantId`
+  now, and `inspectionHistory()` gained a same-shaped `tenantId` filter
+  alongside its existing `analystId` one - deliberately two separate
+  parameters, not one shared "owner" field, because the operator-facing
+  route wants "everything" by default and a tenant's own history wants
+  the opposite default from the same kind of filter.
+  New `GET /api/tenant/history` and `PATCH /api/tenant/weakness/:id/
+  triage` (`07-routes/tenant-triage.ts`) - the first production route
+  anywhere that writes `weakness_identity.triage` outside a test.
+  Scoped to `false_positive`/`accepted` only (not `confirmed`/`fixed`/
+  `open`, which describe an analyst's or a re-audit's judgement, not a
+  tenant's own decision about their code), and the `UPDATE` itself is
+  scoped to `WHERE weakness_identity_id = $1 AND tenant_id = $2` - a
+  cross-tenant id simply matches no row, 404 rather than 403, same
+  "one message for a wrong password and a missing account" reasoning
+  `auth.ts` already uses. **New `RESUME(tenant-triage-attribution)`
+  KNOWN marker**: `triaged_by` is a FK to `analyst`, with no column that
+  can name which tenant made a triage call - left `NULL` rather than
+  invented, honestly marked rather than silently dropped, low stakes
+  today since there is only one identity per tenant account to lose
+  attribution between.
+  Still pending per `docs/design-notes/multi-tenancy.md`'s seven-phase
+  plan: account deletion, and client UI.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
