@@ -71,14 +71,14 @@ draft PR if none is open.
 
 ## Current state
 
-- 998 tests (203 need a database and skip without `DATABASE_URL`) - 795
+- 1006 tests (211 need a database and skip without `DATABASE_URL`) - 795
   pass without one. **Not yet run against a real Postgres this round** -
   this cloud session's sandbox blocked provisioning DB credentials here
   (twice, for different reasons; not worked around). Run
   `npx vitest run` with `DATABASE_URL` set for real before trusting the
-  new tenant-scoping, tenant-budget, tenant-auth, tenant-key, and
-  tenant-audit-wiring tests below past "compiles and the parts that
-  never touch the database pass for real."
+  new tenant-scoping, tenant-budget, tenant-auth, tenant-key,
+  tenant-audit-wiring, and tenant-account-deletion tests below past
+  "compiles and the parts that never touch the database pass for real."
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
@@ -245,7 +245,27 @@ draft PR if none is open.
   today since there is only one identity per tenant account to lose
   attribution between.
   Still pending per `docs/design-notes/multi-tenancy.md`'s seven-phase
-  plan: account deletion, and client UI.
+  plan: client UI.
+- **Multi-tenancy phase 6 (account deletion) is done.** `DELETE
+  /api/tenant/account` tries a real `DELETE FROM tenant`, not a
+  soft-delete flag - 260/270 built `ON DELETE CASCADE` for findings and
+  `ON DELETE RESTRICT` for billing history exactly so this could work
+  without a manual archival step for the common case. A tenant with no
+  spend history deletes cleanly in one call, findings gone with them. A
+  tenant with real billing history hits the `RESTRICT` and the statement
+  fails outright - caught (`err.code === '23503'` matched against the
+  specific constraint name, not just the generic violation code) and
+  turned into a 409 naming why, not swallowed.
+  `deleted_at` (250) is set BEFORE the delete is even attempted, not
+  after it fails - a tenant who asked to leave is signed out immediately
+  either way, because `resolveTenantSession` already refuses a session
+  for a `deleted_at`-tombstoned tenant regardless of whether the row
+  itself could be removed. Building the actual archival tool for billing
+  history remains explicitly out of scope, per the original design
+  doc - nothing in the backlog needs it yet, since no real tenant has
+  spent anything.
+  Still pending per `docs/design-notes/multi-tenancy.md`'s seven-phase
+  plan: client UI - the last one.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)

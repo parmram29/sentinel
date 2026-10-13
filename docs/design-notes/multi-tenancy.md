@@ -53,7 +53,12 @@ it, with both payment models from point 6 rather than picking one.
    /api/tenant/history` and `PATCH /api/tenant/weakness/:id/triage` are
    new; the triage route is scoped to `false_positive`/`accepted` only.
 6. **Account deletion, `CASCADE`/`RESTRICT` in practice (point 5) -
-   pending**, though the schema decision is already made.
+   done.** `DELETE /api/tenant/account` tries a real delete; a tenant
+   with billing history hits the `RESTRICT` and gets a clear 409 rather
+   than a silent failure, but is signed out immediately regardless
+   (`deleted_at` is set before the delete is even attempted). The
+   archival tool for billing history itself is still explicitly out of
+   scope - nothing needs it yet.
 7. **Client UI - pending.**
 
 ## The question that led here
