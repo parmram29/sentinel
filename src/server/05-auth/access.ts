@@ -91,14 +91,26 @@ export async function allowAnalysis(
 ) {
   const user = await resolveUser(req);
 
-  
+
   if (isOperatorEmail(user?.email)) {
     req.user = user as never;
     req.isPublic = false;
     return next();
   }
 
-  
+  // A signed-in tenant is neither the operator nor an anonymous visitor -
+  // their own quota or BYOK key pays, so none of the PUBLIC_DEMO gating
+  // below applies to them, on or off. Checked before that gate for
+  // exactly that reason: a tenant must be let through even when
+  // PUBLIC_DEMO is false.
+  const tenant = await resolveTenant(req);
+  if (tenant) {
+    req.tenant = tenant as never;
+    req.isPublic = false;
+    return next();
+  }
+
+
   if (!PUBLIC_DEMO) {
     if (user) {
       siem("HIGH", "UNAUTHORIZED_OPERATOR", getIP(req), getRid(req), {

@@ -328,7 +328,11 @@ describeDb("6.3 acquireBudget: per-tenant quota and bring-your-own-key", () => {
 
   it("a bring-your-own-key call never touches the operator's ceiling", async () => {
     const tenantId = await makeTenant(4002);
-    const acquired = await acquireBudget(500, 1000, false, { tenantId, usesOwnKey: true });
+    const acquired = await acquireBudget(500, 1000, false, {
+      tenantId,
+      usesOwnKey: true,
+      provider: "qwen",
+    });
 
     expect(acquired).not.toBeNull();
     expect(acquired!.holds.map((h) => h.scope)).toEqual(["tenant_monthly"]);

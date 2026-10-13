@@ -1,6 +1,6 @@
 
 import { actualCost, estimateCost } from "../../lib/estimate.js";
-import { rateFor } from "../01-config/models.js";
+import { defaultModelFor, rateFor } from "../01-config/models.js";
 import {
   MONTHLY_BUDGET_USD,
   PUBLIC_DAILY_BUDGET_USD,
@@ -135,16 +135,15 @@ export interface AcquiredBudget {
 }
 
 
-export interface TenantBudget {
-  tenantId: number;
-
-  // Whose money this call spends. false (the default a caller should use
-  // until Phase 4's key storage exists): the operator's key, so
-  // service_monthly has to hold too. true: the tenant's own key -
-  // service_monthly/public_daily are never touched, because it is not the
-  // operator's money to ration.
-  usesOwnKey: boolean;
-}
+// A discriminated union, not one shape with an optional provider: a
+// bring-your-own-key call MUST name which provider the key belongs to
+// (acquireBudget needs it to pick the model - see below), and a
+// per-tenant-quota call must not, since the operator's own AI_PROVIDER
+// decides that instead. Making provider only exist on the true branch
+// means a caller cannot forget it and cannot supply a meaningless one.
+export type TenantBudget =
+  | { tenantId: number; usesOwnKey: false }
+  | { tenantId: number; usesOwnKey: true; provider: "anthropic" | "qwen" };
 
 
 async function releaseAll(holds: BudgetHold[]): Promise<void> {
@@ -158,6 +157,24 @@ export async function acquireBudget(
   isPublic: boolean,
   tenant?: TenantBudget,
 ): Promise<AcquiredBudget | null> {
+  // Bring-your-own-key picks its model from the tenant's own provider,
+  // not from MODEL_LADDER (filtered by the OPERATOR's configured keys,
+  // which say nothing about which provider a tenant brought a key for)
+  // and not through the downgrade loop below (which exists to protect
+  // the OPERATOR's budget by trying something cheaper - meaningless when
+  // the tenant is paying). One model, one attempt: refuse outright
+  // rather than silently substituting a model the tenant did not choose.
+  if (tenant?.usesOwnKey) {
+    const model = defaultModelFor(tenant.provider);
+    const worstCase = estimateCost(chars, maxTokens, rateFor(model));
+    const tenantHold = await holdSpend("tenant_monthly", worstCase, {
+      tenantId: tenant.tenantId,
+      ceilingUsd: TENANT_BYOK_CEILING_USD,
+    });
+    if (!tenantHold) return null;
+    return { model, worstCase, holds: [tenantHold] };
+  }
+
   const preferred = selectModel(chars);
   const startIndex = Math.max(MODEL_LADDER.indexOf(preferred), 0);
 
@@ -166,35 +183,27 @@ export async function acquireBudget(
     const worstCase = estimateCost(chars, maxTokens, rateFor(model));
     const holds: BudgetHold[] = [];
 
-    // A bring-your-own-key tenant spends nobody's money but their own:
-    // skip the operator's ceilings entirely rather than holding against a
-    // budget this call was never going to charge.
-    if (!tenant?.usesOwnKey) {
-      const monthly = await holdSpend("service_monthly", worstCase);
-      if (!monthly) continue;
-      holds.push(monthly);
+    const monthly = await holdSpend("service_monthly", worstCase);
+    if (!monthly) continue;
+    holds.push(monthly);
 
-      if (isPublic) {
-        const daily = await holdSpend("public_daily", worstCase);
-        if (!daily) {
-          await releaseAll(holds);
-          continue;
-        }
-        holds.push(daily);
+    if (isPublic) {
+      const daily = await holdSpend("public_daily", worstCase);
+      if (!daily) {
+        await releaseAll(holds);
+        continue;
       }
+      holds.push(daily);
     }
 
     if (tenant) {
       // Per-tenant quota: a real cost-exposure ceiling, held ALONGSIDE
-      // service_monthly above - both have to have room, or a tenant could
-      // still exhaust the operator's whole month even with their own
-      // slice untouched. Bring-your-own-key: this is the only hold that
-      // happens at all, and it is a rate-limit guard, not a cost control.
+      // service_monthly above - both have to have room, or a tenant
+      // could still exhaust the operator's whole month even with their
+      // own slice untouched.
       const tenantHold = await holdSpend("tenant_monthly", worstCase, {
         tenantId: tenant.tenantId,
-        ceilingUsd: tenant.usesOwnKey
-          ? TENANT_BYOK_CEILING_USD
-          : TENANT_MONTHLY_BUDGET_USD,
+        ceilingUsd: TENANT_MONTHLY_BUDGET_USD,
       });
       if (!tenantHold) {
         await releaseAll(holds);

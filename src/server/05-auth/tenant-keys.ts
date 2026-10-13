@@ -42,6 +42,7 @@
  *      undecryptable, which is a real migration, not a config change).
  */
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { query } from "../02-data/pool.js";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_BYTES = 12;
@@ -91,4 +92,27 @@ export function decryptApiKey(packed: Buffer): string {
   // tampered or corrupted row must fail loudly rather than hand back
   // whatever garbage bytes decrypted to.
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+}
+
+
+export interface TenantProviderKey {
+  provider: "anthropic" | "qwen";
+  apiKey: string;
+}
+
+// The one place the audit route needs to ask "does this tenant bring
+// their own key, and if so what is it" - reads 290's columns and
+// decrypts in one step, so a caller never handles encrypted_key raw.
+export async function tenantProviderKey(tenantId: number): Promise<TenantProviderKey | null> {
+  const rows = await query<{ provider: string | null; encrypted_key: Buffer | null }>(
+    "SELECT provider, encrypted_key FROM tenant WHERE tenant_id = $1",
+    [tenantId],
+  );
+  const row = rows[0];
+  if (!row?.provider || !row.encrypted_key) return null;
+
+  return {
+    provider: row.provider as "anthropic" | "qwen",
+    apiKey: decryptApiKey(row.encrypted_key),
+  };
 }
