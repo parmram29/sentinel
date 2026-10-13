@@ -32,7 +32,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import {
   tenantGithubLoginRoute,
   tenantGithubCallbackRoute,
+  tenantMeRoute,
+  tenantLogoutRoute,
 } from "../07-routes/tenant-auth.js";
+import { issueTenantSession, tenantSessionCookie } from "../05-auth/tenant-session.js";
 import { hasDatabase, query } from "../02-data/pool.js";
 
 const live = hasDatabase();
@@ -61,6 +64,8 @@ beforeAll(async () => {
   app = express();
   app.get("/api/tenant/github/login", tenantGithubLoginRoute);
   app.get("/api/tenant/github/callback", tenantGithubCallbackRoute);
+  app.get("/api/tenant/me", tenantMeRoute);
+  app.post("/api/tenant/logout", tenantLogoutRoute);
   server = app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -154,7 +159,7 @@ describe("tenant GitHub callback - the parts that never touch the database", () 
       { redirect: "manual" },
     );
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/?tenant_auth=state_mismatch");
+    expect(res.headers.get("location")).toBe("/account?tenant_auth=state_mismatch");
   });
 
   it("rejects a callback whose state does not match the cookie - the CSRF case", async () => {
@@ -166,7 +171,7 @@ describe("tenant GitHub callback - the parts that never touch the database", () 
       { redirect: "manual", headers: { cookie: stateCookie } },
     );
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/?tenant_auth=state_mismatch");
+    expect(res.headers.get("location")).toBe("/account?tenant_auth=state_mismatch");
     // Never reached the token exchange - a forged state must not even get
     // that far.
     expect(tokenExchangeRequests).toHaveLength(0);
@@ -191,7 +196,7 @@ describe("tenant GitHub callback - the parts that never touch the database", () 
       headers: { cookie: stateCookie },
     });
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/?tenant_auth=missing_code");
+    expect(res.headers.get("location")).toBe("/account?tenant_auth=missing_code");
   });
 });
 
@@ -214,7 +219,7 @@ describeDb("tenant GitHub callback - the real sign-in, needs a database", () => 
     const res = await validCallback();
 
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/?tenant_auth=signed_in&login=octocat");
+    expect(res.headers.get("location")).toBe("/account?tenant_auth=signed_in&login=octocat");
     expect(tokenExchangeRequests).toHaveLength(1);
     expect(tokenExchangeRequests[0].code).toBe("real-code");
     expect(tokenExchangeRequests[0].client_id).toBe("test-client-id");
@@ -250,7 +255,7 @@ describeDb("tenant GitHub callback - the real sign-in, needs a database", () => 
     );
 
     const res = await validCallback();
-    expect(res.headers.get("location")).toBe("/?tenant_auth=pending_deletion");
+    expect(res.headers.get("location")).toBe("/account?tenant_auth=pending_deletion");
 
     const sessionCookie = cookiesFrom(res).find((c) =>
       c.startsWith("sentinel_tenant_session="),
@@ -266,6 +271,54 @@ describeDb("tenant GitHub callback - the real sign-in, needs a database", () => 
   it("reports GitHub's own token-exchange error rather than a generic failure", async () => {
     nextTokenResponse = { error: "bad_verification_code" };
     const res = await validCallback();
-    expect(res.headers.get("location")).toBe("/?tenant_auth=error");
+    expect(res.headers.get("location")).toBe("/account?tenant_auth=error");
+  });
+});
+
+describeDb("tenant me/logout - needs a database", () => {
+  // tenantMeRoute checks hasDatabase() before it even looks for a cookie
+  // (same guard order as auth.ts's meRoute) - so "no cookie" only reaches
+  // the real 401 branch with a database configured, which is why this
+  // case lives here rather than in the no-database group above.
+  beforeEach(async () => {
+    await query("TRUNCATE tenant_access_grant, tenant RESTART IDENTITY CASCADE");
+  });
+
+  async function makeTenantCookie(githubUserId: number): Promise<string> {
+    const rows = await query<{ tenant_id: string }>(
+      `INSERT INTO tenant (github_user_id, github_login) VALUES ($1, $2)
+       RETURNING tenant_id`,
+      [githubUserId, `tenant-${githubUserId}`],
+    );
+    const { token, expiresAt } = await issueTenantSession(Number(rows[0].tenant_id));
+    return tenantSessionCookie(token, expiresAt, false).split(";")[0];
+  }
+
+  it("401s with no tenant session cookie at all", async () => {
+    const res = await fetch(`${base}/api/tenant/me`);
+    expect(res.status).toBe(401);
+  });
+
+  it("reports the signed-in tenant's identity", async () => {
+    const cookie = await makeTenantCookie(9001);
+    const res = await fetch(`${base}/api/tenant/me`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ tenantId: 1, githubLogin: "tenant-9001" });
+  });
+
+  it("signs out: the same cookie no longer resolves afterward", async () => {
+    const cookie = await makeTenantCookie(9002);
+
+    const before = await fetch(`${base}/api/tenant/me`, { headers: { cookie } });
+    expect(before.status).toBe(200);
+
+    const logout = await fetch(`${base}/api/tenant/logout`, { method: "POST", headers: { cookie } });
+    expect(logout.status).toBe(200);
+    expect(cookiesFrom(logout).find((c) => c.startsWith("sentinel_tenant_session="))).toContain(
+      "Max-Age=0",
+    );
+
+    const after = await fetch(`${base}/api/tenant/me`, { headers: { cookie } });
+    expect(after.status).toBe(401);
   });
 });

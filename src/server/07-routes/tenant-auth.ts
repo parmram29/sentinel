@@ -39,15 +39,25 @@
  *    undid a deletion request, deleted_at would not be the tombstone
  *    02-data layer's resolveTenantSession() already treats it as.
  *
- *  EDIT THIS FILE WHEN
- *    - the sign-in landing experience changes (today: a redirect back to
- *      / with a query flag, same convention github-setup.ts already uses).
+ *  WHY EVERY REDIRECT LANDS ON /account, NOT /
+ *    7.7 gave the client a dedicated account screen that already reads
+ *    this same tenant_auth query flag for its own error banner - landing
+ *    anywhere else would mean a second place has to know this convention.
+ *    Same "redirect with a query flag" shape github-setup.ts already
+ *    uses, just a different landing path now that one exists.
  */
 import { randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
 import { envStr } from "../01-config/env.js";
-import { query } from "../02-data/pool.js";
-import { issueTenantSession, tenantSessionCookie } from "../05-auth/tenant-session.js";
+import { hasDatabase, query } from "../02-data/pool.js";
+import {
+  clearTenantSessionCookie,
+  issueTenantSession,
+  resolveTenantSession,
+  revokeTenantSession,
+  tenantSessionCookie,
+  tenantSessionTokenFrom,
+} from "../05-auth/tenant-session.js";
 import { siem } from "../02-observability/siem.js";
 import { getIP, getRid } from "../04-http/request.js";
 
@@ -223,12 +233,12 @@ export async function tenantGithubCallbackRoute(req: Request, res: Response) {
 
   if (!expectedState || !receivedState || expectedState !== receivedState) {
     siem("WARN", "TENANT_OAUTH_STATE_MISMATCH", ip, rid, {});
-    return res.redirect("/?tenant_auth=state_mismatch");
+    return res.redirect("/account?tenant_auth=state_mismatch");
   }
 
   const code = typeof req.query.code === "string" ? req.query.code : null;
   if (!code) {
-    return res.redirect("/?tenant_auth=missing_code");
+    return res.redirect("/account?tenant_auth=missing_code");
   }
 
   try {
@@ -238,7 +248,7 @@ export async function tenantGithubCallbackRoute(req: Request, res: Response) {
 
     if (deletedAt) {
       siem("WARN", "TENANT_SIGNIN_PENDING_DELETION", ip, rid, { githubLogin: user.login });
-      return res.redirect("/?tenant_auth=pending_deletion");
+      return res.redirect("/account?tenant_auth=pending_deletion");
     }
 
     const { token, expiresAt } = await issueTenantSession(tenantId, {
@@ -249,11 +259,44 @@ export async function tenantGithubCallbackRoute(req: Request, res: Response) {
     res.append("Set-Cookie", tenantSessionCookie(token, expiresAt, secure));
 
     siem("INFO", "TENANT_SIGNED_IN", ip, rid, { githubLogin: user.login });
-    res.redirect(`/?tenant_auth=signed_in&login=${encodeURIComponent(user.login)}`);
+    res.redirect(`/account?tenant_auth=signed_in&login=${encodeURIComponent(user.login)}`);
   } catch (err) {
     siem("HIGH", "TENANT_OAUTH_FAILED", ip, rid, {
       error: err instanceof Error ? err.message : String(err),
     });
-    res.redirect("/?tenant_auth=error");
+    res.redirect("/account?tenant_auth=error");
   }
+}
+
+// Mirrors auth.ts's meRoute exactly, reading the cookie/table pair this
+// file owns instead - the client UI (7.x) needs this to tell "nobody
+// signed in" apart from "signed in as this GitHub login" without being
+// able to read the HttpOnly session cookie itself.
+export async function tenantMeRoute(req: Request, res: Response) {
+  if (!hasDatabase()) {
+    return res.status(503).json({ error: "Tenant sign-in requires a database." });
+  }
+
+  const token = tenantSessionTokenFrom(req);
+  const identity = token ? await resolveTenantSession(token) : null;
+
+  if (!identity) {
+    return res.status(401).json({ error: "Not signed in." });
+  }
+
+  res.json({ tenantId: identity.tenantId, githubLogin: identity.githubLogin });
+}
+
+// Mirrors auth.ts's logoutRoute. No "everywhere" option like the operator
+// one - a tenant session has exactly one cookie per browser and no CLI/API
+// caller (tenant-session.ts's own header comment), so there is nothing a
+// second session could be that this one call would miss.
+export async function tenantLogoutRoute(req: Request, res: Response) {
+  const token = tenantSessionTokenFrom(req);
+  if (token && hasDatabase()) {
+    await revokeTenantSession(token);
+  }
+
+  res.setHeader("Set-Cookie", clearTenantSessionCookie(isSecureRequest(req)));
+  res.json({ ok: true });
 }
