@@ -41,7 +41,17 @@ it, with both payment models from point 6 rather than picking one.
    the operator's own key, which would have let one tenant's client leak
    into another's concurrent audit. `POST`/`DELETE /api/tenant/key` set
    or clear it; never wired into the real audit route yet (phase 5).
-5. **Wiring into the real audit route, history, triage - pending.**
+5. **Wiring into the real audit route, history, triage - done.**
+   Composing phases 1-4 surfaced a real gap neither caught alone:
+   `acquireBudget`'s model choice used to walk the operator-key-filtered
+   `MODEL_LADDER` regardless of who was asking, which breaks for a BYOK
+   tenant whose provider the operator never configured a key for. Fixed
+   with `defaultModelFor(provider)` and a `TenantBudget` discriminated
+   union that makes a BYOK call name its provider outright, bypassing
+   the operator's downgrade ladder entirely (it exists to protect the
+   operator's budget, which is not what a BYOK call spends). `GET
+   /api/tenant/history` and `PATCH /api/tenant/weakness/:id/triage` are
+   new; the triage route is scoped to `false_positive`/`accepted` only.
 6. **Account deletion, `CASCADE`/`RESTRICT` in practice (point 5) -
    pending**, though the schema decision is already made.
 7. **Client UI - pending.**
