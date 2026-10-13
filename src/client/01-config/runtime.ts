@@ -8,7 +8,8 @@ export interface RuntimeConfig {
   maxPayload: number;
   demoAvailable: boolean | null;
   isOperator: boolean;
-  
+  tenantAuthEnabled: boolean;
+
   captcha: { provider: "turnstile"; siteKey: string } | null;
   
   

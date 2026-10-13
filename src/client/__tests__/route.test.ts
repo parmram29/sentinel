@@ -28,6 +28,12 @@ describe("C1.2 route resolution", () => {
     expect(routeFor("/admin")).toBe("admin");
   });
 
+  it("finds the tenant account screen", () => {
+    // Gated to "sign in first" by the screen itself, not by this function -
+    // same reasoning as /admin above.
+    expect(routeFor("/account")).toBe("account");
+  });
+
   it("forgives a trailing slash and a capital letter", () => {
     // Somebody typing /Privacy/ has not made a mistake worth a 404, and a
     // link with a trailing slash is the same page by every convention the
@@ -36,6 +42,7 @@ describe("C1.2 route resolution", () => {
     expect(routeFor("/Privacy")).toBe("privacy");
     expect(routeFor("/PRIVACY/")).toBe("privacy");
     expect(routeFor("/Admin/")).toBe("admin");
+    expect(routeFor("/Account/")).toBe("account");
   });
 
   it("calls everything else unknown", () => {

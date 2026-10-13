@@ -9,6 +9,7 @@ import WelcomeReveal from "./client/08-components/WelcomeReveal";
 
 import { useRuntimeConfig } from "./client/01-config/runtime";
 import { useAuthSession } from "./client/02-session/useAuthSession";
+import { useTenantSession } from "./client/02-session/useTenantSession";
 import { useCaptcha } from "./client/02-session/useCaptcha";
 import { useFileWorkspace } from "./client/03-files/useFileWorkspace";
 import { useEditor } from "./client/04-audit/useEditor";
@@ -22,6 +23,7 @@ import { LoadingScreen } from "./client/07-screens/GateScreens";
 import Privacy from "./client/07-screens/Privacy";
 import NotFound from "./client/07-screens/NotFound";
 import AdminDashboard from "./client/07-screens/AdminDashboard";
+import TenantAccount from "./client/07-screens/TenantAccount";
 import { navigate, routeFor, type Route } from "./client/01-config/route";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
@@ -60,6 +62,7 @@ export default function App() {
   };
 
   const auth = useAuthSession();
+  const tenantSession = useTenantSession();
   const config = useRuntimeConfig(auth.session);
 
   const editor = useEditor();
@@ -142,10 +145,28 @@ export default function App() {
   
   if (auth.authLoading || !config) return <LoadingScreen />;
 
-  
-  
-  
-  
+
+
+
+  // Reachable regardless of operator auth state - a tenant and an
+  // operator are unrelated sessions (see tenant-session.ts), so this
+  // never waits on, or requires, the operator sign-in gate below.
+  if (route === "account") {
+    if (tenantSession.tenantLoading) return <LoadingScreen />;
+    return (
+      <TenantAccount
+        tenant={tenantSession.tenant}
+        tenantAuthEnabled={config.tenantAuthEnabled}
+        onBack={goHome}
+        onSignOut={() => void tenantSession.signOut()}
+      />
+    );
+  }
+
+
+
+
+
   if (!auth.session && (!config.publicDemo || auth.showLogin))
     return (
       <AuthGate
@@ -220,6 +241,12 @@ export default function App() {
         }
         onSignIn={() => auth.setShowLogin(true)}
         onLogout={auth.logout}
+        tenantGithubLogin={tenantSession.tenant?.githubLogin ?? null}
+        showAccountEntry={config.tenantAuthEnabled || Boolean(tenantSession.tenant)}
+        onAccount={() => {
+          navigate("/account");
+          setRoute("account");
+        }}
       />
 
       {isDemoVisitor && (
