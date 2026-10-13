@@ -71,7 +71,7 @@ draft PR if none is open.
 
 ## Current state
 
-- 1006 tests (211 need a database and skip without `DATABASE_URL`) - 795
+- 1015 tests (219 need a database and skip without `DATABASE_URL`) - 796
   pass without one. **Not yet run against a real Postgres this round** -
   this cloud session's sandbox blocked provisioning DB credentials here
   (twice, for different reasons; not worked around). Run
@@ -264,8 +264,51 @@ draft PR if none is open.
   history remains explicitly out of scope, per the original design
   doc - nothing in the backlog needs it yet, since no real tenant has
   spent anything.
-  Still pending per `docs/design-notes/multi-tenancy.md`'s seven-phase
-  plan: client UI - the last one.
+- **Multi-tenancy phase 7 (client UI) is done - all seven phases of
+  `docs/design-notes/multi-tenancy.md`'s plan are now closed.** A new
+  `/account` screen (`src/client/07-screens/TenantAccount.tsx`), reached
+  from the header's "Account" menu entry, which only appears when
+  `runtime.ts`'s new `tenantAuthEnabled` flag is true or a tenant is
+  already signed in - a deployment that never set
+  `GITHUB_APP_CLIENT_ID`/`SECRET` shows nothing new in the UI at all.
+  Composing phases 3/5/6 for a real screen surfaced three small, genuine
+  gaps none of them needed alone: nothing let the client ask "is anyone
+  signed in as a tenant right now" (new `GET /api/tenant/me`, mirroring
+  `auth.ts`'s `meRoute` exactly, same cookie-can't-be-read-by-JS reason),
+  nothing signed a tenant out (new `POST /api/tenant/logout`), and
+  nothing reported whether a BYOK key was already on file without
+  re-sending one (new `GET /api/tenant/key`, `tenant-settings.ts`'s own
+  header comment had flagged exactly this as deferred to this phase).
+  A fourth gap was sharper: the triage route
+  (`PATCH /api/tenant/weakness/:id/triage`) takes a `weakness_identity_id`,
+  but nothing anywhere returned that id to any client, tenant or
+  operator - `weaknessesFor()` only ever selected off `weakness`, never
+  joined `weakness_identity`. Fixed by joining it in and adding
+  `weaknessIdentityId`/`triage` as optional fields on the shared `Finding`
+  type (absent on a freshly-generated report, populated when one is read
+  back from storage - the same "new field only when relevant, nothing
+  existing changes" shape the tenant-salted fingerprint used in phase 1).
+  `inspectionByRef` gained the same optional-`tenantId`-parameter pattern
+  `inspectionHistory` already established, backing a new
+  `GET /api/tenant/history/:ref` (`history.ts`) that a tenant's own
+  history screen calls to expand a run into its findings before offering
+  the two triage buttons. Every `tenant-auth.ts` redirect now lands on
+  `/account` instead of `/` - that screen is also where the client reads
+  the `tenant_auth` query flag for its own error banner (state mismatch,
+  pending-deletion turn-back, OAuth failure), so a second landing place
+  would have meant a second place that has to know the convention.
+  Verified in a real headless browser against a real (DB-less) dev
+  server this round, not just typechecked: the menu entry's visibility
+  toggles correctly with/without `GITHUB_APP_CLIENT_ID` set, the sign-in
+  CTA's link resolves to the right OAuth URL, and - since this sandbox
+  still cannot provision Postgres - the signed-in BYOK/history/triage
+  view was exercised by intercepting the three tenant API calls with
+  response bodies shaped exactly like the real routes' (per their own
+  tests), which is what caught that the triage-button highlight and the
+  optimistic update after clicking one both render correctly. Account
+  deletion (phase 6) deliberately has no button here yet - the approved
+  plan's phase 7 scope was sign-in, BYOK settings, and history/triage
+  only.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
