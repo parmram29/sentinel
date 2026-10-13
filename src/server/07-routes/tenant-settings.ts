@@ -1,10 +1,10 @@
 
 /**
  * ===========================================================================
- *  TENANT PROVIDER KEY ROUTES (7.x) - set or clear a tenant's own BYOK
+ *  TENANT ACCOUNT SELF-SERVICE (7.x) - a tenant's own key, and leaving
  * ===========================================================================
  *
- *  WHY THE RESPONSE NEVER ECHOES THE KEY BACK
+ *  WHY THE KEY RESPONSE NEVER ECHOES THE KEY BACK
  *    Not even on the request that just set it. The only honest answer to
  *    "what key do I have configured" is which provider and whether one
  *    exists - showing the key again would mean either storing it
@@ -21,17 +21,37 @@
  *    runAudit already surface that failure normally, same as a wrong
  *    operator key would.
  *
+ *  WHY deleted_at IS SET BEFORE THE DELETE IS EVEN ATTEMPTED
+ *    260/270 gave weakness_identity/inspection ON DELETE CASCADE and
+ *    spend_window ON DELETE RESTRICT for exactly this moment: a tenant
+ *    with no billing history deletes cleanly in one statement, their
+ *    findings going with them, no manual step. One with real spend
+ *    history hits the RESTRICT and the DELETE fails outright - caught
+ *    here and turned into a clear message, not swallowed. But that
+ *    tenant asked to leave regardless of whether the hard delete can
+ *    finish today, so deleted_at (250) is set FIRST, unconditionally -
+ *    resolveTenantSession already refuses a session for a
+ *    deleted_at-tombstoned tenant, so "stuck behind the RESTRICT" still
+ *    means signed out immediately, not "deletion silently did nothing."
+ *
  *  EDIT THIS FILE WHEN
  *    - a status endpoint is needed (which provider, configured when) for
  *      a settings screen - not built yet, no caller needs it before the
  *      client UI phase does.
+ *    - the archival tool for a tenant's billing history is built - this
+ *      route only detects that it is needed, it does not perform it.
  */
 import type { Request, Response } from "express";
 import { query } from "../02-data/pool.js";
 import { encryptApiKey, hasTenantKeyEncryption } from "../05-auth/tenant-keys.js";
+import { clearTenantSessionCookie } from "../05-auth/tenant-session.js";
 
 const VALID_PROVIDERS = new Set(["anthropic", "qwen"]);
 const MAX_KEY_LENGTH = 500;
+
+function isSecureRequest(req: Request): boolean {
+  return req.secure || req.protocol === "https";
+}
 
 export async function setTenantKeyRoute(req: Request, res: Response) {
   if (!hasTenantKeyEncryption()) {
@@ -84,4 +104,39 @@ export async function clearTenantKeyRoute(req: Request, res: Response) {
   );
 
   res.json({ configured: false });
+}
+
+
+export async function deleteTenantAccountRoute(req: Request, res: Response) {
+  const tenantId = req.tenant!.tenantId;
+
+  // Set regardless of what happens next - see the header comment. A
+  // tenant stuck behind the RESTRICT below is still signed out from this
+  // point on, even though their row survives.
+  await query("UPDATE tenant SET deleted_at = now() WHERE tenant_id = $1", [tenantId]);
+
+  try {
+    const rows = await query<{ tenant_id: string }>(
+      "DELETE FROM tenant WHERE tenant_id = $1 RETURNING tenant_id",
+      [tenantId],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: "No such account." });
+    }
+  } catch (err: unknown) {
+    const pgErr = err as { code?: string; constraint?: string };
+    if (pgErr?.code === "23503" && pgErr?.constraint === "fk_spend_window_tenant") {
+      res.setHeader("Set-Cookie", clearTenantSessionCookie(isSecureRequest(req)));
+      return res.status(409).json({
+        error:
+          "Your account has billing history that must be archived before it can be " +
+          "fully deleted. You have been signed out; contact the operator to finish this.",
+        pendingDeletion: true,
+      });
+    }
+    throw err;
+  }
+
+  res.setHeader("Set-Cookie", clearTenantSessionCookie(isSecureRequest(req)));
+  res.json({ deleted: true });
 }
