@@ -73,14 +73,22 @@ describe("1.1 environmentProblems", () => {
     // entirely while a key was being rotated.
     //
     // Audits now refuse at CALL time, naming the missing variable.
-    delete process.env.QWEN_API_KEY;
-    delete process.env.ANTHROPIC_API_KEY;
+    //
+    // Clears all of KEYS, not just the two provider keys - a real .env
+    // (as opposed to this suite's own sandbox, which never has one) can
+    // set PUBLIC_MODEL/AUDIT_MODEL/MODEL_LADDER to something that only a
+    // specific provider serves, and this test's premise is "no provider
+    // key AND nothing that demands one", not just the former.
+    for (const k of KEYS) delete process.env[k];
     expect(environmentProblems()).toEqual([]);
   });
 
   it("accepts either provider key", () => {
-    process.env.QWEN_API_KEY = "k";
-    delete process.env.ANTHROPIC_API_KEY;
+    // qwenOnly() clears PUBLIC_MODEL/AUDIT_MODEL/MODEL_LADDER too, same
+    // reasoning as above - without it, a real .env's own model settings
+    // can outlive the provider-key swap below and fail this on a real
+    // machine while always passing in a bare sandbox.
+    qwenOnly();
     expect(environmentProblems()).toEqual([]);
 
     delete process.env.QWEN_API_KEY;
