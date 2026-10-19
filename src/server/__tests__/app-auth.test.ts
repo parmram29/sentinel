@@ -22,7 +22,7 @@ import crypto from "crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { appJwt, hasGithubApp, installationToken } from "../06-github/app-auth.js";
 
 function freshKeypair() {
@@ -36,9 +36,29 @@ function freshKeypair() {
 }
 
 describe("7.15 appJwt - the App's own identity token", () => {
-  afterEach(() => {
+  // Saved and restored, not just deleted in afterEach - a real .env (as
+  // opposed to this suite's own sandbox, which never has one) can set
+  // both of these for the operator's own GitHub App installation flow.
+  // The old afterEach-only version both failed the "absent" case below
+  // against such a .env (nothing cleared these before the FIRST test
+  // ran) and permanently wiped them for the rest of the run afterward -
+  // same class of bug startup.test.ts's KEYS/beforeEach pattern exists
+  // to prevent.
+  let savedAppId: string | undefined;
+  let savedPrivateKey: string | undefined;
+
+  beforeEach(() => {
+    savedAppId = process.env.GITHUB_APP_ID;
+    savedPrivateKey = process.env.GITHUB_APP_PRIVATE_KEY;
     delete process.env.GITHUB_APP_ID;
     delete process.env.GITHUB_APP_PRIVATE_KEY;
+  });
+
+  afterEach(() => {
+    if (savedAppId === undefined) delete process.env.GITHUB_APP_ID;
+    else process.env.GITHUB_APP_ID = savedAppId;
+    if (savedPrivateKey === undefined) delete process.env.GITHUB_APP_PRIVATE_KEY;
+    else process.env.GITHUB_APP_PRIVATE_KEY = savedPrivateKey;
   });
 
   it("is absent without both GITHUB_APP_ID and a private key", () => {
