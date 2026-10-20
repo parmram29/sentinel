@@ -71,14 +71,17 @@ draft PR if none is open.
 
 ## Current state
 
-- 1015 tests (219 need a database and skip without `DATABASE_URL`) - 796
-  pass without one. **Not yet run against a real Postgres this round** -
-  this cloud session's sandbox blocked provisioning DB credentials here
-  (twice, for different reasons; not worked around). Run
-  `npx vitest run` with `DATABASE_URL` set for real before trusting the
-  new tenant-scoping, tenant-budget, tenant-auth, tenant-key,
-  tenant-audit-wiring, and tenant-account-deletion tests below past
-  "compiles and the parts that never touch the database pass for real."
+- 1016 tests (220 need a database and skip without `DATABASE_URL`) - 796
+  pass without one. **Now actually run against a real Postgres** - this
+  cloud sandbox still cannot provision DB credentials, but Mark set up
+  `sentinel_dev` on the Mac and ran the full suite for real. It found
+  four real problems a no-database run structurally cannot catch (one of
+  them a genuine production bug, migration 300, below) - all four fixed
+  and pushed. A final clean confirmation run against the real database is
+  the one thing still outstanding; everything else the sandbox-only runs
+  were qualifying with "compiles and the parts that never touch the
+  database pass" can now drop that caveat once that last run comes back
+  green.
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
@@ -309,6 +312,42 @@ draft PR if none is open.
   deletion (phase 6) deliberately has no button here yet - the approved
   plan's phase 7 scope was sign-in, BYOK settings, and history/triage
   only.
+- **Migration 300 closes a second cross-tenant collision, found the first
+  time the full multi-tenancy work ran against a real Postgres.** Mark set
+  up `sentinel_dev` on the Mac and the real run (1015 tests, DATABASE_URL
+  set) surfaced four problems the no-database runs could never have: two
+  env-leaking tests (below), one invalid hex digit in a test's own
+  fingerprint seed, and this one, the only real production bug of the
+  four. `ux_inspection_cache` (090) - the partial unique index that lets
+  an identical payload skip paying the provider twice - was never given a
+  `tenant_id` when 260 added one to `inspection` for the finding-identity
+  collision. Same bug class, different index: two different tenants
+  auditing byte-identical content against the same model collided on it.
+  `cachedInspection()`'s own SELECT is already tenant-scoped (phase 5), so
+  the second tenant's cache check correctly missed, the provider got
+  called and paid for - and then `recordInspection()`'s INSERT hit the
+  global constraint and the whole request 500'd, for exactly the "two
+  tenants, same code" case multi-tenancy exists to support. Fixed with
+  the same create-before-drop, `NULLS NOT DISTINCT` pattern 260 already
+  established: `ux_inspection_cache_tenant` on `(content_digest,
+  model_name, tenant_id)`, partial on `run_state = 'succeeded'` same as
+  before. `inspection.integration.test.ts` gained the positive case (two
+  tenants, identical content, both cache successfully) alongside its
+  existing collision test, whose error-message assertion now matches the
+  new index name.
+- **Two test-only bugs, not production bugs, same real run.**
+  `startup.test.ts` and `app-auth.test.ts` each had a test asserting
+  "no provider key/App configured" without clearing
+  `PUBLIC_MODEL`/`AUDIT_MODEL`/`MODEL_LADDER` or
+  `GITHUB_APP_ID`/`GITHUB_APP_PRIVATE_KEY` first - true by accident in
+  every sandbox run (nothing ever had a real `.env`), false the moment a
+  real operator `.env` has any of those set, which Mark's does. Both
+  fixed by saving and restoring the full relevant set in
+  `beforeEach`/`afterEach`, the same pattern `startup.test.ts` already
+  used correctly elsewhere in the same file. A third: a test's own
+  throwaway fingerprint seed was `"gg"`, hex-decoded - `g` is not a hex
+  digit. One letter past the rest of the file's `aa`/`bb`/.../`ff`
+  sequence.
 - **The scanner detector (3.14) is measured now: `RESUME(scanner-evidence)`
   moved from BLOCKED to KNOWN.** `DETECTOR_EVIDENCE.scanner` in
   `src/lib/risk.ts` was a placeholder (1 of 1, Wilson lower bound 0.207)
