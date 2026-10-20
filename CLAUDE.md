@@ -71,17 +71,16 @@ draft PR if none is open.
 
 ## Current state
 
-- 1016 tests (220 need a database and skip without `DATABASE_URL`) - 796
-  pass without one. **Now actually run against a real Postgres** - this
-  cloud sandbox still cannot provision DB credentials, but Mark set up
-  `sentinel_dev` on the Mac and ran the full suite for real. It found
-  four real problems a no-database run structurally cannot catch (one of
-  them a genuine production bug, migration 300, below) - all four fixed
-  and pushed. A final clean confirmation run against the real database is
-  the one thing still outstanding; everything else the sandbox-only runs
-  were qualifying with "compiles and the parts that never touch the
-  database pass" can now drop that caveat once that last run comes back
-  green.
+- 1016 tests (1015 pass, 1 skipped) **run and confirmed green against a
+  real Postgres** - this cloud sandbox still cannot provision DB
+  credentials itself, but Mark set up `sentinel_dev` on the Mac, ran the
+  full suite for real, and it found four real problems a no-database run
+  structurally cannot catch (one of them a genuine production bug,
+  migration 300, below). All four fixed, and the fixes themselves then
+  verified the same way - a second real run, clean, 76/76 files. Every
+  multi-tenancy phase, the scanner corpus work, SIEM phases 1-2, the
+  admin dashboard and dependency remediation are now past "compiles and
+  typechecks" and into "a real database agrees."
 - **Multi-tenancy phase 1 (schema foundation) is done:
   `RESUME(multi-tenant-identity)` closed.** `weakness_identity.fingerprint`
   used to contain nothing about who owns the code, so two tenants with
