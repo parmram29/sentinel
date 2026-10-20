@@ -241,7 +241,7 @@ describeDb("7.7 tenant history detail exposes weaknessIdentityId/triage", () => 
   it("404s for another tenant's inspection ref rather than leaking it", async () => {
     const alice = await makeTenant(7011);
     const bob = await makeTenant(7012);
-    const { ref } = await makeInspectionWithFinding(bob, "bob.ts", "gg");
+    const { ref } = await makeInspectionWithFinding(bob, "bob.ts", "11");
 
     const res = await fetch(`${base}/api/tenant/history/${ref}`, requestAs(alice));
     expect(res.status).toBe(404);
