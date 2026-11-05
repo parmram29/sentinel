@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import type { LoadedFile } from "../../types";
 import type { Editor } from "../04-audit/useEditor";
-import { looksBinary, shouldSkipByName } from "./upload-filters";
+import { looksBinary, shouldSkipByName } from "../../lib/upload-filters.js";
 
 export function useFileWorkspace(editor: Editor, maxPayload: number) {
   const [files, setFiles] = useState<LoadedFile[]>([]);
