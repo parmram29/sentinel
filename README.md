@@ -1,8 +1,8 @@
 # Sentinel
 
-[![CI](https://github.com/parmram29/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/parmram29/sentinel/actions/workflows/ci.yml)
-
 **Live demo:** [sentinel-79z4.onrender.com](https://sentinel-79z4.onrender.com) - try it with nothing installed.
+
+[![CI](https://github.com/parmram29/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/parmram29/sentinel/actions/workflows/ci.yml)
 
 AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report - severity, affected code, remediation steps, and an exportable management summary.
 
