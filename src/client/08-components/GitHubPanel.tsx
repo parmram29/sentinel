@@ -107,6 +107,12 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
   const [runResults, setRunResults] = useState<
     Record<string, RepoScanRun | { error: string }>
   >({});
+  const [queuePolling, setQueuePolling] = useState<string | null>(null);
+  const [queueStatus, setQueueStatus] = useState<{
+    active: number;
+    queued: number;
+    retrying: number;
+  } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -259,6 +265,7 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
           delete next[repo.fullName];
           return next;
         });
+        void pollQueue(repo.fullName);
       }
     } catch {
       setRunResults((s) => ({
@@ -268,6 +275,44 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
     } finally {
       setRunning((s) => ({ ...s, [repo.fullName]: false }));
     }
+  }
+
+  // /api/audit/batch/status reports the WHOLE queue, not just this run's
+  // files - there is no per-batch column to filter by. Honest for a
+  // single-operator deployment (nothing else is realistically queueing
+  // audits at the same time), so it is shown as "queue status," not
+  // claimed to be this run specifically. Stops once the queue has been
+  // empty for a few consecutive polls, or after a hard time cap either way.
+  const POLL_INTERVAL_MS = 4000;
+  const IDLE_POLLS_BEFORE_STOP = 3;
+  const MAX_POLLS = 300; // ~20 minutes at the interval above
+
+  async function pollQueue(repoFullName: string) {
+    setQueuePolling(repoFullName);
+    let idle = 0;
+    for (let i = 0; i < MAX_POLLS; i++) {
+      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+      try {
+        const res = await fetch("/api/audit/batch/status", { credentials: "same-origin" });
+        if (!res.ok) break;
+        const body = await res.json();
+        const q = body.queue ?? {};
+        const active = q.active ?? 0;
+        const queued = q.queued ?? 0;
+        const retrying = q.retrying ?? 0;
+        setQueueStatus({ active, queued, retrying });
+
+        if (active === 0 && queued === 0 && retrying === 0) {
+          idle++;
+          if (idle >= IDLE_POLLS_BEFORE_STOP) break;
+        } else {
+          idle = 0;
+        }
+      } catch {
+        break;
+      }
+    }
+    setQueuePolling(null);
   }
 
   if (!available) {
@@ -470,9 +515,29 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
 
                   {runResult && !("error" in runResult) && (
                     <div className="border-t border-line px-3 py-2 text-[11px] text-muted">
-                      Accepted - fetching and queueing {runResult.requested} file(s) now.
-                      Watch the stat tiles above for progress; this can take a moment for a
-                      large repo since nothing here blocks on it finishing.
+                      <p>
+                        Accepted - fetching and queueing {runResult.requested} file(s). The
+                        queue processes one audit at a time, so this can take a while for a
+                        larger repo.
+                      </p>
+                      {queuePolling === repo.fullName && queueStatus && (
+                        <p className="mt-1 flex items-center gap-1.5">
+                          <Loader2 className="h-3 w-3 animate-spin text-eyeshine-dim" />
+                          <span className="text-bone">Queue status:</span>{" "}
+                          {queueStatus.active} running, {queueStatus.queued} waiting
+                          {queueStatus.retrying > 0 && `, ${queueStatus.retrying} retrying`}.
+                          Not scoped to just this run - the whole audit queue, which on this
+                          deployment is realistically just you.
+                        </p>
+                      )}
+                      {queuePolling === null &&
+                        queueStatus &&
+                        queueStatus.active === 0 &&
+                        queueStatus.queued === 0 && (
+                          <p className="mt-1 text-eyeshine-dim">
+                            Queue is empty - results should be in Audit History now.
+                          </p>
+                        )}
                     </div>
                   )}
 
