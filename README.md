@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/parmram29/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/parmram29/sentinel/actions/workflows/ci.yml)
 
+**Live demo:** [sentinel-79z4.onrender.com](https://sentinel-79z4.onrender.com) - try it with nothing installed.
+
 AI-assisted security auditing for source code, configuration files, and live URLs. Paste a payload, upload a folder, or point it at a URL, and Sentinel returns a structured findings report - severity, affected code, remediation steps, and an exportable management summary.
 
 Built with React + Vite on the front end and an Express server that talks to Qwen or Claude, with PostgreSQL holding accounts, sessions, findings and the spend ledger.
@@ -185,9 +187,12 @@ The tunnel counts as a proxy hop, so set `TRUST_PROXY_HOPS=1` while using one, a
 
 Sentinel runs locally rather than as a hosted service - deliberately, since it
 holds provider credentials, can execute commands on its host, and fetches
-arbitrary URLs. See **[docs/DEMO-ACCESS.md](docs/DEMO-ACCESS.md)** for the demo
-profile (public audits, execution disabled, budgets capped) and the three access
-routes: screen share, a temporary tunnelled URL, or source review.
+arbitrary URLs. A permanently-hosted instance running the restricted demo
+profile is live at **[sentinel-79z4.onrender.com](https://sentinel-79z4.onrender.com)**
+for exactly that reason. See **[docs/DEMO-ACCESS.md](docs/DEMO-ACCESS.md)** for
+that profile (public audits, execution disabled, budgets capped) and the three
+access routes for anything beyond it: screen share, a temporary tunnelled URL,
+or source review.
 
 ## Troubleshooting
 
