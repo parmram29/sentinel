@@ -7,7 +7,9 @@ import {
   RefreshCw,
   ShieldCheck,
   Wrench,
+  FileSearch,
 } from "lucide-react";
+import { formatTokens, formatUsd } from "../../lib/estimate.js";
 
 interface Installation {
   installationId: number;
@@ -42,6 +44,22 @@ interface ScanResult {
 type RemediationOutcome =
   | { ok: true; pr: { number: number; htmlUrl: string }; branch: string }
   | { ok: false; reason: string };
+
+interface RepoScanPreview {
+  fileCount: number;
+  skippedByFilter: number;
+  droppedByCap: number;
+  truncated: boolean;
+  estimatedTokens: number;
+  estimatedCostUsd: number;
+}
+
+interface RepoScanRun {
+  batchId: string;
+  queued: number;
+  requested: number;
+  skippedBinary: number;
+}
 
 interface Props {
   available: boolean;
@@ -81,6 +99,15 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
   const [remediating, setRemediating] = useState<Record<string, boolean>>({});
   const [remediationOutcomes, setRemediationOutcomes] = useState<
     Record<string, RemediationOutcome>
+  >({});
+
+  const [previewing, setPreviewing] = useState<Record<string, boolean>>({});
+  const [previews, setPreviews] = useState<
+    Record<string, RepoScanPreview | { error: string }>
+  >({});
+  const [running, setRunning] = useState<Record<string, boolean>>({});
+  const [runResults, setRunResults] = useState<
+    Record<string, RepoScanRun | { error: string }>
   >({});
 
   async function load() {
@@ -159,6 +186,94 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
       }));
     } finally {
       setRemediating((s) => ({ ...s, [key]: false }));
+    }
+  }
+
+  // Two calls, not one - a repo can hold hundreds of files, and every one
+  // queued costs real money through the model. This gets the count and an
+  // estimate without spending anything; runRepoScan is the separate,
+  // explicit step that actually queues them.
+  async function previewRepoScan(repo: Repo) {
+    setPreviewing((s) => ({ ...s, [repo.fullName]: true }));
+    setRunResults((s) => {
+      const next = { ...s };
+      delete next[repo.fullName];
+      return next;
+    });
+    try {
+      const res = await fetch("/api/github/repo-scan/preview", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installationId: repo.installationId,
+          repo: repo.fullName,
+          ref: repo.defaultBranch,
+        }),
+      });
+      const body = await res.json();
+      setPreviews((s) => ({
+        ...s,
+        [repo.fullName]: res.ok
+          ? {
+              fileCount: body.fileCount,
+              skippedByFilter: body.skippedByFilter,
+              droppedByCap: body.droppedByCap,
+              truncated: body.truncated,
+              estimatedTokens: body.estimatedTokens,
+              estimatedCostUsd: body.estimatedCostUsd,
+            }
+          : { error: body.error ?? "Could not preview this repo." },
+      }));
+    } catch {
+      setPreviews((s) => ({
+        ...s,
+        [repo.fullName]: { error: "Could not reach Sentinel's server." },
+      }));
+    } finally {
+      setPreviewing((s) => ({ ...s, [repo.fullName]: false }));
+    }
+  }
+
+  async function runRepoScan(repo: Repo) {
+    setRunning((s) => ({ ...s, [repo.fullName]: true }));
+    try {
+      const res = await fetch("/api/github/repo-scan", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installationId: repo.installationId,
+          repo: repo.fullName,
+          ref: repo.defaultBranch,
+        }),
+      });
+      const body = await res.json();
+      setRunResults((s) => ({
+        ...s,
+        [repo.fullName]: res.ok
+          ? {
+              batchId: body.batchId,
+              queued: body.queued,
+              requested: body.requested,
+              skippedBinary: body.skippedBinary,
+            }
+          : { error: body.error ?? "Could not start the scan." },
+      }));
+      if (res.ok) {
+        setPreviews((s) => {
+          const next = { ...s };
+          delete next[repo.fullName];
+          return next;
+        });
+      }
+    } catch {
+      setRunResults((s) => ({
+        ...s,
+        [repo.fullName]: { error: "Could not reach Sentinel's server." },
+      }));
+    } finally {
+      setRunning((s) => ({ ...s, [repo.fullName]: false }));
     }
   }
 
@@ -261,6 +376,8 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
           <div className="flex flex-col gap-2">
             {repos.map((repo) => {
               const result = scanResults[repo.fullName];
+              const preview = previews[repo.fullName];
+              const runResult = runResults[repo.fullName];
               return (
                 <div key={repo.fullName} className="border border-line bg-ground">
                   <div className="flex items-center gap-2 px-3 py-1.5">
@@ -279,7 +396,93 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
                       )}
                       Scan dependencies
                     </button>
+                    <button
+                      onClick={() => void previewRepoScan(repo)}
+                      disabled={previewing[repo.fullName] || running[repo.fullName]}
+                      className="flex items-center gap-1.5 h-6 px-2.5 border border-line text-muted hover:border-eyeshine-dim hover:text-eyeshine disabled:opacity-40 text-[10px] uppercase tracking-wider transition-colors"
+                    >
+                      {previewing[repo.fullName] ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <FileSearch className="h-3 w-3" />
+                      )}
+                      Audit whole repo
+                    </button>
                   </div>
+
+                  {preview && "error" in preview && (
+                    <div className="border-t border-line px-3 py-2 text-[11px] text-[var(--color-gravity-0)]">
+                      {preview.error}
+                    </div>
+                  )}
+
+                  {preview && !("error" in preview) && (
+                    <div className="border-t border-line px-3 py-2">
+                      {preview.fileCount === 0 ? (
+                        <p className="text-[11px] text-muted">
+                          Nothing left to audit after filtering - {preview.skippedByFilter}{" "}
+                          file(s) skipped (binaries, lockfiles, vendored code, anything
+                          that looks like a secret).
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                          <span className="text-bone">
+                            {preview.fileCount} file{preview.fileCount === 1 ? "" : "s"} to
+                            audit
+                          </span>
+                          <span className="text-muted">
+                            est. {formatTokens(preview.estimatedTokens)} tokens
+                          </span>
+                          <span className="text-eyeshine-dim">
+                            est. {formatUsd(preview.estimatedCostUsd)}
+                          </span>
+                          {preview.skippedByFilter > 0 && (
+                            <span className="text-muted">
+                              {preview.skippedByFilter} filtered out
+                            </span>
+                          )}
+                          {preview.droppedByCap > 0 && (
+                            <span className="text-[var(--color-gravity-0)]">
+                              {preview.droppedByCap} more past the per-run cap
+                            </span>
+                          )}
+                          {preview.truncated && (
+                            <span className="text-[var(--color-gravity-0)]">
+                              repo tree was truncated by GitHub - this is a partial view
+                            </span>
+                          )}
+                          <span className="flex-1" />
+                          <button
+                            onClick={() => void runRepoScan(repo)}
+                            disabled={running[repo.fullName]}
+                            className="flex items-center gap-1.5 h-6 px-2.5 bg-eyeshine hover:bg-eyeshine-dim text-ground disabled:opacity-40 text-[10px] font-bold uppercase tracking-wider transition-colors"
+                          >
+                            {running[repo.fullName] ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <FileSearch className="h-3 w-3" />
+                            )}
+                            Confirm and audit
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {runResult && "error" in runResult && (
+                    <div className="border-t border-line px-3 py-2 text-[11px] text-[var(--color-gravity-0)]">
+                      {runResult.error}
+                    </div>
+                  )}
+
+                  {runResult && !("error" in runResult) && (
+                    <div className="border-t border-line px-3 py-2 text-[11px] text-muted">
+                      Queued {runResult.queued} of {runResult.requested} file(s)
+                      {runResult.skippedBinary > 0 &&
+                        ` (${runResult.skippedBinary} turned out binary on fetch, skipped)`}
+                      . Progress shows in the stat tiles above as each one is audited.
+                    </div>
+                  )}
 
                   {result && "error" in result && (
                     <div className="border-t border-line px-3 py-2 text-[11px] text-[var(--color-gravity-0)]">
@@ -373,7 +576,11 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
         real PR review comment, and the commit status reflects whether anything blocking
         was found. "Scan dependencies" checks a repo's current lockfile against known
         advisories on request, and "Generate fix PR" opens a real pull request bumping
-        the vulnerable package - diagnosis and treatment, not just the former.
+        the vulnerable package - diagnosis and treatment, not just the former. Neither
+        one touches the rest of the repo's code - for that, "Audit whole repo" walks
+        every file at the current branch through the same four-detector pipeline a
+        pasted payload goes through, after showing the file count and an estimated
+        cost and waiting for confirmation before anything is queued.
       </div>
     </div>
   );
