@@ -26,6 +26,7 @@ import {
   putFile,
   createPullRequest,
   installationRepos,
+  repoTree,
 } from "../06-github/client.js";
 
 let mock: Server;
@@ -72,6 +73,23 @@ beforeAll(async () => {
 
   app.post("/repos/:owner/:repo/pulls", (req, res) => {
     res.status(201).json({ number: 42, html_url: `https://github.com/${req.params.owner}/${req.params.repo}/pull/42` });
+  });
+
+  app.get("/repos/:owner/:repo/git/trees/:ref", (req, res) => {
+    if (req.params.ref === "huge") {
+      return res.json({
+        tree: [{ path: "src/index.js", type: "blob", sha: "a", size: 10 }],
+        truncated: true,
+      });
+    }
+    res.json({
+      tree: [
+        { path: "src/index.js", type: "blob", sha: "a", size: 120 },
+        { path: "src", type: "tree", sha: "b" },
+        { path: "vendor/lib", type: "commit", sha: "c" },
+      ],
+      truncated: false,
+    });
   });
 
   app.get("/installation/repositories", (req, res) => {
@@ -173,6 +191,19 @@ describe("7.15 createPullRequest", () => {
       TOKEN,
     );
     expect(pr).toEqual({ number: 42, htmlUrl: "https://github.com/acme/widgets/pull/42" });
+  });
+});
+
+describe("repoTree", () => {
+  it("keeps only blob entries - directories and submodules are not files", async () => {
+    const tree = await repoTree("acme/widgets", "main", TOKEN);
+    expect(tree.files).toEqual([{ path: "src/index.js", size: 120 }]);
+    expect(tree.truncated).toBe(false);
+  });
+
+  it("surfaces truncated rather than silently scanning a partial tree", async () => {
+    const tree = await repoTree("acme/widgets", "huge", TOKEN);
+    expect(tree.truncated).toBe(true);
   });
 });
 
