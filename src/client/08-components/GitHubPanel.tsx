@@ -56,9 +56,7 @@ interface RepoScanPreview {
 
 interface RepoScanRun {
   batchId: string;
-  queued: number;
   requested: number;
-  skippedBinary: number;
 }
 
 interface Props {
@@ -252,12 +250,7 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
       setRunResults((s) => ({
         ...s,
         [repo.fullName]: res.ok
-          ? {
-              batchId: body.batchId,
-              queued: body.queued,
-              requested: body.requested,
-              skippedBinary: body.skippedBinary,
-            }
+          ? { batchId: body.batchId, requested: body.requested }
           : { error: body.error ?? "Could not start the scan." },
       }));
       if (res.ok) {
@@ -477,10 +470,9 @@ export default function GitHubPanel({ available, githubAppSlug }: Props) {
 
                   {runResult && !("error" in runResult) && (
                     <div className="border-t border-line px-3 py-2 text-[11px] text-muted">
-                      Queued {runResult.queued} of {runResult.requested} file(s)
-                      {runResult.skippedBinary > 0 &&
-                        ` (${runResult.skippedBinary} turned out binary on fetch, skipped)`}
-                      . Progress shows in the stat tiles above as each one is audited.
+                      Accepted - fetching and queueing {runResult.requested} file(s) now.
+                      Watch the stat tiles above for progress; this can take a moment for a
+                      large repo since nothing here blocks on it finishing.
                     </div>
                   )}
 

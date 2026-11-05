@@ -160,6 +160,70 @@ export async function repoScanPreviewRoute(req: Request, res: Response) {
 }
 
 
+// Fetching a file from GitHub and queueing it are each one network/DB round
+// trip; doing that one file at a time for up to MAX_FILES files, inside the
+// request handler, used to mean the HTTP response did not come back until
+// every single fetch had finished in sequence. For anything but a tiny repo
+// that is long enough to cross a platform request timeout (worse yet right
+// after a free-tier instance wakes from sleep), which shows up client-side
+// as a generic "could not reach the server" with nothing to point at why.
+// A handful of workers pulling from a shared cursor fetches several files
+// at once instead of one at a time - still bounded, so a very large repo
+// cannot open an unbounded number of connections to GitHub at once.
+const SCAN_FETCH_CONCURRENCY = 5;
+
+async function fetchAndEnqueue(
+  repo: string,
+  ref: string,
+  token: string,
+  files: AcceptedFile[],
+  batchId: string,
+  analystId: number,
+  email: string,
+  ip: string,
+  rid: string,
+): Promise<void> {
+  let queued = 0;
+  let skippedBinary = 0;
+  let cursor = 0;
+
+  async function worker(): Promise<void> {
+    while (cursor < files.length) {
+      const file = files[cursor++];
+      const content = await fileAtRef(repo, ref, file.path, token);
+      if (content === null) continue;
+      if (looksBinary(content)) {
+        skippedBinary++;
+        continue;
+      }
+
+      const id = await enqueueAudit({
+        batchId,
+        engagementRef: null,
+        sourceLabel: `${repo}:${file.path}`,
+        payload: content,
+        analystId,
+      });
+      if (id) queued++;
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(SCAN_FETCH_CONCURRENCY, files.length) }, worker),
+  );
+
+  siem("INFO", "REPO_SCAN_QUEUED", ip, rid, {
+    user: email,
+    repo,
+    ref,
+    batchId,
+    queued,
+    requested: files.length,
+    skippedBinary,
+  });
+}
+
+
 export async function repoScanRunRoute(req: Request, res: Response) {
   const user = await currentIdentity(req);
   if (!user) return res.status(401).json({ error: "Authentication required." });
@@ -180,42 +244,29 @@ export async function repoScanRunRoute(req: Request, res: Response) {
   }
 
   const batchId = randomUUID();
-  let queued = 0;
-  let skippedBinary = 0;
+  const ip = getIP(req);
+  const rid = getRid(req);
 
-  for (const file of files) {
-    const content = await fileAtRef(target.repo, target.ref, file.path, token);
-
-    if (content === null) continue;
-    if (looksBinary(content)) {
-      skippedBinary++;
-      continue;
-    }
-
-    const id = await enqueueAudit({
-      batchId,
-      engagementRef: null,
-      sourceLabel: `${target.repo}:${file.path}`,
-      payload: content,
-      analystId: user.analystId,
-    });
-    if (id) queued++;
-  }
-
-  siem("INFO", "REPO_SCAN_QUEUED", getIP(req), getRid(req), {
-    user: user.email,
-    repo: target.repo,
-    ref: target.ref,
-    batchId,
-    queued,
-    requested: files.length,
-  });
-
+  // Respond now - fetching and queueing every file happens after this,
+  // unawaited, so the client never waits on however long that takes. The
+  // existing /api/audit/batch/status poll (already wired to the stat tiles)
+  // is the real progress signal; this response is only "the request was
+  // accepted," same as it would be for a browser-uploaded batch.
   res.status(202).json({
     batchId,
-    queued,
     requested: files.length,
-    skippedBinary,
     poll: "/api/audit/batch/status",
   });
+
+  void fetchAndEnqueue(
+    target.repo,
+    target.ref,
+    token,
+    files,
+    batchId,
+    user.analystId,
+    user.email,
+    ip,
+    rid,
+  );
 }
