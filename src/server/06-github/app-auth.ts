@@ -30,6 +30,7 @@
  */
 import crypto from "crypto";
 import { envStr } from "../01-config/env.js";
+import { installationsForAnalyst } from "../02-data/github-installation.js";
 
 // Overridable the same way client.ts's own API() is, for the same reason:
 // a test can point this at a real local server standing in for GitHub
@@ -120,4 +121,22 @@ export async function installationToken(installationId: number): Promise<string>
   const expiresAtMs = new Date(body.expires_at).getTime();
   tokenCache.set(installationId, { token: body.token, expiresAtMs });
   return body.token;
+}
+
+
+// Originally local to 07-routes/github-remediate.ts, moved here once a
+// second route needed the identical check: an operator-gated route that
+// takes an installationId from the client has to re-verify ownership on
+// every call, not just trust the id - otherwise an operator could type a
+// different installation's id into the request and act against a repo they
+// were never shown, under that installation's credentials. Two independently
+// maintained copies of that check is exactly the kind of thing that quietly
+// drifts apart after one of them gets a fix the other does not.
+export async function ownedInstallationToken(
+  analystId: number,
+  installationId: number,
+): Promise<string | null> {
+  const owned = await installationsForAnalyst(analystId);
+  if (!owned.some((i) => i.installationId === installationId)) return null;
+  return installationToken(installationId);
 }

@@ -22,7 +22,7 @@ import { siem } from "../02-observability/siem.js";
 import { getIP, getRid } from "../04-http/request.js";
 import { sessionTokenFrom, resolveSession, type SessionIdentity } from "../05-auth/session.js";
 import { installationsForAnalyst } from "../02-data/github-installation.js";
-import { installationToken } from "../06-github/app-auth.js";
+import { installationToken, ownedInstallationToken } from "../06-github/app-auth.js";
 import { fileAtRef, installationRepos } from "../06-github/client.js";
 import { lockfileKind } from "../03-detect/lockfile.js";
 import { scanDependencies, type DependencyRemediation } from "../03-detect/dependency.js";
@@ -39,16 +39,6 @@ const LOCKFILE_PATHS = ["package-lock.json", "requirements.txt"];
 async function currentIdentity(req: Request): Promise<SessionIdentity | null> {
   const token = sessionTokenFrom(req);
   return token ? resolveSession(token) : null;
-}
-
-
-async function ownedInstallationToken(
-  analystId: number,
-  installationId: number,
-): Promise<string | null> {
-  const owned = await installationsForAnalyst(analystId);
-  if (!owned.some((i) => i.installationId === installationId)) return null;
-  return installationToken(installationId);
 }
 
 

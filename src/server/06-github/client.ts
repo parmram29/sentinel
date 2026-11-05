@@ -201,6 +201,46 @@ export async function fileAtRef(
 }
 
 
+export interface RepoTreeEntry {
+  path: string;
+  size: number;
+}
+
+export interface RepoTree {
+  files: RepoTreeEntry[];
+
+
+  truncated: boolean;
+}
+
+
+// tree_sha accepts a branch name directly - GitHub resolves it - so this
+// needs no separate branchHeadSha lookup first.
+export async function repoTree(
+  repo: string,
+  ref: string,
+  tokenOverride?: string,
+): Promise<RepoTree> {
+  const data = await request<{
+    tree: Array<{ path: string; type: string; size?: number }>;
+    truncated: boolean;
+  }>(
+    "GET",
+    `/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+    undefined,
+    tokenOverride,
+  );
+
+  return {
+
+    files: data.tree
+      .filter((e) => e.type === "blob")
+      .map((e) => ({ path: e.path, size: e.size ?? 0 })),
+    truncated: data.truncated,
+  };
+}
+
+
 // ===========================================================================
 //  WRITE PRIMITIVES (7.15) - everything above this line only ever read
 // ===========================================================================
