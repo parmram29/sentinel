@@ -11,26 +11,23 @@
 #    no traffic and takes 30-50s to wake on the next request. That's the
 #    honest cost of free and no-card; it is not a bug in this file.
 #
-#  WHY THE DATABASE IS DEFINED HERE, ON RENDER, RATHER THAN A SEPARATE
-#  PROVIDER LIKE NEON
-#    Render's own free Postgres IS deleted after a fixed lifetime - that
-#    tradeoff is real. For a demo running light, occasional traffic, one
-#    fewer account/dashboard to manage won a deliberate choice over Neon's
-#    permanence. If this ever holds data worth protecting from that
-#    expiry, move DATABASE_URL to a provider with a real permanent free
-#    tier instead - the app does not care which Postgres it talks to.
+#  WHY DATABASE_URL IS sync: false, POINTING AT NEON, NOT A databases:
+#  BLOCK ON RENDER
+#    This file used to define sentinel-db here and wire DATABASE_URL to it
+#    with fromDatabase. That free Postgres hit Render's fixed lifetime and
+#    was suspended with no way to recover it - the exact risk this same
+#    comment used to warn about, now the thing that actually happened. The
+#    data lost was only public-demo traffic (visitor audits, the demo
+#    budget ledger); nothing in this repo or in any other database was
+#    touched. DATABASE_URL now points at a Neon project instead, entered
+#    directly in Render's dashboard like every other secret below - the
+#    app does not care which Postgres it talks to, and Neon's free tier
+#    has no such expiry (it suspends idle compute, not data).
 #
 #  WHY dockerCommand IS NOT SET
 #    The existing Dockerfile's CMD already does the right thing (exec form,
 #    tsx as PID 1 - see the comment above it). Render runs the image as
 #    built; nothing here needs to override that.
-
-databases:
-  - name: sentinel-db
-    databaseName: sentinel
-    user: sentinel
-    plan: free
-    region: oregon
 
 services:
   - type: web
@@ -54,9 +51,7 @@ services:
 
 
       - key: DATABASE_URL
-        fromDatabase:
-          name: sentinel-db
-          property: connectionString
+        sync: false
       - key: AI_PROVIDER
         sync: false
       - key: QWEN_API_KEY
