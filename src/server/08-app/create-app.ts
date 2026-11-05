@@ -35,6 +35,10 @@ import {
   dependencyScanRoute,
   remediateRoute,
 } from "../07-routes/github-remediate.js";
+import {
+  repoScanPreviewRoute,
+  repoScanRunRoute,
+} from "../07-routes/github-repo-scan.js";
 import { eventLogRoute, eventLogItemRoute } from "../07-routes/event-log.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
@@ -343,6 +347,20 @@ export async function createApp() {
     rejectBearer,
     requireOperator,
     remediateRoute,
+  );
+  app.post(
+    "/api/github/repo-scan/preview",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    repoScanPreviewRoute,
+  );
+  app.post(
+    "/api/github/repo-scan",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    repoScanRunRoute,
   );
 
 
