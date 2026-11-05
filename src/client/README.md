@@ -17,7 +17,7 @@ confused with the server's `4.2`.
 | --- | --- |
 | Change what the server tells the UI | `01-config/runtime.ts` (and server `07-routes/runtime.ts`) |
 | Change login behaviour | `02-session/useAuthSession.ts` |
-| Change which files an upload accepts | `03-files/upload-filters.ts` |
+| Change which files an upload accepts | `../lib/upload-filters.ts` |
 | Change what happens on upload | `03-files/useFileWorkspace.ts` |
 | Change how an audit runs | `04-audit/useAuditRunner.ts` |
 | Change the cost estimate shown | `04-audit/useCostPreview.ts` |
@@ -48,12 +48,13 @@ confused with the server's `4.2`.
 ### C3 - files
 | File | Owns |
 | --- | --- |
-| `upload-filters.ts` | **Pure, React-free, unit-testable.** Decides what must never reach the model |
 | `useFileWorkspace.ts` | The file list, which one is open, upload/open/remove/clear |
 
-> `upload-filters.ts` is separate on purpose. It is the code that stops your
-> `.env` being uploaded to a third-party model, and that deserves to be testable
-> on its own rather than buried in a component.
+> The skip-list itself lives in `src/lib/upload-filters.ts`, not here. It is
+> the code that stops your `.env` being uploaded to a third-party model, and
+> that deserved to be testable on its own rather than buried in a component
+> even before the server's GitHub repo-scan route needed the same list too -
+> one filter both paths share, not two that can quietly drift apart.
 
 ### C4 - audit
 | File | Owns |

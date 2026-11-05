@@ -33,10 +33,10 @@ export const MAX_UPLOAD_BYTES = 5_000_000;
 
 export function looksBinary(text: string): boolean {
   const sample = text.slice(0, 2000);
-  if (sample.includes("\u0000")) return true; 
+  if (sample.includes("\u0000")) return true;
   if (sample.length === 0) return false;
 
-  
+
   let odd = 0;
   for (const ch of sample) {
     const c = ch.charCodeAt(0);
@@ -56,7 +56,7 @@ export function shouldSkipByName(
 
   if (path.split("/").some((p) => SKIP_DIRS.has(p))) return true;
   if (SKIP_NAMES.has(lower)) return true;
-  
+
   if (lower.startsWith(".env.")) return true;
   if (SKIP_EXTS.has(ext) || SECRET_EXTS.has(ext)) return true;
   if (size > MAX_UPLOAD_BYTES) return true;
