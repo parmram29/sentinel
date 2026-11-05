@@ -32,6 +32,7 @@
     "kev": "tsx scripts/kev.ts",
     "reach": "tsx scripts/reach.ts",
     "github:check": "tsx scripts/github-check.ts",
+    "github:link": "tsx scripts/github-link.ts",
     "recompute-fingerprints": "tsx scripts/recompute-fingerprints.ts"
   },
   "dependencies": {
