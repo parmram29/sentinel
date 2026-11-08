@@ -4,11 +4,20 @@ import { cachedInspection, recordInspection } from "../02-data/inspection.js";
 import { workAudits, type AuditJob } from "../02-data/queue.js";
 import { abandonBudget, acquireBudget, settleBudget } from "./budget.js";
 import { runAudit } from "./audit.js";
-import { classifyAuditError } from "./errors.js";
+import { classifyAuditError, type AuditErrorKind } from "./errors.js";
 import { providerFor } from "../01-config/env.js";
 import { MAX_TOKENS } from "../01-config/limits.js";
 import { rateFor } from "../01-config/models.js";
 import { actualCost } from "../../lib/estimate.js";
+
+
+// Separate from errors.ts's own RECOVERABLE, which governs a different
+// decision (does ONE audit call retry in-process in plain JSON mode).
+// This one governs whether the QUEUE retries the WHOLE job later. A bad
+// key, an unrecognised model, or a content-filter rejection will fail
+// exactly the same way on the next attempt - only a rate limit or a
+// network blip has a real chance of succeeding if the queue tries again.
+const QUEUE_RETRYABLE_KINDS: AuditErrorKind[] = ["quota", "network"];
 
 
 export async function runQueuedAudit(job: AuditJob): Promise<void> {
@@ -50,9 +59,13 @@ export async function runQueuedAudit(job: AuditJob): Promise<void> {
       model: acquired.model,
       kind,
     });
-    
-    
-    throw new Error(`${kind}: ${message}`);
+
+    if (QUEUE_RETRYABLE_KINDS.includes(kind)) {
+      throw new Error(`${kind}: ${message}`);
+    }
+
+
+    return;
   }
 
   try {
