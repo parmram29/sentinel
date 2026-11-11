@@ -1,3 +1,11 @@
+## Copyright
+
+Copyright (c) 2026 Parmanand Ramcharran. All rights reserved.
+
+This code is provided for viewing purposes only. No part of this project may be copied, modified, distributed, or used without written permission from the author.
+
+
+
 # Sentinel
 
 [![CI](https://github.com/parmram29/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/parmram29/sentinel/actions/workflows/ci.yml)
