@@ -1,7 +1,78 @@
-# Multi-tenancy: not built, and what it would take
+# Multi-tenancy: built, in phases
 
-**Status: deliberately not implemented.** This note exists so the reasoning
-survives, and so the work is not started from scratch if it is ever wanted.
+**Status: done, Mark's explicit call.** The reasoning below is kept as
+written - it is why the build went in careful, separately-committed phases
+rather than all at once, not a historical curiosity. Asked directly
+whether to build this for real after reading this note, Mark chose to
+override its own recommendation ("Why it was not done", below) and build
+it, with both payment models from point 6 rather than picking one.
+
+## Phase status
+
+1. **Tenant table, tenant-scoped fingerprinting - done.** `tenant`, keyed on
+   GitHub's numeric user id (point 1 below); `tenant_id` on
+   `weakness_identity`/`inspection`, the composite unique index created
+   before the old constraint was dropped (points 2-3 below). Closed
+   `RESUME(multi-tenant-identity)` in `02-data/fingerprint.ts`. Found and
+   fixed an unrelated, pre-existing bug along the way: `fingerprintOf()`'s
+   `.join(" ")` had been joining on a literal NUL byte since the file's
+   first commit, invisible to every tool that displayed it as a space;
+   `scripts/recompute-fingerprints.ts` re-derives every stored value for
+   real rather than accepting a silent triage-history reset.
+2. **Tenant budget scope (point 4), both payment models (point 6) -
+   done.** `tenant_id` on `spend_window`, `RESTRICT` not `CASCADE` (billing
+   history is dealt with deliberately, never cascaded away); a
+   `tenant_monthly` scope used two different ways depending on who pays,
+   decided by the caller in `acquireBudget()` rather than by anything in
+   the schema. Closed `RESUME(multi-tenant-ledger)` in
+   `06-ai/budget-store.ts`.
+3. **Tenant identity: GitHub OAuth sign-in - done.** A second, independent
+   identity system (`tenant_access_grant`, `05-auth/tenant-session.ts`,
+   its own `sentinel_tenant_session` cookie, `requireTenant`) deliberately
+   sharing no code with the operator's - distinct from the existing
+   GitHub App installation flow, which authenticates the App, not a
+   person. Reuses the App's own Client ID/Secret rather than registering
+   a second OAuth App.
+4. **Bring-your-own encrypted key - done.** AES-256-GCM under a new
+   `TENANT_KEY_ENCRYPTION_KEY`, the application-level encryption key
+   point 6 called for. `anthropicClientWith`/`qwenClientWith` in
+   `providers.ts` build a fresh, non-memoized client per call - the
+   existing `anthropicClient()`/`qwenClient()` are singletons keyed on
+   the operator's own key, which would have let one tenant's client leak
+   into another's concurrent audit. `POST`/`DELETE /api/tenant/key` set
+   or clear it; never wired into the real audit route yet (phase 5).
+5. **Wiring into the real audit route, history, triage - done.**
+   Composing phases 1-4 surfaced a real gap neither caught alone:
+   `acquireBudget`'s model choice used to walk the operator-key-filtered
+   `MODEL_LADDER` regardless of who was asking, which breaks for a BYOK
+   tenant whose provider the operator never configured a key for. Fixed
+   with `defaultModelFor(provider)` and a `TenantBudget` discriminated
+   union that makes a BYOK call name its provider outright, bypassing
+   the operator's downgrade ladder entirely (it exists to protect the
+   operator's budget, which is not what a BYOK call spends). `GET
+   /api/tenant/history` and `PATCH /api/tenant/weakness/:id/triage` are
+   new; the triage route is scoped to `false_positive`/`accepted` only.
+6. **Account deletion, `CASCADE`/`RESTRICT` in practice (point 5) -
+   done.** `DELETE /api/tenant/account` tries a real delete; a tenant
+   with billing history hits the `RESTRICT` and gets a clear 409 rather
+   than a silent failure, but is signed out immediately regardless
+   (`deleted_at` is set before the delete is even attempted). The
+   archival tool for billing history itself is still explicitly out of
+   scope - nothing needs it yet.
+7. **Client UI - done.** `/account` (`client/07-screens/TenantAccount.tsx`),
+   reached from a header menu entry that only appears when the server has
+   `GITHUB_APP_CLIENT_ID`/`SECRET` configured or a tenant is already
+   signed in. Composing phases 3/5/6 into one real screen surfaced small
+   gaps none of them needed alone - nothing let the client ask who's
+   signed in (`GET /api/tenant/me`), sign out, or check whether a BYOK
+   key already existed before offering to replace it (`GET
+   /api/tenant/key`) - and one sharper one: the triage route needs a
+   `weakness_identity_id`, but nothing had ever returned that id to a
+   client. `weaknessesFor()` now joins `weakness_identity` and
+   `Finding` carries it, and `triage`, as optional fields populated only
+   when a finding is read back from storage. Every tenant-auth redirect
+   now lands on `/account`, which is also where it reads the
+   `tenant_auth` query flag for its own sign-in-failure banner.
 
 ## The question that led here
 
@@ -90,30 +161,46 @@ Roughly a day for the schema, more for the rest:
    a column readable from any database dump, would be indefensible in a tool
    whose purpose is finding that exact mistake in other people's code.
 
-## Why it was not done
+## Why it was not done, originally
 
-Two reasons, and the second is the larger one.
+Two reasons, and the second was the larger one. Kept as written because it is
+the reasoning Mark overrode, not because it is still the operative answer -
+see the next section for that.
 
-The first is scope: the paste-and-upload flow already covers "let people try
+The first was scope: the paste-and-upload flow already covers "let people try
 it", which is what a portfolio piece needs.
 
-The second is that hosting it makes you an operator of other people's private
-source code. That is a legal and operational position, not a technical one:
-retention, deletion on request, breach obligations, and a bill in your name
-for strangers' audits. Those are real commitments, and taking them on for a
-capstone demonstration is a poor trade.
+The second was that hosting it makes you an operator of other people's
+private source code. That is a legal and operational position, not a
+technical one: retention, deletion on request, breach obligations, and a bill
+in your name for strangers' audits. Those are real commitments, and the
+account-deletion and billing-history handling in phases 2 and 6 exist
+specifically because this reasoning was taken seriously rather than waved
+off once the decision changed.
 
 ## The answer if someone asks whether others could use it
 
-The honest version is stronger than a claim of multi-tenancy:
+The honest version is still stronger than a bare claim of multi-tenancy,
+just no longer a claim that it was deliberately left undone:
 
-> The pieces are there, and I chose not to. The moment a second person's
-> findings share a fingerprint space with mine, one of us dismissing an issue
-> hides it from the other, and there is no signal that it happened. Closing
-> that means a tenant dimension through the ledger and the identity table, and
-> a decision about whose API key pays. I scoped it out rather than shipping a
-> cross-tenant leak, and the schema is designed so adding it later is a
-> migration rather than a rewrite.
+> It's built, in seven separately-committed phases, specifically because the
+> alternative had a real cross-tenant leak in it: two people with
+> byte-identical vulnerable code used to collide on one identity row, so one
+> of them dismissing a finding silently hid it from the other, with no signal
+> that it happened. Closing that took a tenant dimension through the
+> fingerprint hash itself (not just a foreign key - a raw equality check
+> elsewhere in the codebase didn't filter by tenant either, so the fix had to
+> make two tenants' fingerprints bytewise different, not just add a column
+> someone could forget to check), the budget ledger, a second GitHub OAuth
+> identity kept deliberately unable to be confused with an operator's own
+> session, encrypted bring-your-own-key storage, and a client screen for all
+> of it. Account deletion is a real `DELETE`, not a flag - it cascades a
+> tenant's own findings away and refuses, with a clear reason, when there is
+> billing history to deal with deliberately instead of silently.
 
-A student project claiming to be multi-tenant invites a reviewer to go looking
-for exactly the bug described above.
+A student project claiming to be multi-tenant invites a reviewer to go
+looking for exactly the bug described above. The difference now is that
+there's a specific, named answer for where it was found and how it was
+closed, including the one place (`review.ts`'s `suppressed()`) that still
+gets an explicit tenant filter of its own precisely because the hash fix
+alone was judged not reason enough to drop the belt-and-suspenders check.

@@ -53,6 +53,29 @@ export async function signIn(
 }
 
 
+export async function signUp(
+  email: string,
+  password: string,
+  captchaToken?: string | null,
+): Promise<AuthIdentity> {
+  const res = await fetch("/api/auth/signup", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...(captchaToken ? { "X-Captcha-Token": captchaToken } : {}),
+    },
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (!res.ok) {
+    throw new Error(await readError(res, "Sign up failed."));
+  }
+
+  return (await res.json()) as AuthIdentity;
+}
+
+
 export async function signOut(everywhere = false): Promise<void> {
   await fetch("/api/auth/logout", {
     method: "POST",

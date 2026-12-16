@@ -13,7 +13,7 @@ import { securityHeaders } from "../04-http/headers.js";
 import { corsMiddleware } from "../04-http/cors.js";
 import { ipGuard, uaGuard } from "../04-http/guards.js";
 import { rateLimit } from "../04-http/rate-limit.js";
-import { allowAnalysis, requireOperator } from "../05-auth/access.js";
+import { allowAnalysis, requireOperator, requireTenant } from "../05-auth/access.js";
 import { requireHuman, requireHumanIfPublic } from "../03-security/captcha.js";
 import {
   bearerAuth,
@@ -29,6 +29,17 @@ import { urlScanRoute } from "../07-routes/url-scan.js";
 import { executeRoute } from "../07-routes/execute.js";
 import { scanRoute } from "../07-routes/scan.js";
 import { hostAuditRoute } from "../07-routes/host.audit.js";
+import { adminOverviewRoute } from "../07-routes/admin.js";
+import {
+  githubReposRoute,
+  dependencyScanRoute,
+  remediateRoute,
+} from "../07-routes/github-remediate.js";
+import {
+  repoScanPreviewRoute,
+  repoScanRunRoute,
+} from "../07-routes/github-repo-scan.js";
+import { eventLogRoute, eventLogItemRoute } from "../07-routes/event-log.js";
 import { webhookRoute } from "../07-routes/webhook.js";
 import { runtimeRoute } from "../07-routes/runtime.js";
 import { budgetRoute } from "../07-routes/budget.js";
@@ -36,14 +47,30 @@ import {
   historyItemRoute,
   historyRoute,
   searchRoute,
+  tenantHistoryRoute,
+  tenantHistoryItemRoute,
 } from "../07-routes/history.js";
-import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
+import { loginRoute, logoutRoute, meRoute, signupRoute } from "../07-routes/auth.js";
 import { batchRoute, batchStatusRoute } from "../07-routes/batch.js";
 import { startAuditWorker } from "../06-ai/worker.js";
 import { eventsRoute } from "../07-routes/events.js";
 import { eventsIngestRoute } from "../07-routes/events.ingest.js";
 import { detectionsRoute } from "../07-routes/detections.js";
 import { healthRoute } from "../07-routes/health.js";
+import { githubSetupRoute, githubInstallationsRoute } from "../07-routes/github-setup.js";
+import {
+  tenantGithubLoginRoute,
+  tenantGithubCallbackRoute,
+  tenantMeRoute,
+  tenantLogoutRoute,
+} from "../07-routes/tenant-auth.js";
+import {
+  tenantKeyStatusRoute,
+  setTenantKeyRoute,
+  clearTenantKeyRoute,
+  deleteTenantAccountRoute,
+} from "../07-routes/tenant-settings.js";
+import { tenantTriageRoute } from "../07-routes/tenant-triage.js";
 
 export async function createApp() {
   const app = express();
@@ -193,6 +220,12 @@ export async function createApp() {
     requireHuman("login"),
     loginRoute,
   );
+  app.post(
+    "/api/auth/signup",
+    rateLimit(execMax, execWindow),
+    requireHuman("signup"),
+    signupRoute,
+  );
   app.post("/api/auth/logout", logoutRoute);
   app.get("/api/auth/me", meRoute);
 
@@ -236,6 +269,16 @@ export async function createApp() {
     auditLimiter,
     requireScopeOrSession("audit:read"),
     historyItemRoute,
+  );
+
+
+
+  app.get(
+    "/api/admin/overview",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    adminOverviewRoute,
   );
 
   
@@ -282,6 +325,61 @@ export async function createApp() {
     hostAuditRoute,
   );
 
+
+
+  app.get(
+    "/api/github/repos",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    githubReposRoute,
+  );
+  app.post(
+    "/api/github/dependency-scan",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    dependencyScanRoute,
+  );
+  app.post(
+    "/api/github/remediate",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    remediateRoute,
+  );
+  app.post(
+    "/api/github/repo-scan/preview",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    repoScanPreviewRoute,
+  );
+  app.post(
+    "/api/github/repo-scan",
+    rateLimit(execMax, execWindow),
+    rejectBearer,
+    requireOperator,
+    repoScanRunRoute,
+  );
+
+
+
+  app.get(
+    "/api/events/log",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    eventLogRoute,
+  );
+  app.get(
+    "/api/events/log/:ref",
+    auditLimiter,
+    rejectBearer,
+    requireOperator,
+    eventLogItemRoute,
+  );
+
   
   app.post(
     "/api/webhook",
@@ -290,9 +388,27 @@ export async function createApp() {
     webhookRoute,
   );
 
-  
+
   app.get("/api/runtime", runtimeRoute);
   app.get("/api/security/events", eventsRoute);
+
+
+  app.get("/api/github/setup", githubSetupRoute);
+  app.get("/api/github/installations", githubInstallationsRoute);
+
+  app.get("/api/tenant/github/login", tenantGithubLoginRoute);
+  app.get("/api/tenant/github/callback", tenantGithubCallbackRoute);
+  app.get("/api/tenant/me", tenantMeRoute);
+  app.post("/api/tenant/logout", tenantLogoutRoute);
+
+  app.get("/api/tenant/key", requireTenant, tenantKeyStatusRoute);
+  app.post("/api/tenant/key", requireTenant, setTenantKeyRoute);
+  app.delete("/api/tenant/key", requireTenant, clearTenantKeyRoute);
+
+  app.get("/api/tenant/history", auditLimiter, requireTenant, tenantHistoryRoute);
+  app.get("/api/tenant/history/:ref", auditLimiter, requireTenant, tenantHistoryItemRoute);
+  app.patch("/api/tenant/weakness/:id/triage", requireTenant, tenantTriageRoute);
+  app.delete("/api/tenant/account", requireTenant, deleteTenantAccountRoute);
 
   
   

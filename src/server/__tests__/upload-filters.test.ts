@@ -1,21 +1,24 @@
 /**
- * Tests for the upload filter (client section C3.1).
+ * Tests for the upload/scan filter (src/lib/upload-filters.ts).
  *
- * This is the code that decides what leaves the user's machine. Getting it
- * wrong once already meant uploading a project folder sent the user's own
- * .env - service-role key and all - to a third-party AI model.
+ * This is the code that decides what leaves the user's machine on upload,
+ * and now also what a GitHub repo scan is allowed to fetch and send to the
+ * model. Getting it wrong once already meant uploading a project folder
+ * sent the user's own .env - service-role key and all - to a third-party
+ * AI model. Shared by the client upload flow and the server's repo-scan
+ * route for exactly that reason: one filter, not two that can drift apart.
  *
  * So the cases below are written as claims about consequences, not about
  * implementation.
  */
 import { describe, expect, it } from "vitest";
-import { looksBinary, shouldSkipByName } from "../03-files/upload-filters.js";
+import { looksBinary, shouldSkipByName } from "../../lib/upload-filters.js";
 
 const NUL = String.fromCharCode(0);
 const skip = (path: string, size = 100) =>
   shouldSkipByName(path, path.split("/").pop()!, size);
 
-describe("C3.1 credential files never leave the machine", () => {
+describe("credential files never leave the machine", () => {
   it.each([
     ".env",
     ".env.local",
@@ -52,7 +55,7 @@ describe("C3.1 credential files never leave the machine", () => {
   });
 });
 
-describe("C3.1 the dotfile bug that started this", () => {
+describe("the dotfile bug that started this", () => {
   it("skips .DS_Store, which no extension list can match", () => {
     // Splitting ".DS_Store" on "." yields ".ds_store" as the "extension",
     // which is why the original extension-only filter let it through.
@@ -66,7 +69,7 @@ describe("C3.1 the dotfile bug that started this", () => {
   });
 });
 
-describe("C3.1 bulk noise", () => {
+describe("bulk noise", () => {
   it.each([
     "node_modules/react/index.js",
     ".git/config",
@@ -95,7 +98,7 @@ describe("C3.1 bulk noise", () => {
   });
 });
 
-describe("C3.1 real source is NOT skipped", () => {
+describe("real source is NOT skipped", () => {
   // A filter that rejects everything is broken, not secure. These cases fail
   // loudly if the lists ever grow too greedy.
   it.each([
@@ -120,7 +123,7 @@ describe("C3.1 real source is NOT skipped", () => {
   });
 });
 
-describe("C3.1 looksBinary - the layer that needs no list", () => {
+describe("looksBinary - the layer that needs no list", () => {
   it("detects a NUL byte", () => {
     expect(looksBinary(`abc${NUL}def`)).toBe(true);
   });
@@ -130,7 +133,7 @@ describe("C3.1 looksBinary - the layer that needs no list", () => {
   });
 
   it("detects the replacement character left by a bad decode", () => {
-    expect(looksBinary("�".repeat(50) + "x".repeat(100))).toBe(true);
+    expect(looksBinary(String.fromCharCode(0xfffd).repeat(50) + "x".repeat(100))).toBe(true);
   });
 
   it("accepts ordinary source", () => {

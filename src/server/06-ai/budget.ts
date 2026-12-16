@@ -1,10 +1,12 @@
 
 import { actualCost, estimateCost } from "../../lib/estimate.js";
-import { rateFor } from "../01-config/models.js";
+import { defaultModelFor, rateFor } from "../01-config/models.js";
 import {
   MONTHLY_BUDGET_USD,
   PUBLIC_DAILY_BUDGET_USD,
   PUBLIC_MAX_TOKENS,
+  TENANT_BYOK_CEILING_USD,
+  TENANT_MONTHLY_BUDGET_USD,
 } from "../01-config/limits.js";
 import { MODEL_LADDER, selectModel } from "./ladder.js";
 import {
@@ -133,11 +135,46 @@ export interface AcquiredBudget {
 }
 
 
+// A discriminated union, not one shape with an optional provider: a
+// bring-your-own-key call MUST name which provider the key belongs to
+// (acquireBudget needs it to pick the model - see below), and a
+// per-tenant-quota call must not, since the operator's own AI_PROVIDER
+// decides that instead. Making provider only exist on the true branch
+// means a caller cannot forget it and cannot supply a meaningless one.
+export type TenantBudget =
+  | { tenantId: number; usesOwnKey: false }
+  | { tenantId: number; usesOwnKey: true; provider: "anthropic" | "qwen" };
+
+
+async function releaseAll(holds: BudgetHold[]): Promise<void> {
+  for (const hold of holds) await releaseSpend(hold);
+}
+
+
 export async function acquireBudget(
   chars: number,
   maxTokens: number,
   isPublic: boolean,
+  tenant?: TenantBudget,
 ): Promise<AcquiredBudget | null> {
+  // Bring-your-own-key picks its model from the tenant's own provider,
+  // not from MODEL_LADDER (filtered by the OPERATOR's configured keys,
+  // which say nothing about which provider a tenant brought a key for)
+  // and not through the downgrade loop below (which exists to protect
+  // the OPERATOR's budget by trying something cheaper - meaningless when
+  // the tenant is paying). One model, one attempt: refuse outright
+  // rather than silently substituting a model the tenant did not choose.
+  if (tenant?.usesOwnKey) {
+    const model = defaultModelFor(tenant.provider);
+    const worstCase = estimateCost(chars, maxTokens, rateFor(model));
+    const tenantHold = await holdSpend("tenant_monthly", worstCase, {
+      tenantId: tenant.tenantId,
+      ceilingUsd: TENANT_BYOK_CEILING_USD,
+    });
+    if (!tenantHold) return null;
+    return { model, worstCase, holds: [tenantHold] };
+  }
+
   const preferred = selectModel(chars);
   const startIndex = Math.max(MODEL_LADDER.indexOf(preferred), 0);
 
@@ -147,17 +184,32 @@ export async function acquireBudget(
     const holds: BudgetHold[] = [];
 
     const monthly = await holdSpend("service_monthly", worstCase);
-    if (!monthly) continue; 
+    if (!monthly) continue;
     holds.push(monthly);
 
     if (isPublic) {
       const daily = await holdSpend("public_daily", worstCase);
       if (!daily) {
-        
-        await releaseSpend(monthly);
+        await releaseAll(holds);
         continue;
       }
       holds.push(daily);
+    }
+
+    if (tenant) {
+      // Per-tenant quota: a real cost-exposure ceiling, held ALONGSIDE
+      // service_monthly above - both have to have room, or a tenant
+      // could still exhaust the operator's whole month even with their
+      // own slice untouched.
+      const tenantHold = await holdSpend("tenant_monthly", worstCase, {
+        tenantId: tenant.tenantId,
+        ceilingUsd: TENANT_MONTHLY_BUDGET_USD,
+      });
+      if (!tenantHold) {
+        await releaseAll(holds);
+        continue;
+      }
+      holds.push(tenantHold);
     }
 
     return {
@@ -168,7 +220,7 @@ export async function acquireBudget(
     };
   }
 
-  return null; 
+  return null;
 }
 
 

@@ -1,5 +1,7 @@
 
 import type { Request, Response } from "express";
+import type Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { actualCost } from "../../lib/estimate.js";
 import { siem } from "../02-observability/siem.js";
 import { hasDatabase } from "../02-data/pool.js";
@@ -7,6 +9,8 @@ import {
   cachedInspection,
   recordInspection,
 } from "../02-data/inspection.js";
+import { tenantProviderKey } from "../05-auth/tenant-keys.js";
+import { anthropicClientWith, qwenClientWith } from "../06-ai/providers.js";
 import { getIP, getRid, isPublicRequest, getUser } from "../04-http/request.js";
 import { scanForThreats } from "../03-security/threats.js";
 import {
@@ -84,16 +88,46 @@ export async function auditRoute(req: Request, res: Response) {
     const maxTokens = isPublic ? PUBLIC_MAX_TOKENS : MAX_TOKENS;
     let model: string;
 
-    
+
     let acquired: AcquiredBudget | null = null;
 
+    // Resolved once, here, and reused for both the budget decision below
+    // and the runAudit call further down - tenantProviderKey() hits the
+    // database, and asking twice would mean two different answers if the
+    // key changed between them.
+    const tenantKey = req.tenant
+      ? await tenantProviderKey(req.tenant.tenantId).catch(() => null)
+      : null;
+
     if (isPublic) {
-      
-      
+
+
       model = PUBLIC_MODEL;
+    } else if (hasDatabase() && req.tenant) {
+      acquired = await acquireBudget(
+        inputCode.length,
+        maxTokens,
+        false,
+        tenantKey
+          ? { tenantId: req.tenant.tenantId, usesOwnKey: true, provider: tenantKey.provider }
+          : { tenantId: req.tenant.tenantId, usesOwnKey: false },
+      );
+      if (!acquired) {
+        siem("WARN", "TENANT_BUDGET_EXHAUSTED", ip, rid, {
+          tenantId: req.tenant.tenantId,
+          usesOwnKey: Boolean(tenantKey),
+        });
+        return res.status(429).json({
+          error: tenantKey
+            ? "Your configured provider key's rate limit is exhausted for this period."
+            : "Your monthly quota is exhausted. Bring your own provider key to continue, " +
+              "or wait for the next month.",
+        });
+      }
+      model = acquired.model;
     } else if (hasDatabase()) {
-      
-      
+
+
       acquired = await acquireBudget(inputCode.length, maxTokens, false);
       if (!acquired) {
         siem("WARN", "MONTHLY_BUDGET_EXHAUSTED", ip, rid, {
@@ -141,7 +175,9 @@ export async function auditRoute(req: Request, res: Response) {
     
     
     
-    const cached = await cachedInspection(inputCode, model).catch(() => null);
+    const cached = await cachedInspection(inputCode, model, req.tenant?.tenantId ?? null).catch(
+      () => null,
+    );
     if (cached) {
       if (acquired) await abandonBudget(acquired);
       siem("INFO", "AUDIT_CACHE_HIT", ip, rid, {
@@ -153,7 +189,13 @@ export async function auditRoute(req: Request, res: Response) {
       return res.json({ ...cached.report, inspectionRef: cached.publicRef });
     }
 
-    
+
+    const tenantClient: Anthropic | OpenAI | undefined = tenantKey
+      ? tenantKey.provider === "qwen"
+        ? qwenClientWith(tenantKey.apiKey)
+        : anthropicClientWith(tenantKey.apiKey)
+      : undefined;
+
     let outcome;
     try {
       outcome = await runAudit(
@@ -161,6 +203,7 @@ export async function auditRoute(req: Request, res: Response) {
         model,
         maxTokens,
         typeof req.body?.filePath === "string" ? req.body.filePath : null,
+        tenantClient,
       );
       circuitSuccess();
     } catch (apiErr: any) {
@@ -188,7 +231,10 @@ export async function auditRoute(req: Request, res: Response) {
     
     
     if (isPublic) recordSpend(model, outcome.usage);
-    recordMonthlySpend(model, outcome.usage);
+    // Not the operator's money when a tenant brought their own key - this
+    // in-memory counter backs the admin dashboard's "monthly spent"
+    // figure, which must not grow from spend the operator never paid.
+    if (!tenantKey) recordMonthlySpend(model, outcome.usage);
 
     
     
@@ -201,7 +247,8 @@ export async function auditRoute(req: Request, res: Response) {
           engagementRef: typeof req.body?.engagementRef === "string"
             ? req.body.engagementRef
             : null,
-          analystId: null, 
+          analystId: null,
+          tenantId: req.tenant?.tenantId ?? null,
           payload: inputCode,
           sourceLabel:
             typeof req.body?.filePath === "string" ? req.body.filePath : null,

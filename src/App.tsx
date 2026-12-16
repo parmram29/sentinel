@@ -5,9 +5,11 @@ import { History, ShieldAlert, ShieldCheck, Download } from "lucide-react";
 import { exportReport } from "./utils/exportUtils";
 import type { HistoryEntry } from "./types";
 import AuthGate from "./components/AuthGate";
+import WelcomeReveal from "./client/08-components/WelcomeReveal";
 
 import { useRuntimeConfig } from "./client/01-config/runtime";
 import { useAuthSession } from "./client/02-session/useAuthSession";
+import { useTenantSession } from "./client/02-session/useTenantSession";
 import { useCaptcha } from "./client/02-session/useCaptcha";
 import { useFileWorkspace } from "./client/03-files/useFileWorkspace";
 import { useEditor } from "./client/04-audit/useEditor";
@@ -20,6 +22,8 @@ import { useCliRunner } from "./client/06-tools/useCliRunner";
 import { LoadingScreen } from "./client/07-screens/GateScreens";
 import Privacy from "./client/07-screens/Privacy";
 import NotFound from "./client/07-screens/NotFound";
+import AdminDashboard from "./client/07-screens/AdminDashboard";
+import TenantAccount from "./client/07-screens/TenantAccount";
 import { navigate, routeFor, type Route } from "./client/01-config/route";
 import AppHeader from "./client/08-components/AppHeader";
 import PayloadToolbar from "./client/08-components/PayloadToolbar";
@@ -29,6 +33,7 @@ import PayloadEditor from "./client/08-components/PayloadEditor";
 import FileExplorer from "./client/08-components/FileExplorer";
 import UrlScanPanel from "./client/08-components/UrlScanPanel";
 import DevicePanel from "./client/08-components/DevicePanel";
+import GitHubPanel from "./client/08-components/GitHubPanel";
 import ReportPanel from "./client/08-components/ReportPanel";
 import HistoryPanel, { HistoryActions } from "./client/08-components/HistoryPanel";
 import TerminalOverlay from "./client/08-components/TerminalOverlay";
@@ -57,13 +62,15 @@ export default function App() {
   };
 
   const auth = useAuthSession();
+  const tenantSession = useTenantSession();
   const config = useRuntimeConfig(auth.session);
 
   const editor = useEditor();
   const history = useAuditHistory();
 
+  const [justAuthed, setJustAuthed] = useState(false);
   const [rightView, setRightView] = useState<"report" | "history">("report");
-  const [activeTab, setActiveTab] = useState<"payload" | "url" | "device">("payload");
+  const [activeTab, setActiveTab] = useState<"payload" | "url" | "device" | "github">("payload");
   const [showFileList, setShowFileList] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
@@ -138,20 +145,48 @@ export default function App() {
   
   if (auth.authLoading || !config) return <LoadingScreen />;
 
-  
-  
-  
-  
+
+
+
+  // Reachable regardless of operator auth state - a tenant and an
+  // operator are unrelated sessions (see tenant-session.ts), so this
+  // never waits on, or requires, the operator sign-in gate below.
+  if (route === "account") {
+    if (tenantSession.tenantLoading) return <LoadingScreen />;
+    return (
+      <TenantAccount
+        tenant={tenantSession.tenant}
+        tenantAuthEnabled={config.tenantAuthEnabled}
+        onBack={goHome}
+        onSignOut={() => void tenantSession.signOut()}
+      />
+    );
+  }
+
+
+
+
+
   if (!auth.session && (!config.publicDemo || auth.showLogin))
     return (
       <AuthGate
         onAuth={() => {
           auth.setShowLogin(false);
           auth.refresh();
+          setJustAuthed(true);
         }}
         onCancel={config.publicDemo ? () => auth.setShowLogin(false) : undefined}
       />
     );
+
+  if (justAuthed) {
+    return <WelcomeReveal onDone={() => setJustAuthed(false)} />;
+  }
+
+  if (route === "admin") {
+    if (!config.isOperator) return <NotFound path="/admin" onBack={goHome} />;
+    return <AdminDashboard onBack={goHome} />;
+  }
 
   const isDemoVisitor = !auth.session;
   const cliAvailable = config.cliEnabled && !!auth.session;
@@ -194,6 +229,11 @@ export default function App() {
           navigate("/privacy");
           setRoute("privacy");
         }}
+        isOperator={config.isOperator}
+        onAdmin={() => {
+          navigate("/admin");
+          setRoute("admin");
+        }}
         historyCount={history.history.length}
         rightView={rightView}
         onToggleHistory={() =>
@@ -201,6 +241,12 @@ export default function App() {
         }
         onSignIn={() => auth.setShowLogin(true)}
         onLogout={auth.logout}
+        tenantGithubLogin={tenantSession.tenant?.githubLogin ?? null}
+        showAccountEntry={config.tenantAuthEnabled || Boolean(tenantSession.tenant)}
+        onAccount={() => {
+          navigate("/account");
+          setRoute("account");
+        }}
       />
 
       {isDemoVisitor && (
@@ -319,7 +365,13 @@ export default function App() {
           <div className="h-[34px] shrink-0 px-3 flex items-center gap-2 bg-raised border-b border-line">
             <span className="font-mono text-[11px] text-ash truncate">
               {workspace.activePath ??
-                (tab === "url" ? "url scan" : tab === "device" ? "device / flipper" : "payload")}
+                (tab === "url"
+                  ? "url scan"
+                  : tab === "device"
+                    ? "device / flipper"
+                    : tab === "github"
+                      ? "github"
+                      : "payload")}
             </span>
           </div>
           <div className="flex-1 overflow-auto p-3">
@@ -341,10 +393,15 @@ export default function App() {
               <DevicePanel
                 available={Boolean(auth.session)}
                 onSendToAudit={(text) => {
-                  
+
                   editor.setInputCode(text);
                   setActiveTab("payload");
                 }}
+              />
+            ) : tab === "github" ? (
+              <GitHubPanel
+                available={Boolean(auth.session)}
+                githubAppSlug={config?.githubAppSlug}
               />
             ) : (
               <PayloadEditor

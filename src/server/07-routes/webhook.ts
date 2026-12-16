@@ -7,6 +7,9 @@ import { strike } from "../03-security/reputation.js";
 import { timingSafeCompare } from "../03-security/compare.js";
 import { enqueueAudit } from "../02-data/queue.js";
 import { auditPullRequest, shouldAudit } from "../06-github/pull-request.js";
+import { removeInstallation } from "../02-data/github-installation.js";
+import { fileAtRef, hasGithub } from "../06-github/client.js";
+import { hasGithubApp, installationToken } from "../06-github/app-auth.js";
 
 const AUDITABLE = /\.(ts|tsx|js|jsx|py|go|rb|java|cs|php|tf|yaml|yml|json|toml|sh)$/i;
 const MAX_FILES = 10;
@@ -36,14 +39,35 @@ export async function webhookRoute(req: Request, res: Response) {
     return res.status(401).json({ error: "Invalid signature." });
   }
 
-  
+
   const event = req.headers["x-github-event"] as string;
 
-  
-  
-  
-  
-  
+
+
+
+  if (event === "installation") {
+    let body: any;
+    try {
+      body = JSON.parse(req.body.toString());
+    } catch {
+      return res.status(400).json({ error: "Invalid JSON payload." });
+    }
+
+    if (body.action === "deleted") {
+      const installationId = body.installation?.id as number | undefined;
+      if (installationId) await removeInstallation(installationId).catch(() => {});
+      siem("INFO", "GITHUB_APP_UNINSTALLED", ip, rid, { installationId });
+    }
+
+
+    return res.json({ message: `Installation action '${body.action}' acknowledged.` });
+  }
+
+
+
+
+
+
   if (event === "pull_request") {
     let pr: any;
     try {
@@ -60,6 +84,8 @@ export async function webhookRoute(req: Request, res: Response) {
       repo: pr.repository?.full_name as string,
       pullNumber: pr.number as number,
       headSha: pr.pull_request?.head?.sha as string,
+
+      installationId: pr.installation?.id as number | undefined,
     };
 
     if (!detail.repo || !detail.pullNumber || !detail.headSha)
@@ -91,8 +117,9 @@ export async function webhookRoute(req: Request, res: Response) {
   const branch = (payload.ref as string)?.replace("refs/heads/", "");
   const commitSha = payload.after;
   const pusher = payload.pusher?.name ?? "unknown";
+  const installationId = payload.installation?.id as number | undefined;
 
-  
+
   const changedFiles = new Set<string>();
   for (const commit of payload.commits ?? [])
     [...(commit.added ?? []), ...(commit.modified ?? [])].forEach((f: string) =>
@@ -106,27 +133,43 @@ export async function webhookRoute(req: Request, res: Response) {
   if (filesToAudit.length === 0)
     return res.json({ message: "No auditable files.", branch, pusher });
 
-  
-  const headers: Record<string, string> = { "User-Agent": "Sentinel-Lite/2.0" };
-  if (process.env.GITHUB_TOKEN)
-    headers["Authorization"] = `Bearer ${process.env.GITHUB_TOKEN}`;
+  // Same credential resolution as auditPullRequest in 06-github/pull-request.ts:
+  // an installation on the payload gets a per-installation token, so a
+  // multi-tenant installer's PRIVATE repo is readable with only the App
+  // installed and no legacy GITHUB_TOKEN configured - this path used to call
+  // raw.githubusercontent.com directly with GITHUB_TOKEN only (or no auth at
+  // all), which 404s silently on exactly that repo.
+  const usingApp = installationId !== undefined && hasGithubApp();
+  if (!usingApp && !hasGithub()) {
+    siem("WARN", "WEBHOOK_AUDIT_SKIPPED", ip, rid, {
+      repo,
+      reason: "no GitHub credential, so there is nowhere to read the files from",
+    });
+    return res.json({ message: "No GitHub credential configured.", branch, pusher });
+  }
 
-  
-  
-  
-  
+  let token: string | undefined;
+  if (usingApp) {
+    try {
+      token = await installationToken(installationId!);
+    } catch (err) {
+      siem("HIGH", "WEBHOOK_AUDIT_FAILED", ip, rid, {
+        repo,
+        reason: "could not mint installation token",
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return res.json({ message: "Could not authenticate to GitHub." });
+    }
+  }
+
+  // fileAtRef (06-github/client.ts), not a hand-rolled raw.githubusercontent.com
+  // fetch: it already carries the Contents-API auth, timeout and error
+  // handling the pull_request path above relies on, and an installation
+  // token is only valid against the API host, not the raw content host.
   const fileContents: Array<{ path: string; body: string }> = [];
   for (const file of filesToAudit) {
-    try {
-      const r = await fetch(
-        `https://raw.githubusercontent.com/${repo}/${commitSha}/${file}`,
-        { headers },
-      );
-      if (r.ok)
-        fileContents.push({ path: file, body: (await r.text()).slice(0, FILE_CAP) });
-    } catch {
-      
-    }
+    const body = await fileAtRef(repo, commitSha, file, token);
+    if (body !== null) fileContents.push({ path: file, body: body.slice(0, FILE_CAP) });
   }
 
   if (fileContents.length === 0)

@@ -33,17 +33,22 @@
  *    them are secrets. Alert on them and the tool gets muted, which costs
  *    more than the misses.
  *
- *    So there are two tiers, deliberately separated, and they are NOT the
- *    same kind of claim:
+ *    So there are three tiers, deliberately separated, and they are NOT all
+ *    the same kind of claim:
  *
  *      KNOWN ISSUERS   a documented prefix from a named provider. Certain.
  *                      Reported CRITICAL.
  *      HIGH ENTROPY    a long unstructured string assigned to a name that
  *                      suggests a secret. Probable. Reported MEDIUM, and
  *                      only with the surrounding assignment as evidence.
+ *      FLAG ARGUMENT   a user:password pair passed to a documented basic-auth
+ *                      flag (curl -u/--user). Probable, same as entropy -
+ *                      the flag is the anchor instead of a variable name,
+ *                      and the value still has to clear the same entropy
+ *                      and ignore-list gates before it is reported.
  *
- *    Everything in the first tier is provable. Nothing in the second is, and
- *    it says so rather than borrowing the first tier's authority.
+ *    Everything in the first tier is provable. Nothing in the other two is,
+ *    and they say so rather than borrowing the first tier's authority.
  *
  *  WHAT THIS IS NOT
  *    It does not verify that a key is live - that would mean sending
@@ -55,6 +60,8 @@
  *    - a provider publishes a new credential prefix (add to ISSUERS)
  *    - a false positive class appears repeatedly (add to IGNORE, with the
  *      reason, and add a test that proves it stays quiet)
+ *    - another tool's documented flag carries a credential the same way
+ *      curl's -u/--user does (extend tier 3, against the clean corpus)
  */
 import type { Finding } from "../../types.js";
 
@@ -175,22 +182,6 @@ const ISSUERS: Issuer[] = [
  * and is not a secret - so the variable name is doing the real work, and the
  * entropy only rules out `password = "changeme"`.
  */
-/**
- *  RESUME(secret-in-argv) KNOWN
- *    A credential passed as a command argument is missed:
- *
- *        curl -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" https://...
- *
- *    Both tiers need an anchor this has none of - no issuer prefix, and no
- *    assignment to a secret-sounding name for the entropy tier to hang on.
- *    eval/corpus/backup-cron.sh is labelled and LEFT FAILING on purpose, so
- *    recall reads 97.3% rather than 100%.
- *
- *    Fixing it means a third rule shape matching user:password inside an
- *    argument. Do that against the 43 clean cases: the risk is flagging
- *    every host:port pair and every "make: entry" in a log line, and the
- *    clean half of the corpus is what will tell you.
- */
 const SECRET_NAME =
   /\b(?:api[_\s-]?key|apikey|secret|secret[_\s-]?key|password|passwd|pwd|token|auth[_\s-]?token|access[_\s-]?token|private[_\s-]?key|client[_\s-]?secret|credential)\b/i;
 
@@ -297,6 +288,21 @@ const IGNORE: RegExp[] = [
  */
 const URL_IS_A_CREDENTIAL =
   /^https:\/\/(?:hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/webhooks\/|[a-z0-9-]+\.webhook\.office\.com\/)/i;
+
+/**
+ * A user:password pair passed to curl's -u/--user, the documented shape for
+ * HTTP basic auth on the command line (eval/corpus/backup-cron.sh's labelled
+ * case: `curl -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" ...`).
+ *
+ * Anchored on the flag, not on the colon alone - a bare "host:port" or a
+ * log line reading "make: Entering directory" has no -u/--user before it,
+ * so neither is a candidate match at all, let alone one that still has to
+ * clear the same entropy and ignore-list gates tier 2 uses below. -u
+ * followed by a username with NO colon (curl then prompts for the password
+ * interactively) also does not match, since the pattern requires one.
+ */
+const CREDENTIAL_FLAG_ARG =
+  /(?:^|\s)(?:-u|--user)\s+["']?([^\s"':]+):([^\s"']+)["']?(?=\s|$)/g;
 
 function isOrdinaryUrl(value: string): boolean {
   return /^https?:\/\//i.test(value) && !URL_IS_A_CREDENTIAL.test(value);
@@ -421,6 +427,32 @@ export function scanForSecrets(
       detector: "secret",
       
       
+      confidence: "probable",
+    });
+  }
+
+  // --- Tier 3: user:password passed to a known basic-auth flag. Probable. -
+  const flagArg = new RegExp(CREDENTIAL_FLAG_ARG.source, CREDENTIAL_FLAG_ARG.flags);
+  let f: RegExpExecArray | null;
+  while ((f = flagArg.exec(text)) !== null && findings.length < max) {
+    const [, user, pass] = f;
+
+    if (isIgnorable(pass) || seen.has(pass)) continue;
+    if (shannonEntropy(pass) < ENTROPY_THRESHOLD) continue;
+
+    seen.add(pass);
+    const line = lineOf(text, f.index);
+
+    findings.push({
+      finding: `A password is written into a -u/--user command-line argument, alongside the user name "${user}". This is the same class of problem as a credential written into source - it sits in shell history and in any script or cron job that invokes the command - just a different place to write a secret literally rather than supply it at runtime.`,
+      domain: "Hardcoded Secret",
+      severity: "Medium",
+      cwe: "CWE-798",
+      remediation: `Pass the username alone (curl then prompts for the password), or read the credential from a file or environment variable instead of writing it into the command.`,
+      affectedCode: `-u ${user}:${redact(pass)}`,
+      lineStart: line,
+      lineEnd: line,
+      detector: "secret",
       confidence: "probable",
     });
   }

@@ -203,8 +203,31 @@ describeDb("2.5 the content-addressed cache", () => {
     // job rather than something the application must remember.
     await recordInspection(input("dup", "qwen-flash"));
     await expect(recordInspection(input("dup", "qwen-flash"))).rejects.toThrow(
-      /ux_inspection_cache/,
+      /ux_inspection_cache_tenant/,
     );
+  });
+
+  // 300 closed the same gap 260 closed for weakness_identity, one table
+  // over: this index had no tenant_id at all until now, so two different
+  // tenants auditing byte-identical content used to collide on it - the
+  // second tenant's request failing outright with a 500 rather than
+  // getting their own cache slot. Proven here the same way identity.
+  // integration.test.ts proves the weakness_identity case: two tenants,
+  // same content, both succeed.
+  it("lets two different tenants each cache a success for the same content and model (migration 300)", async () => {
+    const tenantRows = await query<{ tenant_id: string }>(
+      `INSERT INTO tenant (github_user_id, github_login)
+       VALUES (9101, 'alice-cache'), (9102, 'bob-cache')
+       RETURNING tenant_id`,
+    );
+    const [aliceId, bobId] = tenantRows.map((r) => Number(r.tenant_id));
+
+    await expect(
+      recordInspection({ ...input("shared payload", "qwen-flash"), tenantId: aliceId }),
+    ).resolves.not.toBeNull();
+    await expect(
+      recordInspection({ ...input("shared payload", "qwen-flash"), tenantId: bobId }),
+    ).resolves.not.toBeNull();
   });
 });
 

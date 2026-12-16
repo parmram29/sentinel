@@ -1,0 +1,75 @@
+{
+  "_comment": [
+    "Labelled corpus for the network scanner detector (server 3.14, RESUME(scanner-evidence)).",
+    "Each case's xml is a REAL nmap capture - not synthetic - from a Docker container",
+    "running a known, fixed service, scanned from a Kali host with real nmap -sT -sV.",
+    "The ground truth is not this project's opinion: the label is simply which service",
+    "was deliberately started before the scan ran, the same way the host corpus (EVAL 3)",
+    "is scored against a mechanical answer the author already knew when writing the case.",
+    "The loader (src/eval/scanner-corpus.ts) runs the REAL parseNmapXml and findingsFromPorts",
+    "- the same functions the live scan route calls - so the score covers the XML parsing",
+    "and the port-classification logic together, not a pre-judged shape.",
+    "The clean case matters as much as the hits: a closed port must produce nothing."
+  ],
+  "cases": [
+    {
+      "name": "redis-no-auth",
+      "title": "Redis exposed with its default, authentication-free configuration",
+      "target": "redis-container",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.99 scan initiated Sat Oct 10 17:19:23 2026 as: /usr/lib/nmap/nmap --privileged -sT -sV -p 6379 -oX /tmp/scanner-corpus/redis.xml 172.17.0.2 -->\n<nmaprun scanner=\"nmap\" args=\"/usr/lib/nmap/nmap --privileged -sT -sV -p 6379 -oX /tmp/scanner-corpus/redis.xml 172.17.0.2\" start=\"1791667163\" startstr=\"Sat Oct 10 17:19:23 2026\" version=\"7.99\" xmloutputversion=\"1.05\">\n<scaninfo type=\"connect\" protocol=\"tcp\" numservices=\"1\" services=\"6379\"/>\n<verbose level=\"0\"/>\n<debugging level=\"0\"/>\n<hosthint><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.2\" addrtype=\"ipv4\"/>\n<address addr=\"9E:95:E4:48:ED:3D\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n</hosthint>\n<host starttime=\"1791667164\" endtime=\"1791667171\"><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.2\" addrtype=\"ipv4\"/>\n<address addr=\"9E:95:E4:48:ED:3D\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n<ports><port protocol=\"tcp\" portid=\"6379\"><state state=\"open\" reason=\"syn-ack\" reason_ttl=\"0\"/><service name=\"redis\" product=\"Redis key-value store\" version=\"7.4.11\" method=\"probed\" conf=\"10\"><cpe>cpe:/a:redislabs:redis:7.4.11</cpe></service></port>\n</ports>\n<times srtt=\"81\" rttvar=\"3768\" to=\"100000\"/>\n</host>\n<runstats><finished time=\"1791667171\" timestr=\"Sat Oct 10 17:19:31 2026\" summary=\"Nmap done at Sat Oct 10 17:19:31 2026; 1 IP address (1 host up) scanned in 7.14 seconds\" elapsed=\"7.14\" exit=\"success\"/><hosts up=\"1\" down=\"0\" total=\"1\"/>\n</runstats>\n</nmaprun>\n",
+      "expected": [
+        {
+          "cwe": "CWE-306",
+          "port": "6379",
+          "note": "Redis has historically shipped with no authentication at all - SENSITIVE/Critical"
+        }
+      ]
+    },
+    {
+      "name": "postgres-exposed",
+      "title": "PostgreSQL reachable on its standard port",
+      "target": "postgres-container",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.99 scan initiated Sat Oct 10 17:19:31 2026 as: /usr/lib/nmap/nmap --privileged -sT -sV -p 5432 -oX /tmp/scanner-corpus/postgres.xml 172.17.0.3 -->\n<nmaprun scanner=\"nmap\" args=\"/usr/lib/nmap/nmap --privileged -sT -sV -p 5432 -oX /tmp/scanner-corpus/postgres.xml 172.17.0.3\" start=\"1791667171\" startstr=\"Sat Oct 10 17:19:31 2026\" version=\"7.99\" xmloutputversion=\"1.05\">\n<scaninfo type=\"connect\" protocol=\"tcp\" numservices=\"1\" services=\"5432\"/>\n<verbose level=\"0\"/>\n<debugging level=\"0\"/>\n<hosthint><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.3\" addrtype=\"ipv4\"/>\n<address addr=\"46:82:B0:DB:43:70\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n</hosthint>\n<host starttime=\"1791667171\" endtime=\"1791667178\"><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.3\" addrtype=\"ipv4\"/>\n<address addr=\"46:82:B0:DB:43:70\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n<ports><port protocol=\"tcp\" portid=\"5432\"><state state=\"open\" reason=\"syn-ack\" reason_ttl=\"0\"/><service name=\"postgresql\" product=\"PostgreSQL DB\" servicefp=\"SF-Port5432-TCP:V=7.99%I=7%D=10/10%Time=6ACAABEA%P=x86_64-pc-linux-gnu%r(SMBProgNeg,8C,&quot;E\\0\\0\\0\\x8bSFATAL\\0VFATAL\\0C0A000\\0Munsupported\\x20frontend\\x20protocol\\x2065363\\.19778:\\x20server\\x20supports\\x203\\.0\\x20to\\x203\\.0\\0Fpostmaster\\.c\\0L2169\\0RProcessStartupPacket\\0\\0&quot;)%r(Kerberos,8C,&quot;E\\0\\0\\0\\x8bSFATAL\\0VFATAL\\0C0A000\\0Munsupported\\x20frontend\\x20protocol\\x2027265\\.28208:\\x20server\\x20supports\\x203\\.0\\x20to\\x203\\.0\\0Fpostmaster\\.c\\0L2169\\0RProcessStartupPacket\\0\\0&quot;);\" method=\"probed\" conf=\"10\"><cpe>cpe:/a:postgresql:postgresql</cpe></service></port>\n</ports>\n<times srtt=\"85\" rttvar=\"3769\" to=\"100000\"/>\n</host>\n<runstats><finished time=\"1791667178\" timestr=\"Sat Oct 10 17:19:38 2026\" summary=\"Nmap done at Sat Oct 10 17:19:38 2026; 1 IP address (1 host up) scanned in 6.99 seconds\" elapsed=\"6.99\" exit=\"success\"/><hosts up=\"1\" down=\"0\" total=\"1\"/>\n</runstats>\n</nmaprun>\n",
+      "expected": [
+        {
+          "cwe": "CWE-1327",
+          "port": "5432",
+          "note": "a database should not be reachable beyond the hosts that need it - SENSITIVE/High"
+        }
+      ]
+    },
+    {
+      "name": "memcached-exposed",
+      "title": "memcached reachable on its standard port",
+      "target": "memcached-container",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.99 scan initiated Sat Oct 10 17:19:38 2026 as: /usr/lib/nmap/nmap --privileged -sT -sV -p 11211 -oX /tmp/scanner-corpus/memcached.xml 172.17.0.4 -->\n<nmaprun scanner=\"nmap\" args=\"/usr/lib/nmap/nmap --privileged -sT -sV -p 11211 -oX /tmp/scanner-corpus/memcached.xml 172.17.0.4\" start=\"1791667178\" startstr=\"Sat Oct 10 17:19:38 2026\" version=\"7.99\" xmloutputversion=\"1.05\">\n<scaninfo type=\"connect\" protocol=\"tcp\" numservices=\"1\" services=\"11211\"/>\n<verbose level=\"0\"/>\n<debugging level=\"0\"/>\n<hosthint><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.4\" addrtype=\"ipv4\"/>\n<address addr=\"DA:39:23:B7:53:3A\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n</hosthint>\n<host starttime=\"1791667178\" endtime=\"1791667185\"><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.4\" addrtype=\"ipv4\"/>\n<address addr=\"DA:39:23:B7:53:3A\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n<ports><port protocol=\"tcp\" portid=\"11211\"><state state=\"open\" reason=\"syn-ack\" reason_ttl=\"0\"/><service name=\"memcached\" product=\"Memcached\" version=\"1.6.45\" extrainfo=\"uptime 46 seconds\" method=\"probed\" conf=\"10\"><cpe>cpe:/a:memcached:memcached:1.6.45</cpe></service></port>\n</ports>\n<times srtt=\"83\" rttvar=\"3768\" to=\"100000\"/>\n</host>\n<runstats><finished time=\"1791667185\" timestr=\"Sat Oct 10 17:19:45 2026\" summary=\"Nmap done at Sat Oct 10 17:19:45 2026; 1 IP address (1 host up) scanned in 6.98 seconds\" elapsed=\"6.98\" exit=\"success\"/><hosts up=\"1\" down=\"0\" total=\"1\"/>\n</runstats>\n</nmaprun>\n",
+      "expected": [
+        {
+          "cwe": "CWE-306",
+          "port": "11211",
+          "note": "unauthenticated, and a well-known reflection amplifier - SENSITIVE/High"
+        }
+      ]
+    },
+    {
+      "name": "http-cleartext",
+      "title": "Plain HTTP on port 80",
+      "target": "http-container",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.99 scan initiated Sat Oct 10 17:19:45 2026 as: /usr/lib/nmap/nmap --privileged -sT -sV -p 80 -oX /tmp/scanner-corpus/http.xml 172.17.0.5 -->\n<nmaprun scanner=\"nmap\" args=\"/usr/lib/nmap/nmap --privileged -sT -sV -p 80 -oX /tmp/scanner-corpus/http.xml 172.17.0.5\" start=\"1791667185\" startstr=\"Sat Oct 10 17:19:45 2026\" version=\"7.99\" xmloutputversion=\"1.05\">\n<scaninfo type=\"connect\" protocol=\"tcp\" numservices=\"1\" services=\"80\"/>\n<verbose level=\"0\"/>\n<debugging level=\"0\"/>\n<hosthint><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.5\" addrtype=\"ipv4\"/>\n<address addr=\"72:64:66:EA:E7:9F\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n</hosthint>\n<host starttime=\"1791667185\" endtime=\"1791667192\"><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.5\" addrtype=\"ipv4\"/>\n<address addr=\"72:64:66:EA:E7:9F\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n<ports><port protocol=\"tcp\" portid=\"80\"><state state=\"open\" reason=\"syn-ack\" reason_ttl=\"0\"/><service name=\"http\" product=\"Apache httpd\" version=\"2.4.69\" extrainfo=\"(Unix)\" method=\"probed\" conf=\"10\"><cpe>cpe:/a:apache:http_server:2.4.69</cpe></service></port>\n</ports>\n<times srtt=\"82\" rttvar=\"3768\" to=\"100000\"/>\n</host>\n<runstats><finished time=\"1791667192\" timestr=\"Sat Oct 10 17:19:52 2026\" summary=\"Nmap done at Sat Oct 10 17:19:52 2026; 1 IP address (1 host up) scanned in 7.00 seconds\" elapsed=\"7.00\" exit=\"success\"/><hosts up=\"1\" down=\"0\" total=\"1\"/>\n</runstats>\n</nmaprun>\n",
+      "expected": [
+        {
+          "cwe": "CWE-319",
+          "port": "80",
+          "note": "unencrypted transport - CLEARTEXT, port 80 is the special-cased Low severity"
+        }
+      ]
+    },
+    {
+      "name": "clean-closed-port",
+      "title": "A port with nothing listening produces no finding at all",
+      "target": "redis-container",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.99 scan initiated Sat Oct 10 17:19:52 2026 as: /usr/lib/nmap/nmap --privileged -sT -sV -p 9999 -oX /tmp/scanner-corpus/clean.xml 172.17.0.2 -->\n<nmaprun scanner=\"nmap\" args=\"/usr/lib/nmap/nmap --privileged -sT -sV -p 9999 -oX /tmp/scanner-corpus/clean.xml 172.17.0.2\" start=\"1791667192\" startstr=\"Sat Oct 10 17:19:52 2026\" version=\"7.99\" xmloutputversion=\"1.05\">\n<scaninfo type=\"connect\" protocol=\"tcp\" numservices=\"1\" services=\"9999\"/>\n<verbose level=\"0\"/>\n<debugging level=\"0\"/>\n<hosthint><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.2\" addrtype=\"ipv4\"/>\n<address addr=\"9E:95:E4:48:ED:3D\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n</hosthint>\n<host starttime=\"1791667193\" endtime=\"1791667193\"><status state=\"up\" reason=\"arp-response\" reason_ttl=\"0\"/>\n<address addr=\"172.17.0.2\" addrtype=\"ipv4\"/>\n<address addr=\"9E:95:E4:48:ED:3D\" addrtype=\"mac\"/>\n<hostnames>\n</hostnames>\n<ports><port protocol=\"tcp\" portid=\"9999\"><state state=\"closed\" reason=\"conn-refused\" reason_ttl=\"0\"/><service name=\"abyss\" method=\"table\" conf=\"3\"/></port>\n</ports>\n<times srtt=\"74\" rttvar=\"3766\" to=\"100000\"/>\n</host>\n<runstats><finished time=\"1791667193\" timestr=\"Sat Oct 10 17:19:53 2026\" summary=\"Nmap done at Sat Oct 10 17:19:53 2026; 1 IP address (1 host up) scanned in 0.97 seconds\" elapsed=\"0.97\" exit=\"success\"/><hosts up=\"1\" down=\"0\" total=\"1\"/>\n</runstats>\n</nmaprun>\n",
+      "expected": []
+    }
+  ]
+}

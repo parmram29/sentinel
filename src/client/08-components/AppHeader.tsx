@@ -1,21 +1,31 @@
 
 import { useEffect, useRef, useState } from "react";
-import { History, LogOut, Menu, ShieldHalf, UserRound } from "lucide-react";
+import { Gauge, Github, History, LogOut, Menu, ShieldHalf, UserRound } from "lucide-react";
 import { KanaimaLockup } from "../09-brand/KanaimaMark";
 
 interface Props {
-  
+
   terminalOpen: boolean;
   onToggleTerminal: () => void;
   isDemoVisitor: boolean;
   userEmail?: string;
-  
+
   onPrivacy: () => void;
+  isOperator: boolean;
+  onAdmin: () => void;
   historyCount: number;
   rightView: "report" | "history";
   onToggleHistory: () => void;
   onSignIn: () => void;
   onLogout: () => void;
+
+  // Independent of isOperator/userEmail above - a tenant and an operator
+  // are two separate sessions that can coexist in one browser (see
+  // tenant-session.ts). tenantGithubLogin is null both when nobody is
+  // signed in as a tenant and while that check is still loading.
+  tenantGithubLogin: string | null;
+  showAccountEntry: boolean;
+  onAccount: () => void;
 }
 
 
@@ -35,11 +45,16 @@ export default function AppHeader({
   isDemoVisitor,
   userEmail,
   onPrivacy,
+  isOperator,
+  onAdmin,
   historyCount,
   rightView,
   onToggleHistory,
   onSignIn,
   onLogout,
+  tenantGithubLogin,
+  showAccountEntry,
+  onAccount,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -73,6 +88,13 @@ export default function AppHeader({
           <span className="hidden font-mono text-[10.5px] text-muted sm:inline">
             {isDemoVisitor ? "public demo" : userEmail}
           </span>
+
+          {tenantGithubLogin && (
+            <span className="hidden items-center gap-1 font-mono text-[10.5px] text-eyeshine-dim sm:flex">
+              <Github className="h-3 w-3" aria-hidden />
+              {tenantGithubLogin}
+            </span>
+          )}
 
           {}
           {!isDemoVisitor && (
@@ -130,6 +152,20 @@ export default function AppHeader({
                   )}
                 </button>
 
+                {isOperator && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onAdmin();
+                      setMenuOpen(false);
+                    }}
+                    className={MENU_ITEM}
+                  >
+                    <Gauge className="h-3.5 w-3.5" aria-hidden />
+                    <span className="flex-1">Admin</span>
+                  </button>
+                )}
+
                 <a
                   role="menuitem"
                   href="/privacy"
@@ -145,6 +181,20 @@ export default function AppHeader({
                   </span>
                   <span className="flex-1">Privacy</span>
                 </a>
+
+                {showAccountEntry && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onAccount();
+                      setMenuOpen(false);
+                    }}
+                    className={MENU_ITEM}
+                  >
+                    <Github className="h-3.5 w-3.5" aria-hidden />
+                    <span className="flex-1">Account</span>
+                  </button>
+                )}
 
                 <div className="my-1 border-t border-line" />
 

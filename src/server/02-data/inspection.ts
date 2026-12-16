@@ -40,6 +40,11 @@ export function contentDigest(payload: string): Buffer {
 export interface RecordInspection {
   engagementRef?: string | null;
   analystId?: number | null;
+
+  // The signed-in tenant this inspection belongs to, or null for an
+  // operator/self-hosted run. See 02-data/fingerprint.ts - this is the
+  // field that keeps two tenants' identical findings from colliding.
+  tenantId?: number | null;
   payload: string;
   sourceLabel?: string | null;
   provider: string;
@@ -101,16 +106,17 @@ export async function recordInspection(
       public_ref: string;
     }>(
       `INSERT INTO inspection
-         (engagement_id, analyst_id, content_digest, content_bytes, source_label,
-          provider, model_name, reply_route, run_state, verdict, clean_result,
-          tokens_sent, tokens_returned, cost_usd, advice, jurisdiction,
-          action_required, finished_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'succeeded', $9, $10, $11, $12, $13,
-               $14, $15, $16, now())
+         (engagement_id, analyst_id, tenant_id, content_digest, content_bytes,
+          source_label, provider, model_name, reply_route, run_state, verdict,
+          clean_result, tokens_sent, tokens_returned, cost_usd, advice,
+          jurisdiction, action_required, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'succeeded', $10, $11, $12, $13,
+               $14, $15, $16, $17, now())
        RETURNING inspection_id, public_ref`,
       [
         engagementId,
         input.analystId ?? null,
+        input.tenantId ?? null,
         contentDigest(input.payload),
         Buffer.byteLength(input.payload, "utf8"),
         input.sourceLabel ?? null,
@@ -122,8 +128,8 @@ export async function recordInspection(
         input.tokensSent,
         input.tokensReturned,
         input.costUsd,
-        
-        
+
+
         input.report.seniorDeveloperTips ?? null,
         input.report.managementSummary?.legalJurisdiction ?? null,
         input.report.managementSummary?.executiveActionRequired ?? null,
@@ -144,11 +150,13 @@ export async function recordInspection(
           offendingCode: f.affectedCode,
           sourceLabel: input.sourceLabel,
           summary: f.finding,
+          tenantId: input.tenantId,
         }),
         category,
         gravity: gravity(f.severity),
         gravityOrder: gravityOrder(f.severity),
         sourceLabel: input.sourceLabel ?? null,
+        tenantId: input.tenantId ?? null,
       });
 
       await client.query(
@@ -207,13 +215,21 @@ async function upsertIdentity(
     gravity: string;
     gravityOrder: number;
     sourceLabel: string | null;
+    tenantId: number | null;
   },
 ): Promise<number> {
   const res = await client.query<{ weakness_identity_id: string }>(
     `INSERT INTO weakness_identity
-       (fingerprint, category, gravity, gravity_order, source_label)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT ON CONSTRAINT uq_weakness_identity_fp DO UPDATE
+       (fingerprint, category, gravity, gravity_order, source_label, tenant_id)
+     VALUES ($1, $2, $3, $4, $5, $6)
+
+     -- Column list, not ON CONFLICT ON CONSTRAINT: migration 260 replaced
+     -- uq_weakness_identity_fp with uq_weakness_identity_fp_tenant, a plain
+     -- UNIQUE INDEX rather than a named constraint. ON CONFLICT (columns)
+     -- infers whichever unique index matches - including one declared
+     -- NULLS NOT DISTINCT - so this still merges correctly for both a
+     -- tenant's own repeat sighting and a NULL-tenant one.
+     ON CONFLICT (tenant_id, fingerprint) DO UPDATE
         SET last_seen_at  = now()
           , sightings     = weakness_identity.sightings + 1
           , gravity       = EXCLUDED.gravity
@@ -225,6 +241,7 @@ async function upsertIdentity(
       input.gravity,
       input.gravityOrder,
       input.sourceLabel,
+      input.tenantId,
     ],
   );
 
@@ -259,9 +276,15 @@ async function resolveEngagement(
 export async function cachedInspection(
   payload: string,
   model: string,
+  tenantId: number | null = null,
 ): Promise<{ publicRef: string; report: AuditResult } | null> {
   if (!hasDatabase()) return null;
 
+  // tenant_id is part of the lookup, not just the write path: without it, a
+  // cache hit could hand one tenant another tenant's publicRef/advice for
+  // byte-identical content - unlikely to leak anything the requester didn't
+  // already have (it's their own submitted payload), but the response
+  // would be attributed to the wrong inspection, which is wrong on its own.
   const rows = await query_<{
     inspection_id: string;
     public_ref: string;
@@ -277,8 +300,9 @@ export async function cachedInspection(
       WHERE content_digest = $1
         AND model_name = $2
         AND run_state = 'succeeded'
+        AND tenant_id IS NOT DISTINCT FROM $3
       LIMIT 1`,
-    [contentDigest(payload), model],
+    [contentDigest(payload), model, tenantId],
   );
   if (rows.length === 0) return null;
 
@@ -309,11 +333,19 @@ export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
     remedy: string;
     offending_code: string | null;
     remedy_steps: string[] | null;
+    weakness_identity_id: string;
+    triage: string | null;
   }>(
-    `SELECT gravity, category, summary, remedy, offending_code, remedy_steps
-       FROM weakness
-      WHERE inspection_id = $1
-      ORDER BY gravity_order, position_in_run`,
+    // Joined to weakness_identity for weakness_identity_id/triage, not
+    // just selected off weakness - a tenant's own history/triage screen
+    // (7.7) needs both to let them act on a specific finding, and neither
+    // existed on this read path before that screen needed them.
+    `SELECT w.gravity, w.category, w.summary, w.remedy, w.offending_code, w.remedy_steps,
+            w.weakness_identity_id, wi.triage
+       FROM weakness          AS w
+       JOIN weakness_identity AS wi ON wi.weakness_identity_id = w.weakness_identity_id
+      WHERE w.inspection_id = $1
+      ORDER BY w.gravity_order, w.position_in_run`,
     [inspectionId],
   );
 
@@ -324,6 +356,8 @@ export async function weaknessesFor(inspectionId: number): Promise<Finding[]> {
     remediation: r.remedy,
     affectedCode: r.offending_code ?? undefined,
     detailedSteps: r.remedy_steps ?? undefined,
+    weaknessIdentityId: Number(r.weakness_identity_id),
+    triage: r.triage,
   }));
 }
 
@@ -332,6 +366,14 @@ export async function inspectionHistory(
   analystId: number | null,
   limit: number,
   offset = 0,
+
+  // Separate from analystId, not folded into one "owner" parameter: the
+  // operator-facing route (historyRoute) always passes analystId=null to
+  // mean "show everything", while a tenant's own history has to mean
+  // "show ONLY mine" - the two callers want opposite defaults from the
+  // same kind of filter, which a shared parameter could not express
+  // without one of them having to pass a value that looks like a lie.
+  tenantId: number | null = null,
 ): Promise<{
   total: number;
   items: Array<{
@@ -349,8 +391,9 @@ export async function inspectionHistory(
     `SELECT count(*)::text AS n
        FROM inspection
       WHERE run_state = 'succeeded'
-        AND ($1::bigint IS NULL OR analyst_id = $1)`,
-    [analystId],
+        AND ($1::bigint IS NULL OR analyst_id = $1)
+        AND ($2::bigint IS NULL OR tenant_id  = $2)`,
+    [analystId, tenantId],
   );
 
   const rows = await query_<{
@@ -375,10 +418,11 @@ export async function inspectionHistory(
        LEFT JOIN weakness AS w ON w.inspection_id = i.inspection_id
       WHERE i.run_state = 'succeeded'
         AND ($1::bigint IS NULL OR i.analyst_id = $1)
+        AND ($4::bigint IS NULL OR i.tenant_id  = $4)
       GROUP BY i.inspection_id
       ORDER BY i.started_at DESC
       LIMIT $2 OFFSET $3`,
-    [analystId, limit, offset],
+    [analystId, limit, offset, tenantId],
   );
 
   return {
@@ -399,6 +443,12 @@ export async function inspectionHistory(
 
 export async function inspectionByRef(
   ref: string,
+
+  // Same reasoning as inspectionHistory's tenantId parameter: the
+  // operator-facing historyItemRoute always passes null (no filter, every
+  // inspection is reachable), while the tenant-facing route must refuse a
+  // ref that is not theirs - 404, not a leak of another tenant's report.
+  tenantId: number | null = null,
 ): Promise<{ ref: string; report: AuditResult } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(ref)) return null;
 
@@ -414,8 +464,9 @@ export async function inspectionByRef(
     `SELECT inspection_id, public_ref, verdict, clean_result,
             advice, jurisdiction, action_required
        FROM inspection
-      WHERE public_ref = $1`,
-    [ref],
+      WHERE public_ref = $1
+        AND ($2::bigint IS NULL OR tenant_id = $2)`,
+    [ref, tenantId],
   );
   if (rows.length === 0) return null;
 
@@ -525,4 +576,51 @@ export async function weaknessCategories(): Promise<
     count: Number(r.n),
     criticalCount: Number(r.crit),
   }));
+}
+
+
+export interface LedgerStageHealth {
+  stage: string;
+  ran: number;
+  off: number;
+  skipped: number;
+  failed: number;
+}
+
+// Answers the question inspection_step (200) exists to answer cheaply: how
+// often, over the window, did each pipeline stage actually run versus sit
+// off or fail - a report with zero dependency findings reads very
+// differently once this shows "off" 40 times in a row for that stage.
+export async function ledgerStageHealth(
+  days: number,
+): Promise<LedgerStageHealth[]> {
+  if (!hasDatabase()) return [];
+
+  const rows = await query_<{
+    stage: string;
+    outcome: string;
+    n: string;
+  }>(
+    `SELECT s.stage, s.outcome, count(*)::text AS n
+       FROM inspection_step AS s
+       JOIN inspection       AS i ON i.inspection_id = s.inspection_id
+      WHERE i.started_at >= now() - ($1 || ' days')::interval
+      GROUP BY s.stage, s.outcome`,
+    [days],
+  );
+
+  const byStage = new Map<string, LedgerStageHealth>();
+  for (const r of rows) {
+    const entry =
+      byStage.get(r.stage) ??
+      byStage
+        .set(r.stage, { stage: r.stage, ran: 0, off: 0, skipped: 0, failed: 0 })
+        .get(r.stage)!;
+    const n = Number(r.n);
+    if (r.outcome === "ran") entry.ran += n;
+    else if (r.outcome === "off") entry.off += n;
+    else if (r.outcome === "skipped") entry.skipped += n;
+    else if (r.outcome === "failed") entry.failed += n;
+  }
+  return [...byStage.values()].sort((a, b) => a.stage.localeCompare(b.stage));
 }

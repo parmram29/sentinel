@@ -19,7 +19,7 @@ import {
   revokeAllSessions,
   revokeSession,
 } from "../05-auth/session.js";
-import { loginRoute, logoutRoute, meRoute } from "../07-routes/auth.js";
+import { loginRoute, logoutRoute, meRoute, signupRoute } from "../07-routes/auth.js";
 import { attachRequestId } from "../04-http/request.js";
 import { closeDatabase, hasDatabase, query } from "../02-data/pool.js";
 
@@ -40,6 +40,7 @@ beforeAll(async () => {
   app.use(express.json());
   app.use(attachRequestId);
   app.post("/api/auth/login", loginRoute);
+  app.post("/api/auth/signup", signupRoute);
   app.post("/api/auth/logout", logoutRoute);
   app.get("/api/auth/me", meRoute);
 
@@ -279,6 +280,69 @@ describeDb("7.9 the login endpoint", () => {
     expect(needsRehash(after[0].secret_digest)).toBe(false);
     // And the upgraded hash still matches the same password.
     expect(await verifyPassword(after[0].secret_digest, PASSWORD)).toBe(true);
+  });
+});
+
+function signup(email: string, password: string) {
+  return fetch(`${base}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+describeDb("self-signup", () => {
+  const NEW_EMAIL = "fresh-signup@example.test";
+  const LONG_PASSWORD = "a brand new reviewer account password";
+
+  it("creates an account at duty='reviewer', never operator", async () => {
+    const res = await signup(NEW_EMAIL, LONG_PASSWORD);
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.email).toBe(NEW_EMAIL);
+    expect(body.duty).toBe("reviewer");
+
+    const rows = await query<{ duty: string }>(
+      "SELECT duty FROM analyst WHERE email_address = $1",
+      [NEW_EMAIL],
+    );
+    expect(rows[0].duty).toBe("reviewer");
+  });
+
+  it("signs the new account in immediately - same cookie shape as login", async () => {
+    const res = await signup(NEW_EMAIL, LONG_PASSWORD);
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain(SESSION_COOKIE);
+    expect(cookie).toContain("HttpOnly");
+
+    const me = await fetch(`${base}/api/auth/me`, {
+      headers: { cookie: cookie.split(";")[0] },
+    });
+    expect(me.status).toBe(200);
+    expect((await me.json()).email).toBe(NEW_EMAIL);
+  });
+
+  it("rejects a password under the minimum length", async () => {
+    const res = await signup(NEW_EMAIL, "too short");
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects a malformed email", async () => {
+    const res = await signup("not-an-email", LONG_PASSWORD);
+    expect(res.status).toBe(400);
+  });
+
+  it("refuses a duplicate email rather than silently overwriting it", async () => {
+    const first = await signup(NEW_EMAIL, LONG_PASSWORD);
+    expect(first.status).toBe(201);
+
+    const second = await signup(NEW_EMAIL, "a completely different passphrase");
+    expect(second.status).toBe(409);
+
+    // The original account's password must be untouched by the rejected
+    // second attempt.
+    const stillWorks = await login(NEW_EMAIL, LONG_PASSWORD);
+    expect(stillWorks.status).toBe(200);
   });
 });
 

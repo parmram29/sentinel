@@ -132,8 +132,8 @@ ERROR:  cannot drop table analyst because other objects depend on it
 DETAIL:  constraint fk_access_grant_analyst on table access_grant depends on table analyst
 ```
 
-One exception, and it is forced: `ux_inspection_cache` is a partial unique
-**index**, because PostgreSQL has no partial unique *constraint*.
+One exception, and it is forced: `ux_inspection_cache_tenant` is a partial
+unique **index**, because PostgreSQL has no partial unique *constraint*.
 
 ---
 

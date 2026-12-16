@@ -23,7 +23,7 @@ import {
 } from "../01-config/models.js";
 import { MODEL_LADDER, ladderTiers } from "../06-ai/ladder.js";
 import { hasDatabase } from "../02-data/pool.js";
-import { ALLOWED_OPERATORS } from "../05-auth/access.js";
+import { allowedOperators } from "../05-auth/access.js";
 import { HONEYPOT_PATHS } from "../03-security/honeypot.js";
 import { THREAT_SIGNATURES } from "../03-security/threats.js";
 import { CB_THRESHOLD } from "../03-security/circuit.js";
@@ -95,7 +95,7 @@ export function printBanner(port: number) {
   row(
     "Auth",
     hasDatabase()
-      ? `argon2id sessions + ${ALLOWED_OPERATORS.size} allowlisted operator(s)`
+      ? `argon2id sessions + ${allowedOperators().size} allowlisted operator(s)`
       : `UNAVAILABLE - no DATABASE_URL, every login will return 503`,
   );
 
@@ -118,7 +118,7 @@ export function printBanner(port: number) {
         `with "npm run analyst -- --create you@example.com --duty operator".`,
     );
 
-  if (ALLOWED_OPERATORS.size === 0)
+  if (allowedOperators().size === 0)
     console.warn(
       `[Sentinel] ! ALLOWED_OPERATORS is empty - every account will be denied. Set it in .env.`,
     );

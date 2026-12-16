@@ -69,6 +69,19 @@ export const MONTHLY_BUDGET_USD = envNum("MONTHLY_BUDGET_USD", 10);
 
 
 
+// A per-tenant-quota tenant's own slice of the operator's budget - held
+// ALONGSIDE MONTHLY_BUDGET_USD, not instead of it (06-ai/budget.ts).
+export const TENANT_MONTHLY_BUDGET_USD = envNum("TENANT_MONTHLY_BUDGET_USD", 2.0);
+
+
+// A bring-your-own-key tenant's ceiling is not the operator's money, so
+// this is a rate-limit / abuse guard, not a cost control - deliberately
+// looser than TENANT_MONTHLY_BUDGET_USD.
+export const TENANT_BYOK_CEILING_USD = envNum("TENANT_BYOK_CEILING_USD", 50.0);
+
+
+
+
 export const RATE_LIMITS = {
   
   

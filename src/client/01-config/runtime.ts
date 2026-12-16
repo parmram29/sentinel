@@ -8,13 +8,15 @@ export interface RuntimeConfig {
   maxPayload: number;
   demoAvailable: boolean | null;
   isOperator: boolean;
-  
+  tenantAuthEnabled: boolean;
+
   captcha: { provider: "turnstile"; siteKey: string } | null;
   
   
   terminalPassphrase?: string;
   
   operatorShell?: boolean;
+  githubAppSlug?: string | null;
   model?: string;
   rate?: ModelRate;
   maxOutputTokens?: number;

@@ -11,9 +11,9 @@ decided about.
 
 | | | |
 |---|---|---|
-| **BLOCKED** | 5 | Cannot proceed without something external: a key, a provider, or a decision. |
-| **PARKED** | 3 | Deliberately not built. The reasoning is recorded and the work is real. |
-| **KNOWN** | 7 | An accepted limitation, left visible rather than hidden. |
+| **BLOCKED** | 4 | Cannot proceed without something external: a key, a provider, or a decision. |
+| **PARKED** | 1 | Deliberately not built. The reasoning is recorded and the work is real. |
+| **KNOWN** | 8 | An accepted limitation, left visible rather than hidden. |
 
 ## BLOCKED
 
@@ -58,15 +58,6 @@ sent over USB. That firmware patch is proposed, NOT built or flashed,
 in docs/flipper-v1-signal-intelligence.md - it needs the real device to
 verify, which this development environment does not have.
 
-### scanner-evidence
-
-`src/lib/risk.ts:36`
-
-Needs a corpus of hosts with known open ports - a handful of
-containers with fixed services would do it, and would make this
-number real. Until then it is a placeholder that only measurement
-can raise.
-
 ### rulepack-effect
 
 `src/server/06-ai/rules.ts:6`
@@ -84,23 +75,6 @@ outcome, not a failure. Needs a provider key.
 
 ## PARKED
 
-### multi-tenant-identity
-
-`src/server/02-data/fingerprint.ts:11`
-
-THE FINGERPRINT CONTAINS NOTHING ABOUT WHO OWNS THE CODE. That is
-correct for one operator and wrong the moment there are two: the same
-vulnerable line in two people's repositories produces one identity, so
-one of them dismissing it silently hides it from the other.
-
-This is the single reason multi-tenancy is not built. Closing it means
-a tenant dimension in the hash here AND in uq_weakness_identity_fp
-(migration 180), which changes every stored fingerprint - so it needs a
-migration that recomputes them, not a column default.
-
-See docs/design-notes/multi-tenancy.md before starting. Do not add the
-tenant column alone and assume it is done.
-
 ### host-apt-osv
 
 `src/server/03-detect/host/packages.ts:25`
@@ -111,21 +85,6 @@ a pinned release ("Debian:12"), because that is how OSV keys its Debian
 advisories. Neither is available locally without guessing, and a guess
 here would report vulnerabilities against the wrong package. Revisit if a
 dependable binary-to-source map and release pin become available.
-
-### multi-tenant-ledger
-
-`src/server/06-ai/budget-store.ts:6`
-
-The ceiling here is ONE ceiling, for the operator who owns the API key.
-With more than one tenant that becomes a question this file cannot
-answer on its own: does each tenant bring a key, or does the operator
-pay and meter them separately? The first needs key storage per tenant;
-the second needs a per-tenant window beside the global one, and the
-hold/charge pair has to respect both or a tenant can spend the whole
-month.
-
-Paired with RESUME(multi-tenant-identity) in 2.6. Neither is worth
-doing without the other.
 
 ## KNOWN
 
@@ -150,9 +109,18 @@ something a real assessment should cite needs the same rigor
 rules.ts already requires for its rule pack - authoritative
 references only - not a growing pile of blog posts.
 
+### scanner-evidence
+
+`src/lib/risk.ts:38`
+
+Five cases, one of them clean, is a start - grow
+eval/scanner-corpus.json (more services, more clean cases: a
+filtered port, a non-sensitive port like 443) to raise the bound.
+Do not hand-edit the counts below - a test pins them to the corpus.
+
 ### host-evidence
 
-`src/lib/risk.ts:61`
+`src/lib/risk.ts:63`
 
 The corpus is synthetic (CIS-anchored HostFacts, not live machines) and
 small, so the lower bound is conservative. Grow it, or add real
@@ -162,7 +130,7 @@ to the corpus.
 
 ### model-evidence
 
-`src/lib/risk.ts:70`
+`src/lib/risk.ts:72`
 
 Measured, and the measurement is one sample of one model. Re-measure
 after any change to the prompt, the rule pack or the model, with
@@ -174,7 +142,7 @@ crossover note in the file header and the test that pins it.
 
 ### corroboration-corpus
 
-`src/lib/risk.ts:323`
+`src/lib/risk.ts:325`
 
 The only thing that could justify the multiplier is a purpose-built
 multi-detector corpus - a host with ports a scan also sees, a dependency
@@ -193,20 +161,17 @@ output, not just the synthetic sample. nikto-real.txt is still a
 PLACEHOLDER; drop a real `nikto -host ...` capture in and its structural
 test activates too. See eval/scan-fixtures/README.md.
 
-### secret-in-argv
+### tenant-triage-attribution
 
-`src/server/03-detect/secret.ts:179`
+`src/server/07-routes/tenant-triage.ts:36`
 
-A credential passed as a command argument is missed:
-
-    curl -u "archive:Wm4Kp9Rt2Nx7Vb3Zq6Hf1Lc" https://...
-
-Both tiers need an anchor this has none of - no issuer prefix, and no
-assignment to a secret-sounding name for the entropy tier to hang on.
-eval/corpus/backup-cron.sh is labelled and LEFT FAILING on purpose, so
-recall reads 97.3% rather than 100%.
-
-Fixing it means a third rule shape matching user:password inside an
-argument. Do that against the 43 clean cases: the risk is flagging
-every host:port pair and every "make: entry" in a log line, and the
-clean half of the corpus is what will tell you.
+triaged_by (180) is a bigint FOREIGN KEY to analyst(analyst_id) -
+there is no column that can name WHICH tenant made a triage
+decision, only which analyst. This route leaves triaged_by NULL
+rather than invent a value or widen the column's meaning. The
+audit trail still answers "was this dismissed" and "when", just
+not "by which of this tenant's own collaborators" - there is only
+one tenant per account today, so that question has no second
+answer to lose yet. Revisit if a tenant ever has more than one
+identity acting on its behalf (a team, not a single GitHub login) -
+until then, widening triaged_by's meaning would be speculative.
